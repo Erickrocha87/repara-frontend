@@ -1,0 +1,239 @@
+---
+title: Protótipo Repara (6 telas) — cobertura atual e plano de implementação
+status: approved           # aprovada pelo usuário em 2026-11-16; R-1 descartado (aviso de borrar rostos/placas removido do escopo)
+approved-by: user
+level: L
+created: 2026-11-16
+areas: [map, report, tracking, router, design-system, demands-mock, native-permissions]
+---
+# Protótipo Repara (6 telas) — cobertura atual e plano de implementação
+
+## Summary
+O protótipo mobile (Claude Design, 6 telas 390×844) passa a ser a fonte do escopo (decisão do usuário, Q-A).
+A etapa 3/3 vira **Possível duplicidade**, e entram **Protocolo**, **Acompanhamento** e a aba
+**Meus protocolos**. Câmera, galeria, flash e GPS passam a ser **reais**: os pacotes foram aprovados pelo usuário.
+Os dados de negócio continuam em mock (`MockReparaRepository`, `MOCK_MODE`), sem HTTP e sem endpoints.
+Todo elemento sem fonte real (confiança, semelhança, fila, órgão, borramento) aparece com o rótulo de demonstração.
+
+## Complexity
+| Logic | Blast radius | Novelty | Sensitivity | Ambiguity | Verification | Total | Level |
+|---|---|---|---|---|---|---|---|
+| 2 | 2 | 2 | 2 | 1 | 2 | 11 | L |
+
+- Logic 2: fluxo multi-etapa, máquina de estados de permissão/câmera/GPS, envio com guarda anti-duplo, ramificação "mesmo/novo".
+- Blast radius 2: router (shell), tokens globais, `ReparaRepository`, manifests nativos (Android/iOS) e `pubspec`.
+- Novelty 2: três plugins nativos novos, shell de navegação, clipboard.
+- Sensitivity 2: localização precisa (dado pessoal), fotos de via pública, permissões de SO, protocolo como credencial anônima, (aviso de borrar rostos/placas removido do escopo, R-1 descartado).
+- Ambiguity 1: as decisões de produto foram tomadas; regras de backend seguem como mock rotulado (UNKNOWN).
+- Verification 2: integration_test com fakes + checklist manual em device Android/iOS para câmera e GPS.
+
+## Context
+- Plano anterior: `docs/IMPLEMENTATION_SPEC.md` (Fases 0–6), cuja §3.2 é atualizada por T19. Progresso: `docs/IMPLEMENTATION_PROGRESS.md` (Fase 3 em andamento, não commitada).
+- Stack: Flutter 3.47.1 / Dart `^3.13.1`, `flutter_riverpod` 3.5.0, `go_router` 18.1.4, `mocktail` (dev).
+- Nativo: `android/app/src/main/AndroidManifest.xml` sem permissões; `minSdk = flutter.minSdkVersion` (`android/app/build.gradle.kts`); iOS deployment target 15.0 (`ios/Runner.xcodeproj/project.pbxproj`); `ios/Runner/Info.plist` sem `*UsageDescription`.
+- Fatos de domínio usados: `Categoria.raioMatchingMetros`, `Demanda.numeroProtocolo/criadoEm` e `StatusDemanda`. A fonte é o código em `lib/features/demands/domain/entities/*` e a `IMPLEMENTATION_SPEC.md` §7.1. O `docs/API_CONTRACT.md` da working copy voltou ao template.
+- Clipboard: `Clipboard.setData` (`package:flutter/services.dart`, SDK).
+- Baseline de qualidade (`.harness/quality.baseline`): **21 avisos de lint** e **2 testes falhando** (`map_page_test.dart` "renders error state no sheet com retry"; `nearby_demands_sheet_test.dart` "renders error state with retry button").
+
+## Matriz de cobertura (protótipo × código)
+Legenda: FEITO / PARCIAL / STUB / AUSENTE / MOCK-ROT (vai entrar como mock rotulado).
+
+| Tela | Elemento | Estado | Evidência / observação |
+|---|---|---|---|
+| 01 Mapa | Logo, wordmark, seletor + "Trocar", mapa estilizado, FAB, sheet + "Ver lista", cards, chips | FEITO | `map_header.dart`, `location_pill.dart`, `location_picker_sheet.dart`, `stylized_map.dart`, `nearby_demands_sheet.dart`, `demand_card.dart`, `status_chip.dart` |
+| 01 Mapa | Marcadores por categoria + badge | PARCIAL (defeito) | `map_marker.dart` reaplica `position` num `Positioned` interno, e o pai (`MapPage`) já posiciona. O desenho sai do alvo de toque. Ícone genérico, forma círculo |
+| 01 Mapa | Estados erro/vazio | PARCIAL (defeito) | `state.error.toString()` renderizado (`map_page.dart`, `nearby_demands_sheet.dart`); CTA do vazio com `onPressed: null`; 2 testes falhando |
+| 01 Mapa | Arrastar sheet, rolar card ao tocar pino, busca, bottom nav | AUSENTE | handler de drag vazio; busca removida (Q-M); sem shell |
+| 02 Captura | Tela inteira | STUB | `capture_page.dart`; tokens `capture*`, `ReparaSizes.captureShutter` e `StepBadge` escuro existem |
+| 02 Captura | Preview, obturador, galeria, flash, pill de GPS ±N m | AUSENTE | sem plugins; T8–T10 |
+| 03 Detalhes | Tela inteira | STUB | `details_page.dart`; entidade `NovaOcorrenciaDraft` existe, controller não |
+| 03 Detalhes | Confiança 87%, aviso de borramento | MOCK-ROT | sem classificador nem processamento |
+| 03 Detalhes | Endereço, "Ajustar pino" | AUSENTE | geocodificação reversa sem pacote (A-6); ajuste em T12 |
+| 04 Duplicidade | Tela inteira | AUSENTE | `/report/review` é stub de "Revisão" (`review_page.dart`) |
+| 04 Duplicidade | Semelhança alta/média, distância, "há N dias" | MOCK-ROT | regra de matching é do backend (A-2) |
+| 05 Protocolo | Tela inteira | STUB | `success_page.dart`; `ResultadoEnvio.codigoRastreio` mock `REP-DEMO-NNNNNN` |
+| 05 Protocolo | Copiar código | AUSENTE | viável com SDK |
+| 05 Protocolo | Frase "Agora são N relatos" | MOCK-ROT | `ResultadoEnvio` não traz relatos |
+| 05 Protocolo | Opt-in de e-mail | fora (A-4) | PII sem backend |
+| 06 Acompanhamento | Tela, aba Meus protocolos | AUSENTE | sem rota, página nem store |
+| 06 Acompanhamento | Fila "#12", "Confirmada", órgão, datas | MOCK-ROT | "Confirmada" não está em `StatusDemanda` |
+| Transversal | Paleta e fonte do protótipo | divergente | tokens atuais `#26684D/#F2A324…`; Sora em vez de Inter/IBM Plex Mono (A-8, A-9) |
+
+## Acceptance criteria
+- **AC-1**: `flutter analyze` sem issues, `flutter test` sem falhas e `.harness/quality.baseline` sem as 2 entradas atuais.
+- **AC-2**: Com `MockScenario.error`, o sheet mostra "Não foi possível carregar as demandas.", a mensagem amigável e "Tentar novamente". Nenhum texto renderizado contém `ReparaFailure`/`Exception`. O retry recarrega.
+- **AC-3**: Com `MockScenario.empty`, o sheet mostra "Nenhuma demanda por perto" com "Registrar" habilitado, que abre a captura.
+- **AC-4**: Tocar no centro visível de um pino seleciona a demanda, destaca pino e card e rola o card para a área visível. O alvo de toque ≥48 coincide com o desenho e o ícone é o da categoria.
+- **AC-5**: Arrastar o handle expande (~85%) e recolhe (~30%) o sheet; "Ver lista" continua funcionando.
+- **AC-6**: Bottom nav "Mapa"/"Meus protocolos" com semântica de selecionado. A troca de aba preserva região e seleção, e o fluxo de registro abre em tela cheia, sem a nav.
+- **AC-7**: Permissão de câmera e de localização é pedida só ao entrar na captura, com texto explicativo antes do pedido do SO. Cada caso tem um estado explícito: negada, negada permanentemente (com "Abrir configurações"), serviço de localização desligado, câmera indisponível. Nenhum desses casos trava a tela.
+- **AC-8**: A captura mostra "Cancelar", "Nova ocorrência", "1 de 3", preview real, cantos, "Enquadre o problema dentro das marcas" e "Sem cadastro. Você pode se identificar depois.". A pill passa por "Obtendo localização…" e chega a "Local capturado · precisão ±N m", com N vindo do GPS (arredondado).
+- **AC-9**: O obturador fica desabilitado sem preview e sem localização pronta. Dois toques geram uma única foto, que vai para o rascunho; a navegação faz push para Detalhes.
+- **AC-10**: A galeria abre o seletor do sistema e a imagem escolhida vai para o rascunho. Se o usuário cancelar, nada muda. O flash alterna desligado/automático/ligado com rótulo semântico e só aparece se o dispositivo tiver flash.
+- **AC-11**: O app indo para background libera a câmera, e a volta a reinicializa. Os arquivos temporários de foto são apagados ao descartar ou concluir o fluxo. Foto e coordenadas nunca são logadas nem persistidas.
+- **AC-12**: "Cancelar" com rascunho sujo pede confirmação ("Descartar ocorrência?" Manter/Descartar). Descartar limpa o rascunho e volta ao mapa.
+- **AC-13**: Detalhes mostra voltar (48 dp), "2 de 3", progresso 2/3, preview + "Refazer foto", categoria sugerida com "confiança 87%" + selo "Demonstração", "Alterar" (lista de `categorias()`), **sem** aviso "Rostos e placas serão borrados" (removido do escopo por decisão do usuário), descrição com a dica, card de local com coordenadas e "GPS do aparelho · precisão ±N m". "Continuar" (verde) fica desabilitado e explica o motivo até haver categoria e descrição não vazia.
+- **AC-14**: "Ajustar pino" abre o mapa estilizado com o pino arrastável. Confirmar atualiza a localização do rascunho (deslocamento ≤ 100 m da leitura do GPS) e marca a origem como "ajustada manualmente"; cancelar não altera nada.
+- **AC-15**: Voltar de qualquer etapa preserva foto, categoria, descrição e localização.
+- **AC-16**: A tela de duplicidade lista as semelhantes do mock (A-2), ordenadas por distância, com "Mais próximo", relatos, "há N dias" e semelhança alta/média com selo "Demonstração". Cada card tem "É o mesmo problema"; há também "Nenhum destes — registrar novo" e o aviso "Na dúvida, registre como novo". Com 0 semelhantes, a etapa é pulada e o registro sai como novo.
+- **AC-17**: Durante o envio, todas as ações ficam desabilitadas e o repositório é chamado uma única vez (spy). Uma falha mostra banner com "Tentar novamente" e preserva o rascunho.
+- **AC-18**: O Protocolo mostra "Registro enviado", a frase da variante (somado ou novo), o código mock, o aviso anônimo "Guarde-o" e "Copiar código". Copiar grava no clipboard e troca o rótulo para "Código copiado" por 2,2 s, com o timer cancelado no dispose. Não há back automático. "Voltar ao mapa" faz `go('/')` e limpa o rascunho; "Acompanhar demanda" abre o acompanhamento do código.
+- **AC-19**: Abrir `/report/success` sem resultado redireciona para `/`. Abrir a duplicidade sem rascunho completo redireciona para Detalhes.
+- **AC-20**: "Meus protocolos" lista, só em memória, os códigos enviados na sessão; sem códigos, mostra estado vazio. Tocar num código abre o acompanhamento.
+- **AC-21**: O acompanhamento mostra código + copiar (tooltip, 48 dp), card da demanda com chip e as métricas relatos, dias em aberto (relógio injetável) e "#N na fila". A timeline vai de Aberta a Resolvida (Confirmada, órgão e datas), e fila, Confirmada e órgão levam o selo "Demonstração". Há loading e erro com retry. "Ver no mapa" abre a aba Mapa com a demanda selecionada.
+- **AC-22**: O teste de integração mapa → captura → detalhes → duplicidade → protocolo → acompanhamento → mapa passa, com câmera, galeria e GPS substituídos por fakes via override de provider.
+- **AC-23**: Só entram os pacotes aprovados (`camera`, `image_picker`, `geolocator`), com versões resolvidas registradas em `docs/DEPENDENCIES.md` e ADR em `docs/DECISIONS.md`. As permissões declaradas são o mínimo listado em Design. Nenhum HTTP, DTO ou endpoint.
+- **AC-24**: As telas novas não têm overflow em 360×640 com text scale 1.3, e os alvos de toque são ≥48.
+- **AC-25**: Tokens e `StatusChip` seguem a paleta do protótipo ("Aberta" âmbar `#FDF0D5/#9A5B00`, "Encaminhada" `#6B4FA8`).
+
+## Out of scope
+- Backend, HTTP, upload, borramento real, classificação real, envio de e-mail, persistência local, geocodificação reversa, tiles de mapa reais, localização em background, gravação de áudio/vídeo.
+
+## Design
+- **Estabilização (T1–T3):**
+  - O ramo de erro usa `ReparaFailure.message` com o título da copy deck, sem `toString`.
+  - O teste quebrado de `map_page_test.dart` (o `Consumer` está fora do `ProviderScope`) é reescrito com as mesmas asserções.
+  - `MapMarker` passa a desenhar relativo ao próprio box.
+  - O sheet ganha drag no handle (ou `DraggableScrollableSheet`) e `Scrollable.ensureVisible` para o card selecionado.
+- **Design system (T4–T5):**
+  - Paleta do protótipo nos tokens.
+  - Variantes de `PrimaryButton` (verde de fluxo e outline), `StepBadge` claro, `StepProgress`, `FlowTopBar`.
+  - `DemoBadge` ("Demonstração"), único ponto para rotular mock.
+- **Navegação (T6):**
+  - `StatefulShellRoute.indexedStack` com ramos `/` e `/protocolos`.
+  - `/report/*` e `/protocolos/:codigo` ficam no navigator raiz (tela cheia).
+  - As etapas do fluxo usam push/pop (restrição M-2 de `buildAppRouter`).
+  - `/report/review` vira `/report/similar` (`git mv review_page.dart similar_demands_page.dart`).
+- **Abstrações de hardware (T7), em `lib/features/report/data/`:**
+  - `LocationService`: stream de `LocationState` selado (`adquirindo`, `pronto(coordenada, precisaoMetros)`, `permissaoNegada`, `permissaoNegadaPermanente`, `servicoDesligado`, `indisponivel`) + `abrirConfiguracoes()`.
+  - `CameraSession`: `inicializar()`, `preview()` (widget), `capturar()` → bytes, `modosFlash`/`definirFlash`, `liberar()`, com estado selado equivalente.
+  - `GalleryPicker`: `escolher()` → bytes ou null.
+  - Fakes só em `test/helpers/fakes/`; os providers de produção apontam para os adaptadores reais (T9).
+- **Pacotes (T8) — a seguir `core-dependencies`:**
+  - **`camera`**: preview, captura e `FlashMode`. Inicializar com `enableAudio: false`.
+  - **`image_picker`**: galeria. No Android 13+ usa o photo picker, sem permissão de armazenamento.
+  - **`geolocator`**: posição, `accuracy`, permissão, estado do serviço e `openAppSettings`/`openLocationSettings`.
+  - Alternativas descartadas:
+    - `permission_handler`: redundante, os três plugins já tratam permissão.
+    - `location`: menos estados expostos.
+    - `geocoding`: não aprovado (A-6).
+  - Versões: UNKNOWN nesta sessão (sem acesso a pub.dev). T8 roda `flutter pub add camera image_picker geolocator` e registra as versões resolvidas do `pubspec.lock`, compatíveis com Dart `^3.13.1`/Flutter 3.47.1. Mudança de major exige ler o changelog.
+  - Antes de fechar, conferir `minSdk` e o target iOS 15.0 contra o README de cada plugin.
+- **Permissões mínimas (T8):**
+  - Android (`AndroidManifest.xml`):
+    - `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`.
+    - **Sem** `ACCESS_BACKGROUND_LOCATION`, `RECORD_AUDIO` nem `READ_EXTERNAL_STORAGE`/`READ_MEDIA_IMAGES`.
+  - iOS (`Info.plist`):
+    - `NSCameraUsageDescription`, `NSLocationWhenInUseUsageDescription` e `NSPhotoLibraryUsageDescription`, com texto pt-BR.
+    - `NSMicrophoneUsageDescription` só se o README do `camera` na versão resolvida exigir mesmo com áudio desligado; registrar a evidência.
+  - Remover qualquer permissão transitiva desnecessária via `tools:node="remove"`, se o merge do manifest trouxer.
+- **Adaptadores (T9):**
+  - `GeolocatorLocationService`, `CameraPluginSession` (ciclo de vida via `AppLifecycleListener`; apagar o `XFile` temporário após ler os bytes) e `ImagePickerGallery`.
+  - Erros dos plugins (`CameraException`, `PermissionDeniedException`, `LocationServiceDisabledException`, timeout) são traduzidos para os estados selados e para `ReparaFailure.capturaFalhou/localizacaoIndisponivel`.
+- **Ajustar pino (T12):** página sobre `StylizedMapCanvas` com o pino arrastável. O deslocamento em pixels é convertido em metros pela mesma projeção de `MapPage._positionFor` e limitado a 100 m. O rascunho guarda `origemLocalizacao {gps, ajustada}`.
+- **Envio e mock (T13):**
+  - `ReparaRepository.demandasSemelhantes(draft)` e `registrarOcorrencia(draft, {String? demandaExistenteId})`, como interfaces de domínio.
+  - O mock guarda os registros em memória para que `acompanhamento(codigo)` funcione.
+  - `ResultadoEnvio` ganha `demandaId`, `relatosTotais` e `somadoAExistente` (mock, documentados).
+  - `ReportSubmissionController` com estado selado e guarda de reentrada.
+- **Acompanhamento (T16):** read model `AcompanhamentoDemanda` (mock). A timeline usa `EtapaAcompanhamento {aberta, confirmada, encaminhada, resolvida}`, enum de apresentação de demonstração, não de domínio. `MeusProtocolosController` mantém os códigos em memória.
+
+## Tasks
+| ID | Title | Files | ACs | Depends on | Level | Model | Done when |
+|---|---|---|---|---|---|---|---|
+| T1 | Corrigir os 21 avisos de lint da Fase 3 | `lib/features/map/**`, `test/features/map/**` | AC-1 | — | S | haiku | analyze limpo |
+| T2 | Erro/vazio do mapa e os 2 testes falhando | `map_page.dart`, `nearby_demands_sheet.dart`, testes, `.harness/quality.baseline` | AC-1–3 | T1 | M | sonnet | testes verdes, baseline vazio |
+| T3 | Bug do pino, ícone, rolar até o card, arrastar o sheet | `map_marker.dart`, `map_page.dart`, `nearby_demands_sheet.dart`, testes | AC-4, AC-5 | T2 | M | sonnet | teste de toque no pino e de drag |
+| T4 | Paleta do protótipo nos tokens | `tokens.dart`, `status_chip.dart`, testes de tema/chip | AC-25 | T1 | S | haiku | testes atualizados e verdes |
+| T5 | Componentes de fluxo + `DemoBadge` | `lib/core/widgets/*`, galeria, testes | AC-13, AC-24 | T4 | M | sonnet | widget tests (semântica, 48 dp, escala) |
+| T6 | Shell com bottom nav, fluxo em tela cheia | `app_router.dart`, `app_routes.dart`, `map_page.dart`, página vazia de protocolos, `test/widget_test.dart` | AC-6 | T3 | M | sonnet | smoke tests de rota e aba |
+| T7 | Rascunho + interfaces de câmera/GPS/galeria + fakes de teste | `report/application/report_draft_controller.dart`, `report/data/*_service.dart` (interfaces), `test/helpers/fakes/*` | AC-12, AC-15 | T1 | M | sonnet | unit tests das transições |
+| T8 | Pacotes + permissões nativas + ADR | `pubspec.yaml`, `pubspec.lock`, `AndroidManifest.xml`, `Info.plist`, `docs/DEPENDENCIES.md`, `docs/DECISIONS.md` | AC-23 | T1 | L | sonnet + security-reviewer (opus) | `flutter pub get`, analyze, test e `flutter build apk --debug` verdes; versões registradas |
+| T9 | Adaptadores reais de GPS, câmera e galeria | `report/data/geolocator_location_service.dart`, `camera_plugin_session.dart`, `image_picker_gallery.dart`, providers, testes | AC-7, AC-10, AC-11 | T7, T8 | L | sonnet + security-reviewer (opus) | testes de tradução de erros/estados verdes; checklist em device |
+| T10 | Tela 02 Captura | `capture_page.dart`, `report/presentation/widgets/*`, testes | AC-7–12 | T5, T6, T9 | M | sonnet | widget tests dos estados de permissão/GPS/câmera, duplo toque, descarte |
+| T11 | Tela 03 Detalhes (mocks rotulados) | `details_page.dart`, widgets, testes | AC-13, AC-15 | T10 | M | sonnet | widget tests de validação, selos e "Refazer foto" |
+| T12 | Ajustar pino | `report/presentation/pages/adjust_pin_page.dart`, rascunho, testes | AC-14 | T11 | M | sonnet | teste de arraste, limite de 100 m e cancelar |
+| T13 | Semelhantes + envio (repositório/mock/controller) | `repara_repository.dart`, `mock_repara_repository.dart`, `fixtures.dart`, `resultado_envio.dart`, `report_submission_controller.dart`, testes | AC-16, AC-17 | T7 | M | sonnet | unit tests da regra mock, guarda e erro |
+| T14 | Tela 04 Duplicidade (`git mv` de `review_page.dart`) | `similar_demands_page.dart`, router, testes | AC-16, AC-17, AC-19 | T11, T13 | M | sonnet | widget tests: lista, pular com 0, envio, erro, guard |
+| T15 | Tela 05 Protocolo | `success_page.dart`, router, testes | AC-18, AC-19 | T14 | M | sonnet | widget tests com clipboard mockado e timer |
+| T16 | Store de protocolos + read model de acompanhamento | `features/tracking/{domain,application}/*`, mock, testes | AC-20, AC-21 | T13, T6 | M | sonnet | unit tests |
+| T17 | Tela 06 + aba Meus protocolos + "Ver no mapa" | `features/tracking/presentation/*`, router, testes | AC-20, AC-21 | T15, T16 | M | sonnet | widget tests: lista/vazio/erro, copiar, ver no mapa |
+| T18 | Integração do fluxo + layout + checklist de device | `integration_test/report_flow_test.dart`, `docs/specs/…` (checklist) | AC-22, AC-24 | T17, T12 | M | sonnet | integration verde; checklist manual preenchido |
+| T19 | Docs: `IMPLEMENTATION_SPEC` §3.2/§6.1/§8, `PROGRESS`, ADRs (shell, 3/3 = duplicidade, mock rotulado) | `docs/*.md` | — | T18 | S | haiku | docs coerentes com o código |
+
+Ordem sugerida: T1 → T2 → T3 e, em paralelo, T4/T5/T7/T8 (após T1). Depois T6, T9, T10–T12, T13, T14–T17, T18 e T19. `security-reviewer` em T8, T9 e T11 (aviso de privacidade) e no final; `reviewer` após cada grupo.
+
+## Test plan
+- **Unit:**
+  - Rascunho (AC-12, AC-15).
+  - Tradução de erros/estados dos adaptadores, com o plugin isolado por um gateway fino e mocktail (AC-7, AC-11).
+  - Regra mock de semelhantes e envio (AC-16, AC-17).
+  - Store e read model (AC-20, AC-21).
+- **Widget:**
+  - Mapa (AC-2–5) e shell (AC-6).
+  - Cada tela com fakes de câmera/GPS/galeria via override (AC-7–21).
+  - Clipboard via `SystemChannels.platform` mockado.
+  - Escala de texto e alvos de toque (AC-24).
+- **Integração:** `integration_test` com fakes (AC-22).
+- **Manual em device (Android físico + iOS):**
+  - Pedido de permissão, negação, "Abrir configurações", GPS desligado.
+  - Flash, galeria, background/retorno, apagamento dos temporários.
+- **Estático:** analyze, diff do `pubspec`/manifests, grep por `http`/`dio`/DTO (AC-23).
+
+## Risks and mitigations
+- **R-1 — DESCARTADO por decisão do usuário (2026-11-16):** o aviso "Rostos e placas serão borrados" não entra no app; nenhuma promessa de borrar é exibida. Permanecem como regras: foto só em memória, nunca enviada, logada ou persistida; temporários apagados; guard de release do `MOCK_MODE` continua valendo.
+- **R-2 — mock com aparência de real:** confiança 87%, semelhança, fila, órgão e Confirmada. Mitigação: `DemoBadge` obrigatório (testado em widget tests) e origem mock documentada no código.
+- **R-3 — localização é dado pessoal:**
+  - Só when-in-use, sem background.
+  - Coordenadas só no rascunho em memória, sem logs.
+  - `security-reviewer` (opus) em T8 e T9.
+- **R-4 — plugins nativos:**
+  - Exigem device para verificação: emulador sem câmera e GPS simulado.
+  - O `minSdk`/iOS 15 pode não bater com a versão resolvida.
+  - O merge do manifest pode trazer permissões extras.
+  - Mitigação: T8 isolada com build de debug e checklist em device; versões registradas.
+- **R-5 — mock geográfico × GPS real:** as fixtures ficam em Porto Alegre. Mitigação: o mock gera as semelhantes relativas à localização do rascunho (A-2), e o mapa segue a região selecionada, não o GPS.
+- **R-6 — Fase 3 instável e não commitada:**
+  - Baseline vermelho, bug do pino, `toString` de erro.
+  - T1–T3 vêm primeiro.
+  - Recomendado um commit de checkpoint antes de T6/T8, que precisa de aprovação humana.
+- **R-7 — router:** a reestruturação quebra smoke tests e a restrição M-2. Mitigação: T6 isolada, com testes de rota.
+- **R-8 — contrato e harness:**
+  - `docs/API_CONTRACT.md` voltou ao template: rodar `contract-auditor` para registrar os fatos de domínio, sem endpoints.
+  - `docs/PROJECT_CONTEXT.md` está `NOT_INITIALIZED`: recomenda-se `/harness-init`.
+
+## Assumptions
+- **A-1 (Q-A, usuário):** o protótipo manda nas 6 telas, a 3/3 é Duplicidade e T19 atualiza a §3.2.
+- **A-2 (Q-F, sem resposta, mock):**
+  - Semelhantes = mesma categoria, ativas, dentro de `raioMatchingMetros`, ordenadas por distância.
+  - No cenário `success`, o mock gera 2 semelhantes relativas à localização do rascunho (≈12 m e ≈38 m, "há 2/6 dias", alta/média).
+  - "Mesmo problema" soma 1 relato.
+  - Com 0 semelhantes, pula para o registro como novo.
+  - Tudo rotulado e UNKNOWN para o backend.
+- **A-3 (Q-G, sem resposta, mock):**
+  - Código `REP-DEMO-NNNNNN`, claramente fictício (não `RPR-2026-…`), um por ocorrência.
+  - Ao somar, o acompanhamento mostra a demanda existente.
+  - Copy da variante nova (proposta): "Seu relato abriu uma nova demanda."
+- **A-4 (Q-H, sem resposta):** o opt-in de e-mail não é renderizado (PII sem backend). Se entrar depois, vira tarefa com Sensitivity 2.
+- **A-5 (Q-B/Q-C, usuário):**
+  - Câmera, galeria, flash e GPS reais com `camera`/`image_picker`/`geolocator`.
+  - Fakes só em testes.
+  - "Ajustar pino" sobre o mapa estilizado.
+- **A-6:** sem geocodificação reversa (exigiria `geocoding` ou um serviço externo, não aprovados). O card de local mostra coordenadas formatadas em vez de "Av. Ipiranga, 240".
+- **A-7 (Q-I, usuário):** Meus protocolos só em memória, perdido ao fechar o app.
+- **A-8 (Q-K):** adotar a paleta do protótipo.
+- **A-9 (Q-L):** manter Sora; o protocolo usa algarismos tabulares, sem adicionar IBM Plex Mono.
+- **A-10 (Q-M):** sem busca.
+- **A-11 (Q-N):** o card do mapa seleciona o pino.
+- **A-12 (Q-O):** "Continuar" verde; âmbar reservado para "Registrar"/"registrar novo".
+- **A-13:** "Encaminhada" continua sendo o rótulo de `StatusDemanda.emAndamento`.
+
+## Open questions
+| # | Question | Blocking? | Owner | Answer |
+|---|---|---|---|---|
+| R-1 | Aceita exibir "Rostos e placas serão borrados" sem processamento real? | — | Usuário | resolvido: aviso removido do escopo (2026-11-16) |
+| A-6 | Endereço legível no card de local exigiria `geocoding` (pacote novo) ou um serviço externo. Manter coordenadas? | Não | Usuário | default: coordenadas |
+| Q-F/G/H | Regra real de semelhança, formato oficial do protocolo, opt-in de e-mail | Não (mock rotulado) | Backend/Produto | UNKNOWN |
+
+## Progress
+<!-- The orchestrator updates this: task status, model used, escalations, gate results. -->

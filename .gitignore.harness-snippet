@@ -1,10 +1,19 @@
-# Add these entries to the project's existing .gitignore if not already present.
+# Add to the project's .gitignore if not already present.
+
+# Secrets and local config
 .env
 .env.*
 !.env.example
 *.jks
 *.keystore
+*.p12
 key.properties
 android/key.properties
-ios/Runner/*.mobileprovision
-ios/Runner/*.p12
+
+# Claude Code personal files
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Harness runtime output (quality.sh and the selftest also write their own .gitignore files)
+.harness/logs/
+.harness/selftest/

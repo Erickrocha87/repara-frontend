@@ -1,0 +1,2 @@
+app/lint  # 21 analyzer infos/warning in uncommitted Phase 3 map code (prefer_const_constructors, prefer_final_locals, unnecessary_underscores, 1 unused_import in map_page_test.dart)
+app/test  # 2 failing tests (error state with retry): map_page_test.dart "renders error state no sheet com retry", nearby_demands_sheet_test.dart "renders error state with retry button"

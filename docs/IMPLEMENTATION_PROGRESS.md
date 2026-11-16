@@ -22,9 +22,9 @@
 | Fase | Status | Observação |
 |---|---|---|
 | 0 — Fundação | **Concluída (implementação + QA/revisão independentes)** | Revisão independente (2026-11-11) sem achados críticos/altos; gates verdes; `flutter run` manual pendente (sem device) |
-| 1 — Design system | Pendente | Próxima fase |
-| 2 — Domínio/mocks | Pendente | |
-| 3 — Tela Mapa | Pendente | |
+| 1 — Design system | **Concluída (implementação + QA/revisão independentes)** | Tokens, tipografia, tema, 8 componentes base, galeria; gates verdes |
+| 2 — Domínio/mocks | **Concluída (implementação)** | Gates verdes; 167 testes passando; `flutter run` manual pendente (sem device) |
+| 3 — Tela Mapa | Pendente | Próxima fase |
 | 4 — Captura | Pendente | |
 | 5 — Etapas 2/3 e 3/3 | Pendente | |
 | 6 — Hardening/QA | Pendente | |
@@ -207,4 +207,102 @@ opencode run --agent orchestrator --auto "Leia AGENTS.md, docs/IMPLEMENTATION_SP
 
 - Etapas 2/3 e 3/3 (Q1), “Encaminhada” (Q2), “Iluminação apagada” (Q3), controles da
   captura (Q4), busca/Trocar (Q5).
+- `git init` + baseline commit (aprovação separada).
+
+## Fase 2 — o que foi feito (2026-11-12)
+
+### Arquivos criados (source — 18 novos arquivos Dart)
+
+**Entidades de domínio (`lib/features/demands/domain/entities/`):**
+- `categoria.dart` — `Categoria` com id, codigo, nome, raioMatchingMetros; ==, hashCode, toString
+- `coordenada.dart` — `Coordenada` representação local de geography(Point); não é DTO
+- `demanda.dart` — `Demanda` com todos os campos do contrato §3; campos opcionais: numeroProtocolo, encerradoEm
+- `demanda_proxima.dart` — `DemandaProxima` read model de UI; doc comment explicitando que tituloExibicao, enderecoFormatado, relatos, distanciaMetros, posicaoMapa **não existem no backend**
+
+**Falhas e repositório (`lib/features/demands/domain/`):**
+- `failures/repara_failure.dart` — sealed class `ReparaFailure` com 5 variants: dadosIndisponiveis, envioFalhou, localizacaoIndisponivel, capturaFalhou, desconhecida; mensagens pt-BR seguras para display
+- `repositories/repara_repository.dart` — interface `ReparaRepository` com demandasProximas, categorias, registrarOcorrencia
+
+**Domínio do fluxo de relato (`lib/features/report/domain/`):**
+- `nova_ocorrencia_draft.dart` — `NovaOcorrenciaDraft` rascunho local (não é payload de API); `isReadyToSubmit` valida categoria + localização + descrição não vazia
+- `resultado_envio.dart` — `ResultadoEnvio` mock (resposta real desconhecida); formato `REP-DEMO-NNNNNN`
+
+**Dados mockados (`lib/features/demands/data/mock/`):**
+- `mock_scenario.dart` — `MockScenario` MOVIDO de `app_config.dart`; reexportado de lá para compatibilidade
+- `fixtures.dart` — 12 demandas conforme spec §7.2 + 13ª RESOLVIDA fora do raio; constantes `kFixturesCentro`, `kFixturesCategorias`, `kFixturesDemandas`, `kFixtureDemandaForaDoRaio`
+- `mock_repara_repository.dart` — `MockReparaRepository` com cenários success/empty/error/slow; latência configurável via `defaultDelay` (padrão 350ms, 0ms em testes); nunca lança Exception genérica
+
+**Utilitários de formatação (`lib/core/formatting/`):**
+- `plural.dart` — `pluralRelatos(n)`, `pluralDemandas(n)` pt-BR correto
+- `distance.dart` — `formatDistance(metros)` → "180 m" / "1,5 km"
+
+**Domínio do mapa (`lib/features/map/domain/`):**
+- `map_region.dart` — `MapRegion` com nome, centro (Coordenada), raioMetros
+- `mock_regions.dart` — 3 regiões mockadas (Centro Histórico, Bela Vista, Moinhos de Vento)
+
+**Application layer (`lib/features/demands/application/`):**
+- `nearby_demands_state.dart` — sealed class `NearbyDemandsState`: Loading, Success(demands, selectedId?), Empty, Error(failure)
+- `nearby_demands_controller.dart` — `NearbyDemandsController extends AsyncNotifier<NearbyDemandsState>`; build() despacha via Future.microtask; reload(); selectDemanda(id); nunca engole exceção
+- `demands_providers.dart` — `mockScenarioProvider`, `reparaRepositoryProvider`, `selectedRegionProvider` (NotifierProvider), `selectedDemandIdProvider` (NotifierProvider), `nearbyDemandsControllerProvider`
+
+### Arquivos modificados (1)
+
+- `lib/core/config/app_config.dart` — removeu enum `MockScenario` (movido para `mock_scenario.dart`); adicionou `import` + `export` para manter compatibilidade com testes existentes
+
+### Follow-ups aplicados nesta fase
+
+- **L-1 parcial**: novos arquivos usam imports `package:repara/...` (não relativos)
+- **MockScenario movido**: conforme planejado em PROGRESS §Fase 0 e doc comment de app_config.dart
+
+### Testes criados (11 novos arquivos)
+
+- `test/features/demands/domain/entities/categoria_test.dart` — equality, hashCode, toString
+- `test/features/demands/domain/entities/coordenada_test.dart` — equality, hashCode, toString
+- `test/features/demands/domain/entities/demanda_test.dart` — equality, hashCode, campos opcionais
+- `test/features/demands/domain/entities/demanda_proxima_test.dart` — equality, hashCode, toString
+- `test/features/demands/domain/failures/repara_failure_test.dart` — 5 variants, mensagens, sem stack trace
+- `test/features/report/domain/nova_ocorrencia_draft_test.dart` — isReadyToSubmit: 7 casos (true/false)
+- `test/features/report/domain/resultado_envio_test.dart` — equality, hashCode, toString
+- `test/features/demands/data/mock/mock_repara_repository_test.dart` — success/empty/error/slow × demandasProximas/categorias/registrarOcorrencia; IDs incrementais
+- `test/core/formatting/plural_test.dart` — 0, 1, 2, 10 relatos/demandas
+- `test/core/formatting/distance_test.dart` — 50m, 180m, 999m, 1000m, 1500m, 2000m
+- `test/features/demands/application/nearby_demands_controller_test.dart` — load→success/empty/error, ReparaFailure preservada, selectDemanda, reload, selectedId limpo após reload
+
+### Evidências dos quality gates (2026-11-12)
+
+| Comando | Resultado |
+|---|---|
+| `dart format .` | exit 0 — 70 arquivos, 0 alterados |
+| `flutter analyze` | exit 0 — "No issues found!" |
+| `flutter test` | exit 0 — **167/167 testes** passando (todos os testes das Fases 0, 1 e 2) |
+| `powershell -ExecutionPolicy Bypass -File tool/quality.ps1` | exit 0 — "QUALITY GATES: PASS" (aviso LF/CRLF do git em app_config.dart — não é erro de código) |
+
+`flutter run` NÃO foi executado (sem device/emulador nesta sessão).
+
+### Nota técnica: StateProvider não disponível no flutter_riverpod 3.5.0
+
+`StateProvider` está em `riverpod/legacy.dart`, não no barrel público do `flutter_riverpod`.
+Os providers de seleção foram implementados com `NotifierProvider<_Notifier, T>` privados
+em `demands_providers.dart`, que é a abordagem recomendada no Riverpod 3.x.
+
+## Próximos passos (Fase 3 — Tela Mapa)
+
+A Fase 3 consome diretamente os providers e entidades da Fase 2.
+
+**Questões abertas a confirmar antes da Fase 3:**
+- Q5: "Trocar" abre sheet com mockRegions (proposta padrão — confirmar)?
+- Q5b: Busca por lupa (P2 opcional) — incluir ou remover o ícone?
+- Q10: "Ver lista" expande o sheet para ~85% (proposta padrão — confirmar)?
+
+**Entregáveis da Fase 3:**
+1. `lib/features/map/application/` — providers de região e seleção já criados na Fase 2; adicionar estado de loading/error para o mapa em si se necessário
+2. `lib/features/map/presentation/widgets/` — MapHeader, StylizedMapCanvas (CustomPaint), MapMarker, NearbyDemandsSheet, DemandCard, LocationPickerSheet
+3. `lib/features/map/presentation/pages/map_page.dart` — substituição real do placeholder
+4. Estados: Loading (skeleton), Success, Empty, Error com retry
+5. Interações: tap no pino → seleciona demanda + rola card; "Ver lista" → expande sheet; "Registrar" → navega para captura; "Trocar" → abre picker
+6. Testes de widget para todos os estados e interações principais
+
+## Decisões que continuam pendentes
+
+- Etapas 2/3 e 3/3 (Q1), "Encaminhada" (Q2), "Iluminação apagada" (Q3 — ja implementado como tituloExibicao), controles da captura (Q4), busca/Trocar (Q5).
 - `git init` + baseline commit (aprovação separada).

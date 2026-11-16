@@ -1,81 +1,48 @@
-# Engineering Constitution — Flutter Frontend
+# Engineering Constitution
 
-## Mission
-Build a reliable, accessible, maintainable Flutter application that consumes an independently developed Java backend. This repository owns the client only.
+Stack-agnostic rules for any agent working in this repository.
+Project facts (stack, architecture, commands) live in `docs/PROJECT_CONTEXT.md`.
+Stack knowledge lives in the stack packs (`.claude/skills/stack-*`).
 
-## Non-negotiable rules
-1. Inspect the existing codebase before proposing or changing architecture.
-2. Preserve established patterns unless there is a documented reason to change them.
-3. Never invent API routes, request/response fields, status codes, auth flows, or business rules. Read `docs/API_CONTRACT.md` and available backend contract artifacts first. If missing, ask or create an explicit contract question list.
-4. Keep UI, application state, domain logic, and infrastructure/API concerns separated.
-5. Do not put HTTP calls, JSON parsing, or persistence logic directly in widgets.
-6. Model loading, success, empty, and failure states explicitly.
-7. Prefer small, cohesive, testable changes. Avoid unrelated refactors.
-8. Use sound null safety. Avoid `dynamic`, `Object?` casts, `late` without a clear invariant, and `!` unless justified.
-9. Never swallow exceptions. Translate infrastructure failures into typed application failures at the boundary.
-10. Never log credentials, access tokens, personal data, or full sensitive payloads.
-11. Never commit secrets, signing keys, keystores, `.env` files, or production configuration.
-12. Do not change backend behavior or claim frontend validation proves backend correctness.
+## Ground rules
+1. **Read before you write.** Inspect the relevant code, `docs/PROJECT_CONTEXT.md`, and existing tests before proposing or changing anything.
+2. **Existing conventions win.** Follow the patterns, libraries, and structure already in use unless `docs/DECISIONS.md` says otherwise.
+3. **Facts over assumptions.** Never invent API routes, fields, status codes, auth flows, environment values, or business rules. Use `docs/API_CONTRACT.md`, specs, or source code as evidence; otherwise mark it UNKNOWN and ask.
+4. **Small, scoped changes.** Do only what the task requires. No opportunistic refactors, renames, or reformatting of untouched code.
+5. **Separate concerns.** Keep presentation, application/state, domain rules, and infrastructure (HTTP, persistence, serialization) apart, using the boundaries the project already has. Do not add abstraction layers without a current use.
+6. **Explicit states and errors.** Model loading/empty/success/failure where relevant. Never swallow exceptions; translate infrastructure errors into typed failures at the boundary.
+7. **Type safety.** Avoid untyped escape hatches (`dynamic`, `any`, raw types, unchecked casts, non-null assertions) unless justified in a comment.
+8. **Secrets and personal data.** Never read, print, log, or commit credentials, tokens, keys, `.env` files, or personal data. Anything shipped to a client (browser bundle, mobile binary) is public.
+9. **Tests travel with behavior.** New or changed behavior gets tests, including error and edge cases. Bug fixes get a regression test when practical.
+10. **Evidence, not claims.** A check is PASS only if its command ran and exited 0 in this session. Otherwise it is FAIL or NOT RUN.
 
-## Architecture defaults
-Use the existing architecture if one exists. For new code, prefer feature-first organization with clear boundaries:
-- `lib/app/`: app bootstrap, routing, theme, dependency composition.
-- `lib/core/`: shared primitives, networking, errors, config, utilities.
-- `lib/features/<feature>/presentation/`: screens, widgets, controllers/providers.
-- `lib/features/<feature>/domain/`: entities, repository contracts, use cases when complexity justifies them.
-- `lib/features/<feature>/data/`: DTOs, data sources, repository implementations.
-Do not create abstraction layers that have no current use case.
-
-## State and navigation
-- Follow the state-management and routing libraries already present.
-- If the project has no choice yet, propose Riverpod and go_router; do not silently add them.
-- Keep state close to its owner; avoid global mutable state.
-- Handle route guards and deep links deliberately.
-
-## API boundary
-- Centralize base URL, timeouts, headers, interceptors, serialization, and error mapping.
-- Use typed DTOs at the network boundary and map to domain types where useful.
-- Treat server responses as untrusted input; validate required fields and handle schema drift.
-- Distinguish connectivity, timeout, unauthorized, forbidden, not-found, validation, rate-limit, server, and unknown failures where the contract supports it.
-- Do not automatically retry non-idempotent requests.
-- Refresh-token behavior must follow the Java backend contract; never assume a refresh endpoint.
-- Use environment-specific configuration without embedding secrets in the client. Anything shipped in a mobile binary is extractable.
-
-## Flutter quality
-- Follow effective Dart and Flutter lints.
-- Keep widgets focused and composable.
-- Use `const` where appropriate.
-- Avoid expensive work in `build`.
-- Use keys for stateful list items when identity matters.
-- Respect safe areas, text scaling, keyboard behavior, localization, and accessibility semantics.
-- Do not hardcode colors, spacing, typography, or repeated strings when a theme/design token exists.
-
-## Testing
-- Add unit tests for domain logic and mappers.
-- Add widget tests for meaningful UI behavior and states.
-- Add repository/client tests with mocked HTTP responses.
-- Test error and edge states, not only the happy path.
-- Never claim a test passed unless its command was executed and its exit code was successful.
+## Tool use
+- Read, search, and edit files with the file tools (Read, Grep, Glob, Edit, Write), not with shell commands (`cat`, `sed -i`, `echo >`, heredocs).
+- Keep each shell call to one plain command. Avoid loops, heredocs, `$?`, `${PIPESTATUS}`, and long `&&`/`;` chains: they trigger permission prompts and are denied when nobody can approve. `quality.sh` already reports exit codes.
+- Run commands from the repository root or use the tool's own directory flag (`npm --prefix apps/web test`, `./mvnw -f services/api/pom.xml test`, `git -C <dir>`). Avoid `cd` to absolute paths.
+- Rename or delete tracked files with a single `git mv` or `git rm`, never by re-creating files by hand. Untracked files you created yourself can be removed with `rm <file>`. If the command is denied, report BLOCKED; never leave old and new copies behind.
 
 ## Change protocol
-Before editing:
-1. Read relevant files and docs.
-2. State the goal, assumptions, affected files, and risks.
-3. Check existing conventions and tests.
-4. For multi-file or architectural work, ask the orchestrator to produce a plan and wait for approval when scope is ambiguous.
+- **Before editing:** state goal, assumptions, affected files, and risks. For multi-file, architectural, contract, dependency, or auth changes, present a plan and wait for approval.
+- **After editing:** run the quality gates (`bash .claude/harness/quality.sh`), inspect `git diff`, and report files changed, commands run with results, and remaining risks. See `docs/DEFINITION_OF_DONE.md`.
 
-After editing:
-1. Run formatter.
-2. Run analyzer.
-3. Run relevant tests, then full tests when practical.
-4. Run `tool/quality.sh` or `tool/quality.ps1` when feasible.
-5. Inspect `git diff --check` and `git diff`.
-6. Report commands actually run, results, limitations, and any manual verification needed.
+## Requires explicit human approval
+- Adding, removing, or upgrading dependencies.
+- Changing authentication, authorization, data storage, permissions, or API contracts.
+- Database migrations and schema changes.
+- Deleting or moving large parts of the codebase.
+- Destructive commands, `git push`, publishing, deploying, or any external side effect.
 
 ## Forbidden
-- No speculative endpoint implementation.
-- No fake/mock production data presented as real.
-- No broad file rewrites to make a small change.
-- No dependency addition without explaining why and checking compatibility.
-- No `// ignore`, analyzer suppression, test deletion, or weakened assertions without documented justification and explicit approval.
-- No destructive shell command, deployment, release, git push, or external side effect without explicit human approval.
+- Speculative endpoints, fields, or business rules.
+- Weakening checks to get a green result: deleting tests, loosening assertions, adding lint/analyzer suppressions, skipping tests — unless explicitly approved with a written reason.
+- Mock or fake data presented as real in production code.
+- Editing generated files by hand; use the project's generators.
+- Broad rewrites to make a small change.
+
+## Communication
+- Talk to the user in the language they use. Keep code, identifiers, commit messages, and documentation in English unless the project's conventions differ.
+- Be concise: result first, then evidence, then open questions.
+
+## Project-specific rules
+<!-- /harness-init merges durable rules from pre-existing instruction files here. Keep it short. -->
