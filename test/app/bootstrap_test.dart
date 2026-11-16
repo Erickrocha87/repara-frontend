@@ -6,10 +6,36 @@ import 'package:repara/app/app.dart';
 import 'package:repara/app/bootstrap.dart';
 import 'package:repara/app/configuration_error_app.dart';
 import 'package:repara/core/config/app_config.dart';
+import 'package:repara/features/demands/application/demands_providers.dart';
+import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
+
+/// Pumps [widget] inside a [ProviderScope] that overrides
+/// [reparaRepositoryProvider] with `defaultDelay: Duration.zero`, so no
+/// simulated-latency timer stays pending after the widget tree is disposed.
+Future<void> _pumpRootApp(
+  WidgetTester tester,
+  Widget widget, {
+  Duration defaultDelay = Duration.zero,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        reparaRepositoryProvider.overrideWithValue(
+          MockReparaRepository(
+            scenario: MockScenario.success,
+            defaultDelay: defaultDelay,
+          ),
+        ),
+      ],
+      child: widget,
+    ),
+  );
+}
 
 void main() {
   testWidgets('mock mode boots the real app', (WidgetTester tester) async {
-    await tester.pumpWidget(
+    await _pumpRootApp(
+      tester,
       buildRootAppFor(
         const AppConfig(mockMode: true, mockScenario: MockScenario.success),
       ),
@@ -22,7 +48,8 @@ void main() {
   testWidgets('release without mock mode shows the configuration error app', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
+    await _pumpRootApp(
+      tester,
       buildRootAppFor(
         const AppConfig(mockMode: false, mockScenario: MockScenario.success),
       ),
@@ -40,7 +67,8 @@ void main() {
   testWidgets(
     'buildRootAppFromConfig renders the thrown configuration message',
     (WidgetTester tester) async {
-      await tester.pumpWidget(
+      await _pumpRootApp(
+        tester,
         buildRootAppFromConfig(
           () => throw const AppConfigError('config quebrada para teste'),
         ),
@@ -54,14 +82,16 @@ void main() {
   testWidgets('buildRootAppFromConfig boots the real app in mock mode', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
+    await _pumpRootApp(
+      tester,
       buildRootAppFromConfig(
         () =>
             const AppConfig(mockMode: true, mockScenario: MockScenario.success),
       ),
     );
 
-    expect(find.byType(ProviderScope), findsOneWidget);
+    // Há dois ProviderScope: um do _pumpRootApp e um do buildRootAppFromConfig.
+    expect(find.byType(ProviderScope), findsNWidgets(2));
     expect(find.byType(ReparaApp), findsOneWidget);
     expect(find.byType(ConfigurationErrorApp), findsNothing);
   });
@@ -69,7 +99,8 @@ void main() {
   testWidgets(
     'buildRootAppFromConfig shows the configuration error without mock mode',
     (WidgetTester tester) async {
-      await tester.pumpWidget(
+      await _pumpRootApp(
+        tester,
         buildRootAppFromConfig(
           () => const AppConfig(
             mockMode: false,
@@ -96,7 +127,8 @@ void main() {
         ..devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(
+      await _pumpRootApp(
+        tester,
         const MediaQuery(
           data: MediaQueryData(textScaler: TextScaler.linear(2.0)),
           child: ConfigurationErrorApp(
@@ -115,7 +147,8 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
 
-    await tester.pumpWidget(
+    await _pumpRootApp(
+      tester,
       const ConfigurationErrorApp(message: 'configuração de teste'),
     );
 

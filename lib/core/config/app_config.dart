@@ -1,13 +1,10 @@
 import 'package:flutter/foundation.dart' show kReleaseMode, visibleForTesting;
+import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 
-/// Data scenario used by the mock layer.
-///
-/// Known future relocation: the spec's target tree (docs/IMPLEMENTATION_SPEC.md
-/// §6.2) places the scenario under `features/demands/data/mock/mock_scenario.dart`
-/// in Phase 2, next to `MockReparaRepository`. It lives here in Phase 0 because
-/// there is no feature/data layer yet and the value is read at the configuration
-/// boundary. Moving it is a documented Phase 2 task, not an API promise.
-enum MockScenario { success, empty, error, slow }
+// MockScenario foi movido para lib/features/demands/data/mock/mock_scenario.dart.
+// Re-exportado aqui para não quebrar imports existentes (ex: testes da Fase 0).
+export 'package:repara/features/demands/data/mock/mock_scenario.dart'
+    show MockScenario;
 
 /// Raised when compile-time configuration (`--dart-define`) is invalid.
 ///
