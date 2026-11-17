@@ -3,6 +3,17 @@
 Short records of durable decisions, newest first. One entry per decision.
 Task history does not belong here.
 
+## ADR-003: Origem do local da ocorrência no fluxo de registro
+- Date: 2026-11-17
+- Status: accepted
+- Context: a captura grava a coordenada junto com a foto (spec `2026-11-16-prototipo-fluxo-completo`, AC-9, AC-10, AC-14, AC-15). Achados de revisão (segurança M-1, M-2, L-1 a L-3) pediram regras explícitas.
+- Decision:
+  - A galeria usa a posição ATUAL do aparelho, não a de onde a foto foi tirada; Detalhes avisa isso ("Local: sua posição atual, mesmo em fotos da galeria"). Um backend futuro pode registrar a origem "galeria" no envio.
+  - "Refazer foto" limpa foto e localização (coordenada, leitura do GPS, precisão e origem) e mantém categoria e descrição; a captura relê o GPS. O "voltar" de Detalhes preserva tudo.
+  - Uma leitura nova do GPS não sobrescreve um ajuste manual do pino (origem "ajustada"); o ajuste só cai ao limpar a localização ou descartar o rascunho.
+  - O deslocamento do pino é limitado a 100 m da leitura do GPS na tela de ajuste E em `ReportDraftController.ajustarLocalizacao` (defesa em profundidade).
+- Consequences: o backend futuro NÃO deve confiar no cliente: deve revalidar o deslocamento (<= 100 m da leitura do GPS, o que exige receber a leitura original ou a distância), o EXIF e o tamanho da foto e o tamanho/conteúdo da descrição (L-2, L-3). Hoje o protótipo não envia nada (sem backend); `docs/API_CONTRACT.md` segue sem contrato.
+
 ## ADR-002: Pacotes camera, image_picker e geolocator e permissões nativas mínimas
 - Date: 2026-11-16
 - Status: accepted (aprovação explícita do usuário para estes três pacotes e nenhum outro)

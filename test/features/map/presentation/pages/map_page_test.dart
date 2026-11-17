@@ -98,7 +98,7 @@ void main() {
     await tester.tap(find.byKey(MapPage.registerCtaKey));
     await tester.pumpAndSettle();
 
-    // A captura stub exibe "Nova ocorrência" no AppBar.
+    // A captura exibe "Nova ocorrência" na barra do topo.
     expect(find.text('Nova ocorrência'), findsOneWidget);
   });
 

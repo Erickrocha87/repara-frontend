@@ -3,6 +3,7 @@ import 'package:repara/core/config/app_config.dart';
 import 'package:repara/features/demands/application/nearby_demands_controller.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
+import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/domain/map_region.dart';
 import 'package:repara/features/map/domain/mock_regions.dart';
@@ -22,6 +23,14 @@ final mockScenarioProvider = Provider<MockScenario>((ref) {
 final reparaRepositoryProvider = Provider<ReparaRepository>((ref) {
   final scenario = ref.watch(mockScenarioProvider);
   return MockReparaRepository(scenario: scenario);
+});
+
+/// Categorias de ocorrência (tela Detalhes do fluxo de registro).
+///
+/// `autoDispose`: cada abertura da tela busca de novo, e "Tentar novamente"
+/// basta invalidar o provider. Falhas chegam como `ReparaFailure`.
+final categoriasProvider = FutureProvider.autoDispose<List<Categoria>>((ref) {
+  return ref.watch(reparaRepositoryProvider).categorias();
 });
 
 /// Provider da região do mapa selecionada pelo usuário.

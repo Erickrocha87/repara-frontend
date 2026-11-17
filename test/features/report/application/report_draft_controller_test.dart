@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/map/domain/map_projection.dart';
 import 'package:repara/features/report/application/report_draft_controller.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/application/report_providers.dart';
@@ -89,19 +90,41 @@ void main() {
     expect(read().state.completo, isFalse);
   });
 
-  test('limparFoto remove só a foto e preserva o resto', () {
+  test('limparFoto remove foto e localização e preserva categoria e '
+      'descrição (Refazer foto)', () {
     read().controller
       ..definirFoto(foto)
       ..definirCategoria(categoria)
       ..definirDescricao('Buraco')
       ..definirLocalizacao(gps, 10)
+      ..ajustarLocalizacao(ajustada)
       ..limparFoto();
     final s = read().state;
     expect(s.foto, isNull);
     expect(s.categoria, categoria);
     expect(s.descricao, 'Buraco');
-    expect(s.coordenada, gps);
-    expect(s.precisaoMetros, 10);
+    expect(s.coordenada, isNull);
+    expect(s.coordenadaGps, isNull);
+    expect(s.referenciaGps, isNull);
+    expect(s.precisaoMetros, isNull);
+    expect(s.temLocalizacao, isFalse);
+    expect(s.origemLocalizacao, OrigemLocalizacao.gps);
+    expect(s.sujo, isTrue); // categoria e descrição seguem no rascunho
+  });
+
+  test('depois de limparFoto, uma nova leitura do GPS vale (mesmo após '
+      'um ajuste manual)', () {
+    const outraPosicao = Coordenada(latitude: -30.05, longitude: -51.25);
+    read().controller
+      ..definirLocalizacao(gps, 10)
+      ..ajustarLocalizacao(ajustada)
+      ..limparFoto()
+      ..definirLocalizacao(outraPosicao, 6);
+    final s = read().state;
+    expect(s.coordenada, outraPosicao);
+    expect(s.coordenadaGps, outraPosicao);
+    expect(s.precisaoMetros, 6);
+    expect(s.origemLocalizacao, OrigemLocalizacao.gps);
   });
 
   test('copyWith troca só os campos informados e removerFoto limpa a foto', () {
@@ -123,6 +146,14 @@ void main() {
     final semFoto = base.copyWith(removerFoto: true);
     expect(semFoto.foto, isNull);
     expect(semFoto.categoria, categoria);
+    expect(semFoto.coordenada, gps);
+
+    final semLocal = base.copyWith(removerLocalizacao: true);
+    expect(semLocal.coordenada, isNull);
+    expect(semLocal.precisaoMetros, isNull);
+    expect(semLocal.origemLocalizacao, OrigemLocalizacao.gps);
+    expect(semLocal.foto, foto);
+    expect(semLocal.categoria, categoria);
   });
 
   test('ajustarLocalizacao marca origem ajustada e mantém a precisão', () {
@@ -137,13 +168,84 @@ void main() {
     expect(s.precisaoMetros, 15);
   });
 
-  test('nova leitura de GPS volta a origem para gps', () {
+  test('ajustar preserva a leitura original do GPS, mesmo após reajustar', () {
+    const outra = Coordenada(latitude: -30.0348, longitude: -51.2179);
+    final ctrl = read().controller
+      ..definirLocalizacao(gps, 15)
+      ..ajustarLocalizacao(ajustada);
+    expect(read().state.coordenadaGps, gps);
+    expect(read().state.referenciaGps, gps);
+
+    ctrl.ajustarLocalizacao(outra);
+    expect(read().state.coordenada, outra);
+    expect(read().state.referenciaGps, gps);
+  });
+
+  test('sem leitura guardada, ajustar usa a coordenada atual como GPS', () {
+    final container2 = ProviderContainer(
+      overrides: [
+        reportDraftControllerProvider.overrideWith(_SoCoordenada.new),
+      ],
+    );
+    addTearDown(container2.dispose);
+    final ctrl = container2.read(reportDraftControllerProvider.notifier);
+    expect(container2.read(reportDraftControllerProvider).referenciaGps, gps);
+
+    ctrl.ajustarLocalizacao(ajustada);
+    final s = container2.read(reportDraftControllerProvider);
+    expect(s.coordenadaGps, gps);
+    expect(s.coordenada, ajustada);
+  });
+
+  test('nova leitura de GPS atualiza a posição enquanto a origem é gps', () {
+    const outraLeitura = Coordenada(latitude: -30.0349, longitude: -51.218);
+    read().controller
+      ..definirLocalizacao(gps, 15)
+      ..definirLocalizacao(outraLeitura, 8);
+    expect(read().state.coordenada, outraLeitura);
+    expect(read().state.origemLocalizacao, OrigemLocalizacao.gps);
+    expect(read().state.precisaoMetros, 8);
+  });
+
+  test('leitura de GPS não sobrescreve um ajuste manual', () {
+    const outraLeitura = Coordenada(latitude: -30.0349, longitude: -51.218);
     read().controller
       ..definirLocalizacao(gps, 15)
       ..ajustarLocalizacao(ajustada)
-      ..definirLocalizacao(gps, 8);
+      ..definirLocalizacao(outraLeitura, 8);
+    final s = read().state;
+    expect(s.coordenada, ajustada);
+    expect(s.coordenadaGps, gps);
+    expect(s.origemLocalizacao, OrigemLocalizacao.ajustada);
+    expect(s.precisaoMetros, 15);
+  });
+
+  test('ajustarLocalizacao limita o deslocamento a 100 m do GPS', () {
+    // ~1,1 km ao norte do GPS.
+    const longe = Coordenada(latitude: -30.0246, longitude: -51.2177);
+    read().controller
+      ..definirLocalizacao(gps, 15)
+      ..ajustarLocalizacao(longe);
+    final s = read().state;
+    expect(s.origemLocalizacao, OrigemLocalizacao.ajustada);
+    expect(distanceMeters(gps, s.coordenada!), closeTo(100, 0.5));
+    // Mesma direção (norte): a longitude não muda.
+    expect(s.coordenada!.latitude, greaterThan(gps.latitude));
+    expect(s.coordenada!.longitude, closeTo(gps.longitude, 1e-9));
+    expect(s.coordenadaGps, gps);
+  });
+
+  test('ajustarLocalizacao dentro do limite grava a coordenada como veio', () {
+    read().controller
+      ..definirLocalizacao(gps, 15)
+      ..ajustarLocalizacao(ajustada);
+    expect(read().state.coordenada, ajustada);
+  });
+
+  test('ajustarLocalizacao sem localização no rascunho é ignorado', () {
+    read().controller.ajustarLocalizacao(ajustada);
+    expect(read().state.coordenada, isNull);
     expect(read().state.origemLocalizacao, OrigemLocalizacao.gps);
-    expect(read().state.precisaoMetros, 8);
   });
 
   test('descartar limpa tudo', () {
@@ -197,6 +299,15 @@ void main() {
     expect(texto, isNot(contains('9, 8, 7')));
     expect(texto, contains('temFoto: true'));
   });
+}
+
+/// Rascunho montado só com [ReportDraftState.coordenada] (sem leitura de GPS
+/// guardada à parte).
+class _SoCoordenada extends ReportDraftController {
+  @override
+  ReportDraftState build() => const ReportDraftState(
+    coordenada: Coordenada(latitude: -30.0346, longitude: -51.2177),
+  );
 }
 
 /// Atalho de leitura do controller e do estado no [ProviderContainer].

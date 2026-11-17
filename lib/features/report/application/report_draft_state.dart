@@ -14,6 +14,7 @@ final class ReportDraftState {
     this.categoria,
     this.descricao = '',
     this.coordenada,
+    this.coordenadaGps,
     this.precisaoMetros,
     this.origemLocalizacao = OrigemLocalizacao.gps,
   });
@@ -23,6 +24,11 @@ final class ReportDraftState {
   final String descricao;
   final Coordenada? coordenada;
 
+  /// Leitura original do GPS, preservada quando o pino é ajustado: o limite de
+  /// 100 m do ajuste é sempre relativo a ela. Nula em rascunhos montados só
+  /// com [coordenada]; use [referenciaGps].
+  final Coordenada? coordenadaGps;
+
   /// Precisão da leitura de GPS, em metros.
   final double? precisaoMetros;
   final OrigemLocalizacao origemLocalizacao;
@@ -30,28 +36,43 @@ final class ReportDraftState {
   /// Cópia com os campos informados trocados; os demais são mantidos.
   ///
   /// Parâmetros nulos significam "manter", então não dá para limpar um campo
-  /// anulável passando `null`: use [removerFoto] para tirar a foto. Os outros
-  /// campos anuláveis só são limpos por um [ReportDraftState] novo (descartar).
+  /// anulável passando `null`: use [removerFoto] para tirar a foto e
+  /// [removerLocalizacao] para tirar a localização inteira (coordenada, leitura
+  /// do GPS, precisão e origem, que volta ao padrão). A categoria só é limpa
+  /// por um [ReportDraftState] novo (descartar).
   ReportDraftState copyWith({
     Uint8List? foto,
     bool removerFoto = false,
     Categoria? categoria,
     String? descricao,
     Coordenada? coordenada,
+    Coordenada? coordenadaGps,
     double? precisaoMetros,
     OrigemLocalizacao? origemLocalizacao,
+    bool removerLocalizacao = false,
   }) {
     return ReportDraftState(
       foto: removerFoto ? null : (foto ?? this.foto),
       categoria: categoria ?? this.categoria,
       descricao: descricao ?? this.descricao,
-      coordenada: coordenada ?? this.coordenada,
-      precisaoMetros: precisaoMetros ?? this.precisaoMetros,
-      origemLocalizacao: origemLocalizacao ?? this.origemLocalizacao,
+      coordenada: removerLocalizacao ? null : (coordenada ?? this.coordenada),
+      coordenadaGps: removerLocalizacao
+          ? null
+          : (coordenadaGps ?? this.coordenadaGps),
+      precisaoMetros: removerLocalizacao
+          ? null
+          : (precisaoMetros ?? this.precisaoMetros),
+      origemLocalizacao: removerLocalizacao
+          ? OrigemLocalizacao.gps
+          : (origemLocalizacao ?? this.origemLocalizacao),
     );
   }
 
   bool get temLocalizacao => coordenada != null;
+
+  /// Leitura do GPS que serve de referência ao ajuste do pino: a original, ou
+  /// a coordenada atual se nenhuma leitura foi guardada à parte.
+  Coordenada? get referenciaGps => coordenadaGps ?? coordenada;
 
   /// Verdadeiro se qualquer dado foi preenchido (AC-12: pede confirmação
   /// antes de descartar).

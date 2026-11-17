@@ -196,6 +196,25 @@ abstract final class ReparaSizes {
 
   /// Height of each segment of the flow progress bar (`StepProgress`).
   static const double stepProgressHeight = 4;
+
+  /// Letter spacing of the uppercase section labels of the flow (`Local`...).
+  static const double sectionLabelLetterSpacing = 1.2;
+}
+
+/// Alpha (0-1) applied over solid colors where no translucent color token
+/// exists.
+abstract final class ReparaOpacity {
+  /// Fill of the allowed area (100 m) in the pin adjustment map.
+  static const double pinLimitFill = 0.12;
+
+  /// Ring of the enabled capture shutter.
+  static const double shutterRing = 0.28;
+
+  /// Chips floating over the camera preview (GPS pill, frame hint).
+  static const double captureChip = 0.78;
+
+  /// Corner marks of the capture frame.
+  static const double captureMarks = 0.85;
 }
 
 /// Motion duration tokens (spec §5.3: standard transitions run 180-220 ms

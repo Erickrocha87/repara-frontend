@@ -190,10 +190,7 @@ void main() {
       expect(find.byType(CapturePage), findsOneWidget);
       expect(_nav, findsNothing);
 
-      final localizations = MaterialLocalizations.of(
-        tester.element(find.byType(CapturePage)),
-      );
-      await tester.tap(find.byTooltip(localizations.backButtonTooltip));
+      await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
 
       expect(find.byType(CapturePage), findsNothing);

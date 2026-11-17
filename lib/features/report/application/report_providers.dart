@@ -16,6 +16,22 @@ final reportDraftControllerProvider =
       ReportDraftController.new,
     );
 
+/// Se o texto explicativo das permissões (câmera e localização) da captura já
+/// foi aceito nesta execução do app. Só em memória (não é persistido): depois
+/// do primeiro "Continuar", as próximas entradas na captura iniciam câmera e
+/// GPS direto, ao entrar na tela.
+class CapturePermissionsExplained extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void marcar() => state = true;
+}
+
+final capturePermissionsExplainedProvider =
+    NotifierProvider<CapturePermissionsExplained, bool>(
+      CapturePermissionsExplained.new,
+    );
+
 /// Serviço de localização real (`geolocator`, só "durante o uso").
 ///
 /// Criá-lo não toca no plugin: a leitura só começa quando alguém assina

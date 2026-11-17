@@ -1,4 +1,4 @@
-import 'dart:math' show cos, pi;
+import 'dart:math' show cos, pi, sqrt;
 
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 
@@ -42,4 +42,62 @@ MapPoint projectToMapArea({
     x: width / 2 + dx * scale,
     y: height / 2 - dy * scale, // inverte Y: a tela cresce para baixo
   );
+}
+
+/// Inverso de [projectToMapArea]: a coordenada que cai em ([x], [y]) numa área
+/// de [width] x [height] centrada em [center], com o mesmo [radiusMeters].
+///
+/// Função pura; `unprojectFromMapArea(projectToMapArea(p))` devolve `p` a
+/// menos de erro numérico.
+Coordenada unprojectFromMapArea({
+  required Coordenada center,
+  required MapPoint point,
+  required double radiusMeters,
+  required double width,
+  required double height,
+}) {
+  final shortestSide = width < height ? width : height;
+  final scale = shortestSide / (radiusMeters * _radiiAcrossShortestSide);
+
+  return coordinateAtOffset(
+    origin: center,
+    eastMeters: (point.x - width / 2) / scale,
+    northMeters: -(point.y - height / 2) / scale,
+  );
+}
+
+/// Deslocamento em metros (leste, norte) de [origin] até [target], na mesma
+/// aproximação plana local de [projectToMapArea] (referenciada na latitude de
+/// [origin]). Precisa para distâncias de até algumas centenas de metros.
+({double east, double north}) offsetMeters({
+  required Coordenada origin,
+  required Coordenada target,
+}) {
+  final metersPerDegreeLng =
+      _metersPerDegreeLat * cos(origin.latitude * pi / 180);
+  return (
+    east: (target.longitude - origin.longitude) * metersPerDegreeLng,
+    north: (target.latitude - origin.latitude) * _metersPerDegreeLat,
+  );
+}
+
+/// Coordenada a [eastMeters] a leste e [northMeters] ao norte de [origin]
+/// (inverso de [offsetMeters]).
+Coordenada coordinateAtOffset({
+  required Coordenada origin,
+  required double eastMeters,
+  required double northMeters,
+}) {
+  final metersPerDegreeLng =
+      _metersPerDegreeLat * cos(origin.latitude * pi / 180);
+  return Coordenada(
+    latitude: origin.latitude + northMeters / _metersPerDegreeLat,
+    longitude: origin.longitude + eastMeters / metersPerDegreeLng,
+  );
+}
+
+/// Distância em metros entre [a] e [b] (mesma aproximação de [offsetMeters]).
+double distanceMeters(Coordenada a, Coordenada b) {
+  final o = offsetMeters(origin: a, target: b);
+  return sqrt(o.east * o.east + o.north * o.north);
 }

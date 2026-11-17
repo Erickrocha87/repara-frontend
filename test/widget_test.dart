@@ -1,5 +1,5 @@
-// Phase 0 smoke tests: app boots at '/', the 'Registrar' CTA reaches the
-// capture stub and can come back, and every report flow and protocols route
+// Smoke tests: app boots at '/', the 'Registrar' CTA reaches the
+// capture screen and can come back, and every report flow and protocols route
 // resolves to its page.
 
 import 'package:flutter/material.dart';
@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
-import 'package:repara/features/report/presentation/pages/details_page.dart';
 import 'package:repara/features/report/presentation/pages/review_page.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
@@ -28,7 +27,7 @@ void main() {
   });
 
   testWidgets(
-    "'Registrar' opens the capture stub and back returns to the map",
+    "'Registrar' opens the capture screen and 'Cancelar' returns to the map",
     (WidgetTester tester) async {
       await pumpApp(tester);
 
@@ -36,20 +35,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(CapturePage), findsOneWidget);
-      expect(
-        find.text(
-          'Etapa 1 de 3 — Captura (stub da Fase 0; implementação na Fase 4)',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Nova ocorrência'), findsOneWidget);
 
-      // `tester.pageBack()` looks for the English tooltip 'Back'; the app is
-      // single-locale pt-BR, where the AppBar back button tooltip is 'Voltar'.
-      // Tap the localized back button the same way pageBack would.
-      final localizations = MaterialLocalizations.of(
-        tester.element(find.byType(CapturePage)),
-      );
-      await tester.tap(find.byTooltip(localizations.backButtonTooltip));
+      // A captura tem "Cancelar" no lugar da seta de voltar.
+      await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
 
       expect(find.byType(MapPage), findsOneWidget);
@@ -62,7 +51,9 @@ void main() {
   ) async {
     const routesByPage = <(String, Type)>[
       (AppRoutes.reportCapture, CapturePage),
-      (AppRoutes.reportDetails, DetailsPage),
+      // Detalhes sem foto/localização no rascunho troca a tela pela captura
+      // (guarda do T11); a tela em si é coberta por details_page_test.dart.
+      (AppRoutes.reportDetails, CapturePage),
       (AppRoutes.reportReview, ReviewPage),
       (AppRoutes.reportSuccess, SuccessPage),
       (AppRoutes.protocolos, MyProtocolsPage),

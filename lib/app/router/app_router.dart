@@ -9,6 +9,7 @@ import 'package:repara/app/router/app_shell.dart';
 import 'package:repara/app/router/route_error_page.dart';
 import 'package:repara/dev/design_system_gallery.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
+import 'package:repara/features/report/presentation/pages/adjust_pin_page.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
 import 'package:repara/features/report/presentation/pages/details_page.dart';
 import 'package:repara/features/report/presentation/pages/review_page.dart';
@@ -115,6 +116,12 @@ GoRouter buildAppRouter({
                     path: 'report/details',
                     name: 'report-details',
                     builder: (context, state) => const DetailsPage(),
+                  ),
+                  GoRoute(
+                    parentNavigatorKey: rootNavigatorKey,
+                    path: 'report/adjust-pin',
+                    name: 'report-adjust-pin',
+                    builder: (context, state) => const AdjustPinPage(),
                   ),
                   GoRoute(
                     parentNavigatorKey: rootNavigatorKey,
