@@ -11,6 +11,7 @@ import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
+import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/domain/mock_regions.dart';
@@ -353,8 +354,15 @@ class _ControlledRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() async => kFixturesCategorias;
 
   @override
-  Future<ResultadoEnvio> registrarOcorrencia(NovaOcorrenciaDraft draft) =>
-      throw UnimplementedError('não usado neste teste');
+  Future<List<DemandaSemelhante>> demandasSemelhantes(
+    NovaOcorrenciaDraft draft,
+  ) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<ResultadoEnvio> registrarOcorrencia(
+    NovaOcorrenciaDraft draft, {
+    String? demandaExistenteId,
+  }) => throw UnimplementedError('não usado neste teste');
 }
 
 /// Repositório que lança uma exceção que não é [ReparaFailure].
@@ -378,6 +386,13 @@ class _ThrowingRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() async => kFixturesCategorias;
 
   @override
-  Future<ResultadoEnvio> registrarOcorrencia(NovaOcorrenciaDraft draft) =>
-      throw UnimplementedError('não usado neste teste');
+  Future<List<DemandaSemelhante>> demandasSemelhantes(
+    NovaOcorrenciaDraft draft,
+  ) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<ResultadoEnvio> registrarOcorrencia(
+    NovaOcorrenciaDraft draft, {
+    String? demandaExistenteId,
+  }) => throw UnimplementedError('não usado neste teste');
 }

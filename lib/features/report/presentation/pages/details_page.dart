@@ -176,7 +176,7 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
     ref
         .read(reportDraftControllerProvider.notifier)
         .definirCategoria(categoria);
-    unawaited(_push(AppRoutes.reportReview));
+    unawaited(_push(AppRoutes.reportSimilar));
   }
 
   String? _reason({required bool missingCategory, required bool missingText}) {

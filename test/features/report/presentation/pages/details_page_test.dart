@@ -116,8 +116,8 @@ Future<_Harness> _open(
         builder: (_, _) => const DetailsPage(),
       ),
       GoRoute(
-        path: AppRoutes.reportReview,
-        builder: (_, _) => marker('revisao'),
+        path: AppRoutes.reportSimilar,
+        builder: (_, _) => marker('similares'),
       ),
       GoRoute(
         path: AppRoutes.reportAdjustPin,
@@ -401,7 +401,7 @@ void main() {
       await tester.tap(_continue, warnIfMissed: false);
       await tester.pumpAndSettle();
 
-      expect(find.text('revisao'), findsOneWidget);
+      expect(find.text('similares'), findsOneWidget);
       expect(harness.draft.categoria, _buraco);
 
       harness.router.pop();
@@ -409,7 +409,7 @@ void main() {
 
       // Um pop basta para voltar a Detalhes: houve só um push.
       expect(find.byType(DetailsPage), findsOneWidget);
-      expect(find.text('revisao'), findsNothing);
+      expect(find.text('similares'), findsNothing);
       // Na volta o botão libera de novo.
       expect(_enabled(tester, _continue), isTrue);
     });

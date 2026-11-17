@@ -8,8 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
-import 'package:repara/features/report/presentation/pages/review_page.dart';
-import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 
@@ -54,8 +52,12 @@ void main() {
       // Detalhes sem foto/localização no rascunho troca a tela pela captura
       // (guarda do T11); a tela em si é coberta por details_page_test.dart.
       (AppRoutes.reportDetails, CapturePage),
-      (AppRoutes.reportReview, ReviewPage),
-      (AppRoutes.reportSuccess, SuccessPage),
+      // Duplicidade sem rascunho completo troca a tela pela captura (guarda
+      // AC-19); a tela em si é coberta por similar_demands_page_test.dart.
+      (AppRoutes.reportSimilar, CapturePage),
+      // Protocolo sem resultado de envio vai ao mapa (AC-19); a tela em si é
+      // coberta por success_page_test.dart.
+      (AppRoutes.reportSuccess, MapPage),
       (AppRoutes.protocolos, MyProtocolsPage),
       ('/protocolos/RP-1', ProtocolDetailPage),
     ];

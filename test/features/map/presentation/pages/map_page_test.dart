@@ -1,4 +1,6 @@
 // Widget tests for MapPage (screen 390 x 844 unless stated otherwise).
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +18,7 @@ import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
+import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/domain/mock_regions.dart';
@@ -25,6 +28,9 @@ import 'package:repara/features/map/presentation/widgets/map_header.dart';
 import 'package:repara/features/map/presentation/widgets/map_marker.dart';
 import 'package:repara/features/map/presentation/widgets/nearby_demands_sheet.dart';
 import 'package:repara/features/map/presentation/widgets/stylized_map.dart';
+import 'package:repara/features/report/application/report_draft_state.dart';
+import 'package:repara/features/report/application/report_providers.dart';
+import 'package:repara/features/report/application/report_submission_state.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 
@@ -58,8 +64,15 @@ class _SwitchableRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() async => kFixturesCategorias;
 
   @override
-  Future<ResultadoEnvio> registrarOcorrencia(NovaOcorrenciaDraft draft) =>
-      throw UnimplementedError('não usado neste teste');
+  Future<List<DemandaSemelhante>> demandasSemelhantes(
+    NovaOcorrenciaDraft draft,
+  ) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<ResultadoEnvio> registrarOcorrencia(
+    NovaOcorrenciaDraft draft, {
+    String? demandaExistenteId,
+  }) => throw UnimplementedError('não usado neste teste');
 }
 
 void main() {
@@ -101,6 +114,61 @@ void main() {
     // A captura exibe "Nova ocorrência" na barra do topo.
     expect(find.text('Nova ocorrência'), findsOneWidget);
   });
+
+  for (final porSheet in [false, true]) {
+    testWidgets('abrir a captura descarta rascunho e resultado velhos '
+        '(${porSheet ? 'botão do sheet vazio' : 'CTA flutuante'})', (
+      tester,
+    ) async {
+      await _pumpMap(
+        tester,
+        repository: MockReparaRepository(
+          scenario: porSheet ? MockScenario.empty : MockScenario.success,
+          defaultDelay: Duration.zero,
+        ),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MapPage)),
+      );
+      // Um fluxo anterior que terminou sem passar pela limpeza do Protocolo.
+      container.read(reportDraftControllerProvider.notifier)
+        ..definirFoto(Uint8List.fromList([1, 2, 3]))
+        ..definirCategoria(kFixturesCategorias.first)
+        ..definirDescricao('relato velho')
+        ..definirLocalizacao(
+          const Coordenada(latitude: -30.0346, longitude: -51.23),
+          5,
+        );
+      await container
+          .read(reportSubmissionControllerProvider.notifier)
+          .enviar();
+      expect(
+        container.read(reportSubmissionControllerProvider),
+        isA<Enviado>(),
+      );
+
+      // O "Registrar" do sheet vazio e o CTA flutuante usam o mesmo caminho.
+      await tester.tap(
+        find.byKey(
+          porSheet
+              ? const ValueKey('empty-register-cta')
+              : MapPage.registerCtaKey,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nova ocorrência'), findsOneWidget);
+      expect(
+        container.read(reportDraftControllerProvider),
+        const ReportDraftState(),
+      );
+      expect(
+        container.read(reportSubmissionControllerProvider),
+        isA<EnvioOcioso>(),
+      );
+      expect(container.read(resultadoEnvioProvider), isNull);
+    });
+  }
 
   testWidgets('renders pinos para cada demanda no estado de sucesso', (
     WidgetTester tester,

@@ -1,6 +1,7 @@
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
+import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 
@@ -22,8 +23,23 @@ abstract interface class ReparaRepository {
   /// Lança [ReparaFailure] em caso de falha.
   Future<List<Categoria>> categorias();
 
-  /// Registra uma nova ocorrência a partir do [draft].
+  /// Demandas ativas que podem ser o mesmo problema do [draft], ordenadas da
+  /// mais próxima para a mais distante.
+  ///
+  /// Exige [draft] com categoria e localização. UNKNOWN do backend: regra de
+  /// semelhança, relatos e prazos; o mock devolve valores de demonstração.
   ///
   /// Lança [ReparaFailure] em caso de falha.
-  Future<ResultadoEnvio> registrarOcorrencia(NovaOcorrenciaDraft draft);
+  Future<List<DemandaSemelhante>> demandasSemelhantes(
+    NovaOcorrenciaDraft draft,
+  );
+
+  /// Registra uma ocorrência a partir do [draft].
+  ///
+  /// Com [demandaExistenteId], o relato é somado a essa demanda; sem ele,
+  /// abre uma nova. Lança [ReparaFailure] em caso de falha.
+  Future<ResultadoEnvio> registrarOcorrencia(
+    NovaOcorrenciaDraft draft, {
+    String? demandaExistenteId,
+  });
 }

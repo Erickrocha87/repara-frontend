@@ -26,8 +26,8 @@ abstract final class AppRoutes {
   /// Pin adjustment, opened from the details step ("Ajustar pino").
   static const String reportAdjustPin = '/report/adjust-pin';
 
-  /// New report flow — step 3 of 3 (review).
-  static const String reportReview = '/report/review';
+  /// New report flow — step 3 of 3 (possible duplicates).
+  static const String reportSimilar = '/report/similar';
 
   /// New report flow — success screen.
   static const String reportSuccess = '/report/success';

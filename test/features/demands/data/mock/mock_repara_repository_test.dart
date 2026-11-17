@@ -65,7 +65,10 @@ void main() {
   });
 
   group('MockReparaRepository — registrarOcorrencia', () {
+    // O envio agora exige categoria e localização (guardadas no registro).
     final draft = NovaOcorrenciaDraft(
+      categoria: kFixturesCategorias.first,
+      localizacao: centro,
       descricao: 'Buraco enorme na pista',
       criadoEm: DateTime(2025, 1, 15),
     );

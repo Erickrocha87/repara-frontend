@@ -187,6 +187,13 @@ abstract final class ReparaSizes {
   /// §5.4 Map: CTA icon 20).
   static const double iconSm = 20;
 
+  /// Extra-small icon size, e.g. the warning glyph of the notices and the
+  /// inline spinner of the sending banner.
+  static const double iconXs = 16;
+
+  /// Check glyph inside the success badge of the protocol screen.
+  static const double iconSuccess = 28;
+
   /// Hairline border/divider width (spec §5.4 Map: search button and card
   /// borders are 1 wide).
   static const double hairline = 1;

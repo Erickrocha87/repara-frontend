@@ -49,8 +49,9 @@ final class NovaOcorrenciaDraft {
   String toString() =>
       'NovaOcorrenciaDraft('
       'categoria: $categoria, '
-      'descricao: $descricao, '
-      'localizacao: $localizacao, '
+      'descricaoVazia: ${descricao.trim().isEmpty}, '
+      'temLocalizacao: ${localizacao != null}, '
+      'temFoto: ${foto != null}, '
       'isReadyToSubmit: $isReadyToSubmit'
       ')';
 }

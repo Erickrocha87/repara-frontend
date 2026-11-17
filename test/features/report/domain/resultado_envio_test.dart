@@ -8,14 +8,23 @@ void main() {
     final r1 = ResultadoEnvio(
       codigoRastreio: 'REP-DEMO-000001',
       registradoEm: now,
+      demandaId: 'demo-dem-000001',
+      relatosTotais: 1,
+      somadoAExistente: false,
     );
     final r1b = ResultadoEnvio(
       codigoRastreio: 'REP-DEMO-000001',
       registradoEm: now,
+      demandaId: 'demo-dem-000001',
+      relatosTotais: 1,
+      somadoAExistente: false,
     );
     final r2 = ResultadoEnvio(
       codigoRastreio: 'REP-DEMO-000002',
       registradoEm: now,
+      demandaId: 'demo-dem-000001',
+      relatosTotais: 1,
+      somadoAExistente: false,
     );
 
     test('equality — mesmos valores são iguais', () {
@@ -26,12 +35,33 @@ void main() {
       expect(r1, isNot(equals(r2)));
     });
 
+    test('equality — demandaId, relatos e somadoAExistente contam', () {
+      expect(
+        r1,
+        isNot(
+          equals(
+            ResultadoEnvio(
+              codigoRastreio: 'REP-DEMO-000001',
+              registradoEm: now,
+              demandaId: 'd-001',
+              relatosTotais: 5,
+              somadoAExistente: true,
+            ),
+          ),
+        ),
+      );
+    });
+
     test('hashCode — igual para instâncias iguais', () {
       expect(r1.hashCode, equals(r1b.hashCode));
     });
 
-    test('toString — contém código de rastreio', () {
-      expect(r1.toString(), contains('REP-DEMO-000001'));
-    });
+    test(
+      'toString — mascara o código de rastreio (credencial de consulta)',
+      () {
+        expect(r1.toString(), contains('REP-…01'));
+        expect(r1.toString(), isNot(contains('REP-DEMO-000001')));
+      },
+    );
   });
 }

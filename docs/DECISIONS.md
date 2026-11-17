@@ -3,6 +3,26 @@
 Short records of durable decisions, newest first. One entry per decision.
 Task history does not belong here.
 
+## ADR-004: Protocolo de acompanhamento anônimo: requisitos para o backend e limites do protótipo
+- Date: 2026-11-17
+- Status: accepted (requisitos para o backend; nada disto existe hoje, o app roda em mock)
+- Context: o envio devolve um código de protocolo que é a ÚNICA forma de acompanhar uma ocorrência anônima (spec `2026-11-16-prototipo-fluxo-completo`, T13 a T16; achados de segurança M-1, L-1 a L-7 e de revisão M6, L-4). No protótipo o código é `REP-DEMO-NNNNNN`, sequencial e fictício; isso NÃO é um modelo para o backend.
+- Decision (requisitos para o backend):
+  - O código é gerado NO SERVIDOR com CSPRNG, com pelo menos 80 bits de entropia (ex.: base32 de 16 ou mais caracteres). O cliente nunca gera nem deriva o código; o contador do mock é só demonstração.
+  - A consulta por código tem limite de tentativas (por IP/dispositivo e global) e resposta uniforme para código inexistente (mesmo status, corpo e tempo aproximado).
+  - O código serve só para LEITURA: nunca autoriza escrita (cancelar, editar, somar relato).
+  - O envio leva uma chave de idempotência por rascunho, reutilizada nos reenvios ("Tentar novamente", reentrada). Sem ela, um envio em voo cancelado na UI (ver abaixo) ou repetido por falha de rede pode duplicar a ocorrência.
+  - `demandaExistenteId` é validado no servidor: demanda ativa, da mesma categoria e dentro do raio da categoria. O cliente não é confiável.
+- Decision (limites do cliente, documentados e não implementados):
+  - Cancelamento: `ReportSubmissionController.reiniciar()` descarta o resultado de uma operação em voo só na UI (token de geração). Um envio já em andamento pode ter sido registrado no repositório (o mock registra); o código dele não é exibido. A defesa de verdade é a chave de idempotência acima.
+  - O código aparece na URL `/protocolos/<codigo>`. No web (fora de alvo: ver ADR-002) ele poderia vazar por histórico, `Referer` e mensagens de erro do go_router (sec L-6). Em Android e iOS a rota não é pública. Se o web virar alvo, o código deve sair do path (ex.: corpo de POST) e `Referrer-Policy: no-referrer` deve ser definido.
+  - `Clipboard.setData` não marca o conteúdo como sensível (sec L-7): no Android o texto fica visível a apps com acesso ao clipboard e a prévias do sistema. Aceito no protótipo, pois a cópia é uma ação explícita do usuário; reavaliar com backend real.
+  - Durante a tela de Protocolo o rascunho (foto e coordenada) segue em memória até a saída ("Voltar ao mapa", voltar do sistema, "Acompanhar demanda") ou o início de um novo registro (sec L-3). Nada é persistido em disco. Limpar antes exigiria reconstruir a Detalhes empilhada, que redirecionaria.
+  - Voltar de Detalhes à captura e tirar outra foto reaproveita a coordenada já fixada no rascunho; só "Refazer foto" limpa a localização (AC-15, achado M6 da revisão). Comportamento previsto, não bug.
+  - "Acompanhar demanda" usa `go` para `/protocolos/<codigo>`: a pilha do registro é substituída e voltar do detalhe cai em Meus protocolos, não no Protocolo (que já limpou tudo).
+  - `toString` de `ResultadoEnvio`, `RegistroMock` e `Enviado` mascara o código (`REP-…23`, `mascararCodigo`) para não ir a logs; a UI mostra o código inteiro de propósito.
+- Consequences: a API real precisa ser desenhada com estes requisitos antes de `docs/API_CONTRACT.md` ganhar entradas. Até lá, o código do mock é demonstração e a tela sempre leva o selo "Demonstração".
+
 ## ADR-003: Origem do local da ocorrência no fluxo de registro
 - Date: 2026-11-17
 - Status: accepted

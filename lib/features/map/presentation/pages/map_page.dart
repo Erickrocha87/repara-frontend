@@ -19,6 +19,7 @@ import 'package:repara/features/map/presentation/widgets/map_header.dart';
 import 'package:repara/features/map/presentation/widgets/map_marker.dart';
 import 'package:repara/features/map/presentation/widgets/nearby_demands_sheet.dart';
 import 'package:repara/features/map/presentation/widgets/stylized_map.dart';
+import 'package:repara/features/report/application/report_providers.dart';
 
 /// Tela 01 — Mapa (spec §8.1).
 ///
@@ -144,6 +145,16 @@ class _MapPageState extends ConsumerState<MapPage> {
       _sheetExpanded = !_sheetExpanded;
       _autoExpanded = false;
     });
+  }
+
+  /// Abre a captura de um NOVO registro: descarta antes qualquer rascunho e
+  /// resultado de envio velhos, para nada de um fluxo anterior (foto, local,
+  /// protocolo) vazar para este. Só os dois "Registrar" do mapa chegam aqui;
+  /// voltar entre as etapas do registro não passa por este ponto (AC-15).
+  void _iniciarRegistro() {
+    ref.read(reportDraftControllerProvider.notifier).descartar();
+    ref.read(reportSubmissionControllerProvider.notifier).reiniciar();
+    context.go(AppRoutes.reportCapture);
   }
 
   /// Seleciona [demand] (pino ou card) e recolhe o sheet para o mapa ficar à
@@ -343,7 +354,7 @@ class _MapPageState extends ConsumerState<MapPage> {
                 duration: ReparaDurations.standard,
                 height: sheetHeight,
                 child: NearbyDemandsSheet(
-                  onRegister: () => context.go(AppRoutes.reportCapture),
+                  onRegister: _iniciarRegistro,
                   isExpanded: _sheetExpanded,
                   onToggleExpanded: _toggleSheet,
                   onDemandTap: _selectDemand,
@@ -365,7 +376,7 @@ class _MapPageState extends ConsumerState<MapPage> {
                   key: MapPage.registerCtaKey,
                   label: 'Registrar',
                   icon: Icons.add,
-                  onPressed: () => context.go(AppRoutes.reportCapture),
+                  onPressed: _iniciarRegistro,
                 ),
               ),
           ],

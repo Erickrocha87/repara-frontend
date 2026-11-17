@@ -3,18 +3,38 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:repara/features/report/application/report_draft_controller.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
+import 'package:repara/features/report/application/report_submission_controller.dart';
+import 'package:repara/features/report/application/report_submission_state.dart';
 import 'package:repara/features/report/data/camera_plugin_session.dart';
 import 'package:repara/features/report/data/camera_session.dart';
 import 'package:repara/features/report/data/gallery_picker.dart';
 import 'package:repara/features/report/data/geolocator_location_service.dart';
 import 'package:repara/features/report/data/image_picker_gallery.dart';
 import 'package:repara/features/report/data/location_service.dart';
+import 'package:repara/features/report/domain/resultado_envio.dart';
 
 /// Rascunho da nova ocorrência (estado em memória, ver AC-15).
 final reportDraftControllerProvider =
     NotifierProvider<ReportDraftController, ReportDraftState>(
       ReportDraftController.new,
     );
+
+/// Relógio usado ao montar o rascunho de envio; testes fazem override.
+final reportClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+/// Busca de semelhantes e envio da ocorrência (T13).
+final reportSubmissionControllerProvider =
+    NotifierProvider<ReportSubmissionController, ReportSubmissionState>(
+      ReportSubmissionController.new,
+    );
+
+/// Resultado do envio para a rota `/report/success`; nulo até enviar.
+final resultadoEnvioProvider = Provider<ResultadoEnvio?>((ref) {
+  final estado = ref.watch(reportSubmissionControllerProvider);
+  return estado is Enviado ? estado.resultado : null;
+});
 
 /// Se o texto explicativo das permissões (câmera e localização) da captura já
 /// foi aceito nesta execução do app. Só em memória (não é persistido): depois

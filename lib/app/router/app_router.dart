@@ -12,7 +12,7 @@ import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/report/presentation/pages/adjust_pin_page.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
 import 'package:repara/features/report/presentation/pages/details_page.dart';
-import 'package:repara/features/report/presentation/pages/review_page.dart';
+import 'package:repara/features/report/presentation/pages/similar_demands_page.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
@@ -54,13 +54,11 @@ void reportMatchedRouteError(Object? error, String? fullPath) {
 /// navigator (`parentNavigatorKey`), so they open full screen without the nav
 /// while the shell stays underneath: the stack matches "map → report steps →
 /// back to map" and the stub pages get an AppBar-implied back affordance. Full
-/// paths remain exactly `/report/capture`, `/report/details`, `/report/review`
-/// and `/report/success` (spec §6.3).
+/// paths are `/report/capture`, `/report/details`, `/report/adjust-pin`,
+/// `/report/similar` and `/report/success` (spec §6.3).
 ///
-/// Deferred work, intentionally not implemented here:
-/// - report flow guards (`ReviewPage` requires a complete draft,
-///   `SuccessPage` requires a submission result) — Phase 5 per spec §6.3;
-///   the pages wired here are Phase 0 stubs only.
+/// Guards live in the pages: `SimilarDemandsPage` (complete draft) and
+/// `SuccessPage` (requires a submission result, else goes to `/`).
 ///
 /// The `/dev/design-system` gallery is registered only when both [kDebugMode]
 /// and [includeDesignSystemGallery] are true, so release builds never expose
@@ -75,9 +73,9 @@ void reportMatchedRouteError(Object? error, String? fullPath) {
 ///   dedicated flow shell), NOT `context.go`: `go()` rebuilds the stack to
 ///   [map, target], discarding the previous step, which would break "Voltar"
 ///   between steps (spec §8.3/§8.4);
-/// - the final `SuccessPage` must suppress the automatic AppBar back
-///   affordance when implemented (spec §6.3/§8.5): "Voltar ao mapa" is an
-///   explicit `go('/')` plus draft cleanup, not a back stack.
+/// - the final `SuccessPage` has no AppBar back and blocks the automatic pop
+///   (spec §6.3/§8.5): "Voltar ao mapa" is an explicit `go('/')` plus draft
+///   cleanup, not a back stack.
 GoRouter buildAppRouter({
   String initialLocation = AppRoutes.map,
   bool includeDesignSystemGallery = kDebugMode,
@@ -125,9 +123,9 @@ GoRouter buildAppRouter({
                   ),
                   GoRoute(
                     parentNavigatorKey: rootNavigatorKey,
-                    path: 'report/review',
-                    name: 'report-review',
-                    builder: (context, state) => const ReviewPage(),
+                    path: 'report/similar',
+                    name: 'report-similar',
+                    builder: (context, state) => const SimilarDemandsPage(),
                   ),
                   GoRoute(
                     parentNavigatorKey: rootNavigatorKey,

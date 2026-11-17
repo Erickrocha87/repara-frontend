@@ -4,6 +4,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:repara/app/router/app_router.dart';
@@ -15,7 +16,10 @@ import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/map/presentation/widgets/demand_card.dart';
 import 'package:repara/features/map/presentation/widgets/map_marker.dart';
 import 'package:repara/features/map/presentation/widgets/nearby_demands_sheet.dart';
+import 'package:repara/features/report/application/report_providers.dart';
+import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
+import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 
@@ -26,11 +30,13 @@ Future<void> _pump(
   String initialLocation = AppRoutes.map,
   Size screen = kPhoneScreen,
   double textScale = 1.0,
+  List<Override> overrides = const <Override>[],
 }) async {
   useTestScreen(tester, size: screen, textScale: textScale);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...overrides,
         reparaRepositoryProvider.overrideWithValue(
           MockReparaRepository(
             scenario: MockScenario.success,
@@ -202,8 +208,7 @@ void main() {
   for (final route in [
     AppRoutes.reportCapture,
     AppRoutes.reportDetails,
-    AppRoutes.reportReview,
-    AppRoutes.reportSuccess,
+    AppRoutes.reportSimilar,
   ]) {
     testWidgets('rota $route não mostra a bottom nav', (
       WidgetTester tester,
@@ -213,6 +218,30 @@ void main() {
       expect(_nav, findsNothing);
     });
   }
+
+  testWidgets(
+    'rota ${AppRoutes.reportSuccess} com resultado não mostra a nav',
+    (WidgetTester tester) async {
+      await _pump(
+        tester,
+        initialLocation: AppRoutes.reportSuccess,
+        overrides: [
+          resultadoEnvioProvider.overrideWithValue(
+            ResultadoEnvio(
+              codigoRastreio: 'REP-DEMO-000001',
+              registradoEm: DateTime(2026, 11, 17),
+              demandaId: 'demo-dem-000001',
+              relatosTotais: 1,
+              somadoAExistente: false,
+            ),
+          ),
+        ],
+      );
+
+      expect(find.byType(SuccessPage), findsOneWidget);
+      expect(_nav, findsNothing);
+    },
+  );
 
   testWidgets('/protocolos/:codigo abre em tela cheia, sem a nav', (
     WidgetTester tester,
