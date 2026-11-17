@@ -6,10 +6,13 @@ import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/widgets/app_empty_view.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
+import 'package:repara/core/widgets/demo_badge.dart';
+import 'package:repara/core/widgets/flow_top_bar.dart';
 import 'package:repara/core/widgets/location_pill.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/core/widgets/step_badge.dart';
+import 'package:repara/core/widgets/step_progress.dart';
 import 'package:repara/core/widgets/surface_card.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 
@@ -279,6 +282,58 @@ class DesignSystemGalleryPage extends StatelessWidget {
                 const LocationPill(label: 'Local capturado · precisão ±8 m'),
               ],
             ),
+            _Section(
+              title: 'Componentes de fluxo',
+              children: [
+                const _Subheading('Variantes do botão'),
+                PrimaryButton(
+                  label: 'Continuar',
+                  variant: PrimaryButtonVariant.flow,
+                  expand: true,
+                  onPressed: () =>
+                      _showDemoMessage(context, 'Continuar acionado'),
+                ),
+                const PrimaryButton(
+                  label: 'Continuar desabilitado',
+                  variant: PrimaryButtonVariant.flow,
+                  expand: true,
+                ),
+                PrimaryButton(
+                  label: 'Voltar ao mapa',
+                  variant: PrimaryButtonVariant.outline,
+                  expand: true,
+                  onPressed: () =>
+                      _showDemoMessage(context, 'Voltar ao mapa acionado'),
+                ),
+                const PrimaryButton(
+                  label: 'Outline desabilitado',
+                  variant: PrimaryButtonVariant.outline,
+                  expand: true,
+                ),
+                const _Subheading('StepBadge claro'),
+                const Wrap(
+                  spacing: ReparaSpacing.xs,
+                  children: [
+                    StepBadge(current: 1, total: 3, tone: StepBadgeTone.light),
+                    StepBadge(current: 2, total: 3, tone: StepBadgeTone.light),
+                  ],
+                ),
+                const _Subheading('StepProgress'),
+                const StepProgress(current: 2),
+                const _Subheading('FlowTopBar'),
+                FlowTopBar(
+                  title: 'Detalhes',
+                  trailing: const StepBadge(
+                    current: 2,
+                    total: 3,
+                    tone: StepBadgeTone.light,
+                  ),
+                  onBack: () => _showDemoMessage(context, 'Voltar acionado'),
+                ),
+                const _Subheading('DemoBadge'),
+                const DemoBadge(),
+              ],
+            ),
           ],
         ),
       ),
@@ -375,6 +430,8 @@ const _sizeTokens = <(String, double)>[
   ('locationPillHeight', ReparaSizes.locationPillHeight),
   ('iconSm', ReparaSizes.iconSm),
   ('hairline', ReparaSizes.hairline),
+  ('outlineButtonBorderWidth', ReparaSizes.outlineButtonBorderWidth),
+  ('stepProgressHeight', ReparaSizes.stepProgressHeight),
 ];
 
 /// Elevation tokens (spec §5.3).

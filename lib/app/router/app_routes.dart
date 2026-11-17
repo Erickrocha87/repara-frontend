@@ -6,6 +6,17 @@ abstract final class AppRoutes {
   /// Map — entry screen.
   static const String map = '/';
 
+  /// "Meus protocolos" tab.
+  static const String protocolos = '/protocolos';
+
+  /// Protocol detail (full screen, no bottom nav); `:codigo` is the protocol
+  /// code. Use [protocolo] to build a concrete location.
+  static const String protocoloPattern = '/protocolos/:codigo';
+
+  /// Location of the protocol detail for [codigo].
+  static String protocolo(String codigo) =>
+      '$protocolos/${Uri.encodeComponent(codigo)}';
+
   /// New report flow — step 1 of 3 (capture).
   static const String reportCapture = '/report/capture';
 

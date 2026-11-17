@@ -1,6 +1,6 @@
 // Phase 0 smoke tests: app boots at '/', the 'Registrar' CTA reaches the
-// capture stub and can come back, and every report flow route resolves to
-// its stub page.
+// capture stub and can come back, and every report flow and protocols route
+// resolves to its page.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +11,8 @@ import 'package:repara/features/report/presentation/pages/capture_page.dart';
 import 'package:repara/features/report/presentation/pages/details_page.dart';
 import 'package:repara/features/report/presentation/pages/review_page.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
+import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
+import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 
 import 'helpers/pump_app.dart';
 
@@ -63,6 +65,8 @@ void main() {
       (AppRoutes.reportDetails, DetailsPage),
       (AppRoutes.reportReview, ReviewPage),
       (AppRoutes.reportSuccess, SuccessPage),
+      (AppRoutes.protocolos, MyProtocolsPage),
+      ('/protocolos/RP-1', ProtocolDetailPage),
     ];
     for (final (route, pageType) in routesByPage) {
       // Unmount the previous tree first: Riverpod keeps an already-created

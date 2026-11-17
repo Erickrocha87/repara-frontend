@@ -36,8 +36,11 @@ import 'package:repara/features/map/presentation/widgets/stylized_map.dart';
 class MapPage extends ConsumerStatefulWidget {
   const MapPage({super.key, this.bottomInset = 0});
 
-  /// Altura de elementos fixos na base (ex.: bottom nav) a descontar da área
-  /// útil. O mapa, os pinos e o sheet terminam acima dela.
+  /// Altura de elementos fixos na base a descontar da área útil, além do que o
+  /// pai já retirou. Dentro do shell a bottom nav NÃO entra aqui: o `Scaffold`
+  /// do shell já a remove do corpo (altura e `MediaQuery`), então o valor
+  /// padrão é 0 e descontar de novo subtrairia a nav duas vezes. O mapa, os
+  /// pinos e o sheet terminam acima dela.
   final double bottomInset;
 
   /// Chave do CTA flutuante "Registrar".

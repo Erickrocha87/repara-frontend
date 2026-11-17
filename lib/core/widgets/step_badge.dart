@@ -3,11 +3,27 @@ import 'package:flutter/material.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 
+/// Surface the [StepBadge] sits on.
+enum StepBadgeTone {
+  /// Dark pill for the capture screen.
+  dark,
+
+  /// Soft green pill for light screens.
+  light,
+}
+
 /// "current de total" pill used by the report flow top bar (e.g. "1 de 3").
 class StepBadge extends StatelessWidget {
-  const StepBadge({super.key, required this.current, required this.total})
-    : assert(current >= 1, 'current must be >= 1'),
-      assert(current <= total, 'current must be <= total');
+  const StepBadge({
+    super.key,
+    required this.current,
+    required this.total,
+    this.tone = StepBadgeTone.dark,
+  }) : assert(current >= 1, 'current must be >= 1'),
+       assert(current <= total, 'current must be <= total');
+
+  /// Color tone; defaults to the dark capture pill.
+  final StepBadgeTone tone;
 
   /// Current step, 1-based.
   final int current;
@@ -17,6 +33,7 @@ class StepBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isLight = tone == StepBadgeTone.light;
     return Semantics(
       label: 'Etapa $current de $total',
       container: true,
@@ -28,7 +45,9 @@ class StepBadge extends StatelessWidget {
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: ReparaColors.captureSurfaceAlt,
+            color: isLight
+                ? ReparaColors.brandSoft
+                : ReparaColors.captureSurfaceAlt,
             borderRadius: BorderRadius.circular(ReparaRadii.selector),
           ),
           child: Padding(
@@ -39,7 +58,9 @@ class StepBadge extends StatelessWidget {
               child: Text(
                 '$current de $total',
                 style: ReparaTypography.label.copyWith(
-                  color: ReparaColors.captureText,
+                  color: isLight
+                      ? ReparaColors.brandInk
+                      : ReparaColors.captureText,
                 ),
               ),
             ),

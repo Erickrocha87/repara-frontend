@@ -20,5 +20,6 @@ final class Coordenada {
   int get hashCode => Object.hash(latitude, longitude);
 
   @override
-  String toString() => 'Coordenada(latitude: $latitude, longitude: $longitude)';
+  // Localização é dado pessoal: não vai para logs nem mensagens de erro.
+  String toString() => 'Coordenada(<omitida>)';
 }

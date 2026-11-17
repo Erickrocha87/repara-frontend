@@ -8,6 +8,8 @@ import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/widgets/step_badge.dart';
 
+import '../../helpers/test_screen.dart';
+
 Future<void> _pump(
   WidgetTester tester,
   Widget child, {
@@ -76,6 +78,48 @@ void main() {
 
     final text = tester.widget<Text>(find.text('1 de 3'));
     expect(text.style?.color, ReparaColors.captureText);
+  });
+
+  testWidgets('light tone uses the brand soft colors and keeps semantics', (
+    WidgetTester tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await _pump(
+      tester,
+      const StepBadge(current: 2, total: 3, tone: StepBadgeTone.light),
+    );
+
+    final decoration =
+        tester
+                .widget<DecoratedBox>(
+                  find.descendant(
+                    of: find.byType(StepBadge),
+                    matching: find.byType(DecoratedBox),
+                  ),
+                )
+                .decoration
+            as BoxDecoration;
+    expect(decoration.color, ReparaColors.brandSoft);
+    expect(
+      tester.widget<Text>(find.text('2 de 3')).style?.color,
+      ReparaColors.brandInk,
+    );
+    expect(find.bySemanticsLabel('Etapa 2 de 3'), findsOneWidget);
+
+    handle.dispose();
+  });
+
+  testWidgets('light tone has no overflow at 1.3 text scale on 360x640', (
+    WidgetTester tester,
+  ) async {
+    useTestScreen(tester, size: kSmallPhoneScreen, textScale: 1.3);
+    await _pump(
+      tester,
+      const StepBadge(current: 2, total: 3, tone: StepBadgeTone.light),
+      textScale: 1.3,
+    );
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('does not overflow at 2.0 text scale on a 360x640 screen', (

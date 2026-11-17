@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:repara/app/router/app_router.dart';
+import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
 import 'package:repara/core/widgets/location_pill.dart';
@@ -614,6 +615,12 @@ bool _isOnScreen(
 
 /// Abre o app na tela do mapa com [repository] (padrão: mock de sucesso sem
 /// latência), na [screen] e [textScale] dados.
+/// [screen] é a área útil do mapa (sem a bottom nav do shell): a tela física
+/// ganha [ReparaSizes.bottomNavHeight] a mais, para os cálculos de layout
+/// destes testes (definidos para 390x844 e 360x640 de mapa) continuarem
+/// valendo. O comportamento com a nav numa tela real de 360x640 (cabeçalho e
+/// primeiro card inteiros no sheet colapsado, textScale 1.0 e 1.3) é coberto
+/// em `test/app/app_shell_test.dart`.
 Future<void> _pumpMap(
   WidgetTester tester, {
   ReparaRepository? repository,
@@ -621,7 +628,11 @@ Future<void> _pumpMap(
   double textScale = 1.0,
   bool settle = true,
 }) async {
-  useTestScreen(tester, size: screen, textScale: textScale);
+  useTestScreen(
+    tester,
+    size: Size(screen.width, screen.height + ReparaSizes.bottomNavHeight),
+    textScale: textScale,
+  );
 
   await tester.pumpWidget(
     ProviderScope(

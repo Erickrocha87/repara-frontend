@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart'
     show FlutterError, FlutterErrorDetails, kDebugMode, visibleForTesting;
+import 'package:flutter/widgets.dart' show GlobalKey, NavigatorState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_routes.dart';
+import 'package:repara/app/router/app_shell.dart';
 import 'package:repara/app/router/route_error_page.dart';
 import 'package:repara/dev/design_system_gallery.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
@@ -11,6 +13,8 @@ import 'package:repara/features/report/presentation/pages/capture_page.dart';
 import 'package:repara/features/report/presentation/pages/details_page.dart';
 import 'package:repara/features/report/presentation/pages/review_page.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
+import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
+import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 
 export 'package:repara/app/router/app_routes.dart';
 
@@ -42,11 +46,15 @@ void reportMatchedRouteError(Object? error, String? fullPath) {
 
 /// Builds the app [GoRouter].
 ///
-/// The report flow routes are nested under the map route so `go()` keeps the
-/// map underneath the flow: the stack matches "map → report steps → back to
-/// map" and the stub pages get an AppBar-implied back affordance. Full paths
-/// remain exactly `/report/capture`, `/report/details`, `/report/review` and
-/// `/report/success` (spec §6.3).
+/// The app is a [StatefulShellRoute.indexedStack] with two branches (map and
+/// "Meus protocolos") behind a bottom nav; switching tabs keeps each branch's
+/// state. The report flow routes are nested under the map route, and
+/// `/protocolos/:codigo` under the protocols route, but both use the root
+/// navigator (`parentNavigatorKey`), so they open full screen without the nav
+/// while the shell stays underneath: the stack matches "map → report steps →
+/// back to map" and the stub pages get an AppBar-implied back affordance. Full
+/// paths remain exactly `/report/capture`, `/report/details`, `/report/review`
+/// and `/report/success` (spec §6.3).
 ///
 /// Deferred work, intentionally not implemented here:
 /// - report flow guards (`ReviewPage` requires a complete draft,
@@ -73,37 +81,75 @@ GoRouter buildAppRouter({
   String initialLocation = AppRoutes.map,
   bool includeDesignSystemGallery = kDebugMode,
 }) {
+  // Navigator raiz: as rotas do fluxo e o detalhe de protocolo o usam
+  // (`parentNavigatorKey`) para cobrir o shell em tela cheia, sem a bottom nav.
+  final rootNavigatorKey = GlobalKey<NavigatorState>();
+
   return GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: initialLocation,
     errorBuilder: (context, state) {
       reportMatchedRouteError(state.error, state.fullPath);
       return RouteErrorPage(onGoHome: () => context.go(AppRoutes.map));
     },
     routes: [
-      GoRoute(
-        path: AppRoutes.map,
-        name: 'map',
-        builder: (context, state) => const MapPage(),
-        routes: [
-          GoRoute(
-            path: 'report/capture',
-            name: 'report-capture',
-            builder: (context, state) => const CapturePage(),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            AppShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.map,
+                name: 'map',
+                builder: (context, state) => const MapPage(),
+                routes: [
+                  GoRoute(
+                    parentNavigatorKey: rootNavigatorKey,
+                    path: 'report/capture',
+                    name: 'report-capture',
+                    builder: (context, state) => const CapturePage(),
+                  ),
+                  GoRoute(
+                    parentNavigatorKey: rootNavigatorKey,
+                    path: 'report/details',
+                    name: 'report-details',
+                    builder: (context, state) => const DetailsPage(),
+                  ),
+                  GoRoute(
+                    parentNavigatorKey: rootNavigatorKey,
+                    path: 'report/review',
+                    name: 'report-review',
+                    builder: (context, state) => const ReviewPage(),
+                  ),
+                  GoRoute(
+                    parentNavigatorKey: rootNavigatorKey,
+                    path: 'report/success',
+                    name: 'report-success',
+                    builder: (context, state) => const SuccessPage(),
+                  ),
+                ],
+              ),
+            ],
           ),
-          GoRoute(
-            path: 'report/details',
-            name: 'report-details',
-            builder: (context, state) => const DetailsPage(),
-          ),
-          GoRoute(
-            path: 'report/review',
-            name: 'report-review',
-            builder: (context, state) => const ReviewPage(),
-          ),
-          GoRoute(
-            path: 'report/success',
-            name: 'report-success',
-            builder: (context, state) => const SuccessPage(),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.protocolos,
+                name: 'protocolos',
+                builder: (context, state) => const MyProtocolsPage(),
+                routes: [
+                  GoRoute(
+                    parentNavigatorKey: rootNavigatorKey,
+                    path: ':codigo',
+                    name: 'protocolo',
+                    builder: (context, state) => ProtocolDetailPage(
+                      codigo: state.pathParameters['codigo'] ?? '',
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
       ),

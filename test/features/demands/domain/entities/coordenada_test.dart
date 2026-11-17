@@ -19,10 +19,11 @@ void main() {
       expect(c1.hashCode, equals(c1b.hashCode));
     });
 
-    test('toString — contém latitude e longitude', () {
+    test('toString — não expõe latitude nem longitude (privacidade)', () {
       final s = c1.toString();
-      expect(s, contains('-30.0277'));
-      expect(s, contains('-51.2287'));
+      expect(s, contains('Coordenada'));
+      expect(s, isNot(contains('30.0277')));
+      expect(s, isNot(contains('51.2287')));
     });
   });
 }

@@ -46,7 +46,16 @@ class LocationPill extends StatelessWidget {
         Icon(icon, color: scheme.primary, size: ReparaSizes.iconSm),
         const SizedBox(width: ReparaSpacing.xs),
         Expanded(
-          child: Text(label, style: Theme.of(context).textTheme.bodyLarge),
+          // Uma linha com reticências mantém o pill na altura mínima (48 dp)
+          // em telas estreitas; o nome completo segue na semântica. Com texto
+          // grande a ação desce e o rótulo ganha a largura toda, então pode
+          // quebrar em até duas linhas.
+          child: Text(
+            label,
+            maxLines: stackAction ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
         ),
         if (trailingTap != null && !stackAction)
           TextButton(onPressed: trailingTap, child: Text(trailingLabel)),

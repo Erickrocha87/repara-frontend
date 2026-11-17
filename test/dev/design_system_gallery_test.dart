@@ -9,10 +9,13 @@ import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/core/widgets/app_empty_view.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
+import 'package:repara/core/widgets/demo_badge.dart';
+import 'package:repara/core/widgets/flow_top_bar.dart';
 import 'package:repara/core/widgets/location_pill.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/core/widgets/step_badge.dart';
+import 'package:repara/core/widgets/step_progress.dart';
 import 'package:repara/core/widgets/surface_card.dart';
 import 'package:repara/dev/design_system_gallery.dart';
 
@@ -92,6 +95,28 @@ void main() {
 
     await _scrollTo(tester, find.text('LocationPill'));
     expect(find.byType(LocationPill), findsNWidgets(2));
+  });
+
+  testWidgets('renders the flow components section', (
+    WidgetTester tester,
+  ) async {
+    await _pumpGallery(tester);
+
+    await _scrollTo(tester, find.text('Componentes de fluxo'));
+    await _scrollTo(tester, find.text('DemoBadge'));
+
+    expect(find.byType(DemoBadge), findsOneWidget);
+    expect(find.text('Demonstração'), findsOneWidget);
+
+    await _scrollTo(tester, find.byType(FlowTopBar));
+    expect(find.byType(FlowTopBar), findsOneWidget);
+
+    await _scrollTo(tester, find.byType(StepProgress));
+    expect(find.byType(StepProgress), findsOneWidget);
+
+    await _scrollTo(tester, find.text('Continuar'));
+    expect(find.widgetWithText(PrimaryButton, 'Continuar'), findsOneWidget);
+    expect(find.text('Voltar ao mapa'), findsOneWidget);
   });
 
   testWidgets('renders sizes, shadows, durations and the capture theme', (

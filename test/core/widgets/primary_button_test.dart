@@ -8,6 +8,8 @@ import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 
+import '../../helpers/test_screen.dart';
+
 Future<void> _pump(
   WidgetTester tester,
   Widget child, {
@@ -179,6 +181,184 @@ void main() {
     expect(semantics.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
 
     handle.dispose();
+  });
+
+  group('variants', () {
+    ButtonStyle styleOf(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.byType(FilledButton)).style!;
+
+    testWidgets('amber is the default and inherits the theme style', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, PrimaryButton(label: 'Registrar', onPressed: () {}));
+
+      expect(
+        tester.widget<PrimaryButton>(find.byType(PrimaryButton)).variant,
+        PrimaryButtonVariant.amber,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).style,
+        isNull,
+      );
+    });
+
+    testWidgets('flow is brand green with on-brand label, disabled is grey', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        PrimaryButton(
+          label: 'Continuar',
+          variant: PrimaryButtonVariant.flow,
+          onPressed: () {},
+        ),
+      );
+      var style = styleOf(tester);
+      expect(style.backgroundColor!.resolve({}), ReparaColors.brandPrimary);
+      expect(
+        style.backgroundColor!.resolve({WidgetState.pressed}),
+        ReparaColors.brandInk,
+      );
+      expect(style.foregroundColor!.resolve({}), ReparaColors.onBrand);
+
+      await _pump(
+        tester,
+        const PrimaryButton(
+          label: 'Continuar',
+          variant: PrimaryButtonVariant.flow,
+        ),
+      );
+      style = styleOf(tester);
+      expect(
+        style.backgroundColor!.resolve({WidgetState.disabled}),
+        ReparaColors.border,
+      );
+      expect(
+        style.foregroundColor!.resolve({WidgetState.disabled}),
+        ReparaColors.inkMuted,
+      );
+    });
+
+    testWidgets('outline is transparent with a green border and label', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        PrimaryButton(
+          label: 'Voltar',
+          variant: PrimaryButtonVariant.outline,
+          onPressed: () {},
+        ),
+      );
+      final style = styleOf(tester);
+
+      expect(style.backgroundColor!.resolve({}), Colors.transparent);
+      expect(style.foregroundColor!.resolve({}), ReparaColors.brandPrimary);
+      final side = style.side!.resolve({})!;
+      expect(side.color, ReparaColors.brandPrimary);
+      expect(side.width, ReparaSizes.outlineButtonBorderWidth);
+      expect(
+        style.side!.resolve({WidgetState.disabled})!.color,
+        ReparaColors.border,
+      );
+      expect(
+        style.foregroundColor!.resolve({WidgetState.disabled}),
+        ReparaColors.inkMuted,
+      );
+    });
+
+    testWidgets('only the amber variant gets the CTA shadow', (
+      WidgetTester tester,
+    ) async {
+      for (final variant in [
+        PrimaryButtonVariant.flow,
+        PrimaryButtonVariant.outline,
+      ]) {
+        await _pump(
+          tester,
+          PrimaryButton(label: 'Ação', variant: variant, onPressed: () {}),
+        );
+        expect(_shadowDecoration(tester), isNull, reason: '$variant');
+      }
+    });
+
+    testWidgets('disabled flow and outline do not fire onPressed', (
+      WidgetTester tester,
+    ) async {
+      for (final variant in [
+        PrimaryButtonVariant.flow,
+        PrimaryButtonVariant.outline,
+      ]) {
+        await _pump(tester, PrimaryButton(label: 'Ação', variant: variant));
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNull,
+        );
+      }
+    });
+
+    testWidgets('flow and outline fire onPressed and are >= 48 dp tall', (
+      WidgetTester tester,
+    ) async {
+      for (final variant in [
+        PrimaryButtonVariant.flow,
+        PrimaryButtonVariant.outline,
+      ]) {
+        var taps = 0;
+        await _pump(
+          tester,
+          PrimaryButton(
+            label: 'Ação',
+            variant: variant,
+            onPressed: () => taps += 1,
+          ),
+        );
+        await tester.tap(find.byType(PrimaryButton));
+        expect(taps, 1, reason: '$variant');
+        expect(
+          tester.getSize(find.byType(FilledButton)).height,
+          greaterThanOrEqualTo(ReparaSizes.minTouchTarget),
+        );
+      }
+    });
+
+    testWidgets('variants do not overflow at 1.3 text scale on 360x640', (
+      WidgetTester tester,
+    ) async {
+      useTestScreen(tester, size: kSmallPhoneScreen, textScale: 1.3);
+      for (final variant in PrimaryButtonVariant.values) {
+        await _pump(
+          tester,
+          PrimaryButton(
+            label: 'Continuar com o registro da ocorrência',
+            variant: variant,
+            expand: true,
+            onPressed: () {},
+          ),
+          textScale: 1.3,
+        );
+        expect(tester.takeException(), isNull, reason: '$variant');
+      }
+    });
+
+    testWidgets('meets the tap target and label guidelines', (
+      WidgetTester tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        PrimaryButton(
+          label: 'Continuar',
+          variant: PrimaryButtonVariant.flow,
+          onPressed: () {},
+        ),
+      );
+
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+      handle.dispose();
+    });
   });
 
   testWidgets('grows without overflow at 2.0 text scale on a 360x640 screen', (

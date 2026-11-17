@@ -2,18 +2,18 @@ import 'package:flutter/material.dart';
 
 /// Core color tokens for the Repara app.
 ///
-/// Values come from the reference prototype. Phase 1 re-checked every token
-/// against spec §5.1 and found no mismatch, and the shadows below against
-/// §5.3. Intentional additions beyond §5.1, kept from Phase 0, are the
+/// Values come from the reference prototype (spec decision A-8, AC-25). Tokens
+/// with no prototype counterpart keep their previous values, noted on each
+/// token. Intentional additions, kept from Phase 0, are the
 /// `statusOpen*`/`statusResolved*`/`statusRejected*` colors, [captureDivider],
 /// [scrim] and the [errorDark]/[onErrorDark] Material 3 dark error pair used
 /// by the capture theme. Phase 1 adds [focusRing], [focusRingOnCapture],
 /// [skeletonBase] and [skeletonHighlight], all derived from the existing
 /// palette — no new hues.
 abstract final class ReparaColors {
-  static const brandPrimary = Color(0xFF26684D);
-  static const brandInk = Color(0xFF0E3B2C);
-  static const brandSoft = Color(0xFFD9EEE5);
+  static const brandPrimary = Color(0xFF14624A);
+  static const brandInk = Color(0xFF0B3A2C);
+  static const brandSoft = Color(0xFFDCEDE5);
 
   /// Foreground drawn on brand/category fills: pin glyph and badge, brand tile
   /// icon and the ring around the user dot on the map.
@@ -23,12 +23,12 @@ abstract final class ReparaColors {
   /// green, so the ring stays on-palette on the amber CTA and on cards.
   static const focusRing = brandPrimary;
 
-  static const accentAmber = Color(0xFFF2A324);
-  static const accentAmberPressed = Color(0xFFD98B14);
+  static const accentAmber = Color(0xFFF5A524);
+  static const accentAmberPressed = Color(0xFFD98B0B);
 
-  static const canvas = Color(0xFFF5F7F6);
+  static const canvas = Color(0xFFF4F7F5);
   static const surface = Color(0xFFFFFFFF);
-  static const surfaceMuted = Color(0xFFEEF3EF);
+  static const surfaceMuted = Color(0xFFECEFEE);
 
   /// Skeleton shimmer base — reuses the muted surface neutral.
   static const skeletonBase = surfaceMuted;
@@ -39,36 +39,44 @@ abstract final class ReparaColors {
 
   static const mapCanvas = Color(0xFFE8EDE9);
   static const mapBlock = Color(0xFFF2F5F2);
-  static const mapBlockAlt = Color(0xFFDDE9E0);
+  static const mapBlockAlt = Color(0xFFD0E0D9);
   static const mapRoad = Color(0xFFFFFFFF);
-  static const mapWater = Color(0xFFDCE9ED);
+  static const mapWater = Color(0xFFD6E4EA);
 
   /// Translucent halo around the user dot ([brandPrimary] at 25% alpha).
-  static const mapUserDotHalo = Color(0x4026684D);
+  static const mapUserDotHalo = Color(0x4014624A);
 
-  static const ink = Color(0xFF1A2420);
-  static const inkMuted = Color(0xFF66716B);
-  static const border = Color(0xFFE1E7E2);
+  static const ink = Color(0xFF14181A);
+  static const inkMuted = Color(0xFF5A6360);
+  static const border = Color(0xFFE1E6E4);
 
-  static const statusOpenBackground = Color(0xFFE3F1E9);
-  static const statusOpenForeground = Color(0xFF1F6B50);
-  static const statusInProgressBackground = Color(0xFFE9E1FA);
-  static const statusInProgressForeground = Color(0xFF5B3EA8);
-  static const statusResolvedBackground = Color(0xFFE3ECF6);
-  static const statusResolvedForeground = Color(0xFF1F5B8A);
+  /// "Aberta" (amber) — prototype chip `#FDF0D5` / `#9A5B00`.
+  static const statusOpenBackground = Color(0xFFFDF0D5);
+  static const statusOpenForeground = Color(0xFF9A5B00);
+
+  /// "Encaminhada" (purple) — prototype chip `#EBE4F7` / `#6B4FA8`.
+  static const statusInProgressBackground = Color(0xFFEBE4F7);
+  static const statusInProgressForeground = Color(0xFF6B4FA8);
+
+  /// "Resolvida" — the prototype has no resolved chip; it uses the blue pair of
+  /// its timeline marker (`#DCE9F4` / `#1F5C8B`).
+  static const statusResolvedBackground = Color(0xFFDCE9F4);
+  static const statusResolvedForeground = Color(0xFF1F5C8B);
+
+  /// "Rejeitada" — no prototype counterpart; kept from the previous palette.
   static const statusRejectedBackground = Color(0xFFF6E4E2);
   static const statusRejectedForeground = Color(0xFF9A3B32);
 
-  static const markerBuraco = Color(0xFF1F5B8A);
-  static const markerEsgoto = Color(0xFF985B04);
-  static const markerDejeto = Color(0xFF26684D);
-  static const markerPoste = Color(0xFF6B52A5);
+  static const markerBuraco = Color(0xFF1F5C8B);
+  static const markerEsgoto = Color(0xFF9A5B00);
+  static const markerDejeto = Color(0xFF2E7D4F);
+  static const markerPoste = Color(0xFF6B4FA8);
 
-  static const captureBackground = Color(0xFF1F2529);
-  static const captureSurface = Color(0xFF2C353A);
-  static const captureSurfaceAlt = Color(0xFF343E43);
-  static const captureChip = Color(0xFF14181B);
-  static const captureText = Color(0xFFF4F7F5);
+  static const captureBackground = Color(0xFF14181A);
+  static const captureSurface = Color(0xFF2E353A);
+  static const captureSurfaceAlt = Color(0xFF343C41);
+  static const captureChip = Color(0xFF0B0E10);
+  static const captureText = Color(0xFFFFFFFF);
   static const captureTextMuted = Color(0xFFA7B1AC);
   static const captureDivider = Color(0xFF3E4A4F);
 
@@ -113,6 +121,10 @@ abstract final class ReparaRadii {
 abstract final class ReparaSizes {
   static const double minTouchTarget = 48;
   static const double appBarHeight = 56;
+
+  /// Bottom nav bar height (compact M3 `NavigationBar`, default is 80); keeps
+  /// more room for the map sheet on small screens.
+  static const double bottomNavHeight = 64;
   static const double primaryButtonHeight = 56;
 
   /// Primary button minimum width (Material's default 64 px floor, spec
@@ -178,6 +190,12 @@ abstract final class ReparaSizes {
   /// Hairline border/divider width (spec §5.4 Map: search button and card
   /// borders are 1 wide).
   static const double hairline = 1;
+
+  /// Border width of the outline button variant.
+  static const double outlineButtonBorderWidth = 1.5;
+
+  /// Height of each segment of the flow progress bar (`StepProgress`).
+  static const double stepProgressHeight = 4;
 }
 
 /// Motion duration tokens (spec §5.3: standard transitions run 180-220 ms
@@ -194,16 +212,16 @@ abstract final class ReparaDurations {
 
 /// Elevation tokens (spec §5.3).
 ///
-/// Phase 1 re-checked [cta] (`0 8 24 rgba(242,163,36,0.28)`) and [sheet]
-/// (`0 -8 32 rgba(26,36,32,0.08)`) against §5.3: both match. [marker] is a
-/// map-pin shadow with no §5.3 counterpart.
+/// [cta] and [sheet] take their colors from the prototype (`rgba(217,139,11,0.4)`
+/// and `rgba(20,24,26,0.12)`); their geometry is unchanged. [marker] is a
+/// map-pin shadow with no prototype counterpart.
 abstract final class ReparaShadows {
   static const cta = <BoxShadow>[
-    BoxShadow(color: Color(0x47F2A324), blurRadius: 24, offset: Offset(0, 8)),
+    BoxShadow(color: Color(0x66D98B0B), blurRadius: 24, offset: Offset(0, 8)),
   ];
 
   static const sheet = <BoxShadow>[
-    BoxShadow(color: Color(0x141A2420), blurRadius: 32, offset: Offset(0, -8)),
+    BoxShadow(color: Color(0x1F14181A), blurRadius: 32, offset: Offset(0, -8)),
   ];
 
   static const marker = <BoxShadow>[

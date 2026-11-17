@@ -1,0 +1,85 @@
+import 'package:repara/features/demands/domain/entities/coordenada.dart';
+
+/// Estado da obtenção de localização do aparelho.
+///
+/// Coordenadas são dado pessoal: nunca devem ser logadas nem persistidas.
+sealed class LocationState {
+  const LocationState();
+}
+
+/// Aguardando a primeira leitura do GPS.
+final class LocationAdquirindo extends LocationState {
+  const LocationAdquirindo();
+
+  @override
+  String toString() => 'LocationAdquirindo()';
+}
+
+/// Localização obtida.
+final class LocationPronto extends LocationState {
+  const LocationPronto({
+    required this.coordenada,
+    required this.precisaoMetros,
+  });
+
+  final Coordenada coordenada;
+  final double precisaoMetros;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LocationPronto &&
+          coordenada == other.coordenada &&
+          precisaoMetros == other.precisaoMetros;
+
+  @override
+  int get hashCode => Object.hash(coordenada, precisaoMetros);
+
+  /// Não expõe a coordenada (dado pessoal).
+  @override
+  String toString() => 'LocationPronto(precisaoMetros: $precisaoMetros)';
+}
+
+/// Permissão de localização negada (pode ser pedida de novo).
+final class LocationPermissaoNegada extends LocationState {
+  const LocationPermissaoNegada();
+
+  @override
+  String toString() => 'LocationPermissaoNegada()';
+}
+
+/// Permissão negada permanentemente: só pelas configurações do sistema.
+final class LocationPermissaoNegadaPermanente extends LocationState {
+  const LocationPermissaoNegadaPermanente();
+
+  @override
+  String toString() => 'LocationPermissaoNegadaPermanente()';
+}
+
+/// Serviço de localização do aparelho desligado.
+final class LocationServicoDesligado extends LocationState {
+  const LocationServicoDesligado();
+
+  @override
+  String toString() => 'LocationServicoDesligado()';
+}
+
+/// Localização indisponível por outro motivo (timeout, erro do plugin...).
+final class LocationIndisponivel extends LocationState {
+  const LocationIndisponivel();
+
+  @override
+  String toString() => 'LocationIndisponivel()';
+}
+
+/// Fonte de localização do aparelho (when-in-use, sem background).
+///
+/// A implementação real chega na T9; testes usam `FakeLocationService`.
+abstract interface class LocationService {
+  /// Emite os estados da obtenção de localização, começando por
+  /// [LocationAdquirindo]. Cancelar a assinatura encerra a leitura.
+  Stream<LocationState> observar();
+
+  /// Abre as configurações do sistema (permissão ou serviço de localização).
+  Future<void> abrirConfiguracoes();
+}

@@ -125,6 +125,39 @@ void main() {
     }
   });
 
+  testWidgets('uses the prototype palette for Aberta and Encaminhada (AC-25)', (
+    WidgetTester tester,
+  ) async {
+    const prototypeColors = <StatusDemanda, (Color, Color)>{
+      StatusDemanda.aberta: (Color(0xFFFDF0D5), Color(0xFF9A5B00)),
+      StatusDemanda.emAndamento: (Color(0xFFEBE4F7), Color(0xFF6B4FA8)),
+    };
+
+    for (final entry in prototypeColors.entries) {
+      await _pump(tester, StatusChip(status: entry.key));
+
+      final container = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(StatusChip),
+          matching: find.byType(Container),
+        ),
+      );
+      final decoration = container.decoration! as BoxDecoration;
+      final text = tester.widget<Text>(find.text(_expectedLabels[entry.key]!));
+
+      expect(
+        decoration.color,
+        entry.value.$1,
+        reason: 'background ${entry.key}',
+      );
+      expect(
+        text.style?.color,
+        entry.value.$2,
+        reason: 'foreground ${entry.key}',
+      );
+    }
+  });
+
   testWidgets('keeps the 24 px minimum height', (WidgetTester tester) async {
     await _pump(tester, const StatusChip(status: StatusDemanda.aberta));
 
