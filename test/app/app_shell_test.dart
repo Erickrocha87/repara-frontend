@@ -249,7 +249,13 @@ void main() {
     await _pump(tester, initialLocation: AppRoutes.protocolo('RP-123'));
 
     expect(find.byType(ProtocolDetailPage), findsOneWidget);
-    expect(find.text('Protocolo RP-123'), findsOneWidget);
+    // A tela 06 real (T17) substitui o placeholder da T6: o código não existe
+    // no mock, então mostra o erro curado, sempre em tela cheia.
+    expect(find.text('Acompanhamento'), findsOneWidget);
+    expect(
+      find.textContaining('Não encontramos um protocolo com este código'),
+      findsOneWidget,
+    );
     expect(_nav, findsNothing);
   });
 

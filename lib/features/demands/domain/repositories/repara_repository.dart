@@ -4,6 +4,7 @@ import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
+import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 /// Contrato do repositório principal do Repara.
 ///
@@ -42,4 +43,11 @@ abstract interface class ReparaRepository {
     NovaOcorrenciaDraft draft, {
     String? demandaExistenteId,
   });
+
+  /// Acompanhamento da ocorrência de [codigo] (código de protocolo).
+  ///
+  /// UNKNOWN do backend: etapas, fila e órgão; o mock devolve valores de
+  /// demonstração. Código desconhecido ou falha: [ReparaFailure] (a resposta
+  /// para código inexistente é uniforme, ADR-004).
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo);
 }

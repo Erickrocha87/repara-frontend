@@ -33,6 +33,7 @@ import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/application/report_submission_state.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
+import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 import '../../../../helpers/test_screen.dart';
 
@@ -73,6 +74,10 @@ class _SwitchableRepository implements ReparaRepository {
     NovaOcorrenciaDraft draft, {
     String? demandaExistenteId,
   }) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
 }
 
 void main() {

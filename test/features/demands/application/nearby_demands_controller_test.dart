@@ -17,6 +17,7 @@ import 'package:repara/features/demands/domain/repositories/repara_repository.da
 import 'package:repara/features/map/domain/mock_regions.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
+import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 ProviderContainer _makeContainer(MockScenario scenario) {
   return ProviderContainer(
@@ -363,6 +364,10 @@ class _ControlledRepository implements ReparaRepository {
     NovaOcorrenciaDraft draft, {
     String? demandaExistenteId,
   }) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
 }
 
 /// Repositório que lança uma exceção que não é [ReparaFailure].
@@ -395,4 +400,8 @@ class _ThrowingRepository implements ReparaRepository {
     NovaOcorrenciaDraft draft, {
     String? demandaExistenteId,
   }) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
 }

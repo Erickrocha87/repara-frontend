@@ -14,6 +14,7 @@ import 'package:repara/core/widgets/step_badge.dart';
 import 'package:repara/core/widgets/step_progress.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/report/application/report_providers.dart';
+import 'package:repara/features/report/application/report_submission_controller.dart';
 import 'package:repara/features/report/application/report_submission_state.dart';
 import 'package:repara/features/report/presentation/widgets/similar_demand_card.dart';
 
@@ -28,9 +29,10 @@ import 'package:repara/features/report/presentation/widgets/similar_demand_card.
 ///   registrar novo" (âmbar, A-12) abre uma nova. Durante o envio tudo fica
 ///   desabilitado, inclusive o voltar do sistema (`PopScope`); o repositório é
 ///   chamado uma única vez (guarda do controller).
-/// - Sair (botão ou voltar do sistema) durante a busca a CANCELA
-///   (`reiniciar()`): a busca abandonada não registra nada. Durante o envio a
-///   saída é bloqueada.
+/// - Sair (botão, voltar do sistema ou qualquer outro caminho) durante a busca
+///   a CANCELA (`cancelarBusca(geração)`), mas só a busca que ESTA instância
+///   iniciou: a busca abandonada não registra nada e a de uma visita nova não é
+///   afetada. Durante o envio a saída é bloqueada.
 /// - Falha ao buscar: erro com "Tentar novamente". Falha ao enviar: banner com
 ///   "Tentar novamente" sobre a lista; o rascunho fica preservado. Só mensagens
 ///   curadas de `ReparaFailure` são exibidas.
@@ -77,9 +79,14 @@ class _SimilarDemandsPageState extends ConsumerState<SimilarDemandsPage> {
   /// `ref.listen` do `build`, não dentro dele.
   List<DemandaSemelhante>? _lista;
 
+  /// Guardado no `initState` para a limpeza pós-dispose, quando o `ref` do
+  /// widget já não vale.
+  late final ProviderContainer _container;
+
   @override
   void initState() {
     super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
     final draft = ref.read(reportDraftControllerProvider);
     _redirecting = !draft.completo;
     if (_redirecting) {
@@ -103,11 +110,70 @@ class _SimilarDemandsPageState extends ConsumerState<SimilarDemandsPage> {
         _goToSuccess();
         return;
       }
-      unawaited(
-        ref
+      _iniciar((controller) => controller.carregarSemelhantesOuRegistrar());
+    });
+  }
+
+  /// Geração da busca que ESTA instância iniciou (e só dela); nula enquanto
+  /// não iniciou nenhuma. Só com ela a saída cancela: o estado
+  /// `CarregandoSemelhantes` é igual em todas as visitas, então olhar o estado
+  /// sozinho cancelaria a busca de uma visita nova (corrida do dispose da tela
+  /// antiga, que roda ao fim da transição de saída).
+  int? _geracao;
+
+  /// Dispara [operacao] no controller e guarda a geração que ela iniciou. O
+  /// `++_gen` do controller é síncrono, antes do primeiro `await`, então a
+  /// diferença antes/depois diz se a operação começou (e não foi ignorada por
+  /// já haver outra em andamento, que não é desta instância).
+  void _iniciar(Future<void> Function(ReportSubmissionController) operacao) {
+    final controller = ref.read(reportSubmissionControllerProvider.notifier);
+    final antes = controller.geracao;
+    unawaited(operacao(controller));
+    final depois = controller.geracao;
+    if (depois != antes) {
+      _geracao = depois;
+    }
+  }
+
+  @override
+  void dispose() {
+    // Rede de segurança: sair por QUALQUER caminho (botão, voltar do sistema,
+    // `go` externo, troca de ramo do shell, deep link) durante a busca a
+    // cancela. Providers não podem ser alterados durante o ciclo de vida de um
+    // widget (o `dispose` roda dentro do build/finalização da árvore), então
+    // roda logo depois, num microtask.
+    _agendarCancelamento();
+    super.dispose();
+  }
+
+  /// Agenda o cancelamento da busca que esta instância iniciou, para depois do
+  /// frame/dispose atual. Sem busca iniciada (`_geracao` nula: redirecionando
+  /// ou antes do pedido pós-frame), não agenda nada. Idempotente: o
+  /// `cancelarBusca` ignora geração que já não é a vigente.
+  ///
+  /// Por que não direto: o `PopScope` pode ser notificado durante o build (ex.:
+  /// `go` externo) e o `dispose` nunca pode mutar providers; os dois usam este
+  /// caminho único. O pop do `PopScope` cancela já, sem esperar a transição de
+  /// saída (o `dispose` só roda ao fim dela, e a busca poderia terminar e
+  /// registrar nesse intervalo).
+  ///
+  /// Usa o container guardado, pois o `ref` do widget já não vale após o
+  /// dispose. O Riverpod lança `StateError` ao ler de um `ProviderContainer`
+  /// já descartado (encerramento do app), quando não há o que cancelar; o
+  /// `catch` envolve só as leituras e só captura `StateError`.
+  void _agendarCancelamento() {
+    final geracao = _geracao;
+    if (geracao == null) {
+      return;
+    }
+    scheduleMicrotask(() {
+      try {
+        _container
             .read(reportSubmissionControllerProvider.notifier)
-            .carregarSemelhantesOuRegistrar(),
-      );
+            .cancelarBusca(geracao);
+      } on StateError {
+        // Container já descartado: nada a cancelar.
+      }
     });
   }
 
@@ -126,11 +192,16 @@ class _SimilarDemandsPageState extends ConsumerState<SimilarDemandsPage> {
 
   /// Sair durante a busca a cancela: sem isso a operação abandonada terminaria
   /// com 0 semelhantes e registraria a ocorrência sozinha. Durante o envio a
-  /// saída é bloqueada (`PopScope`), então só a busca precisa disto.
-  void _cancelarBuscaSeCarregando() {
-    if (ref.read(reportSubmissionControllerProvider) is CarregandoSemelhantes) {
-      ref.read(reportSubmissionControllerProvider.notifier).reiniciar();
+  /// saída é bloqueada (`PopScope`), então só a busca precisa disto. Aqui (toque
+  /// do usuário, fora do build) o cancelamento é síncrono.
+  void _cancelarBusca() {
+    final geracao = _geracao;
+    if (geracao == null) {
+      return;
     }
+    ref
+        .read(reportSubmissionControllerProvider.notifier)
+        .cancelarBusca(geracao);
   }
 
   /// Volta a Detalhes, logo abaixo na pilha (push/pop entre etapas).
@@ -138,7 +209,7 @@ class _SimilarDemandsPageState extends ConsumerState<SimilarDemandsPage> {
     if (_busy) {
       return;
     }
-    _cancelarBuscaSeCarregando();
+    _cancelarBusca();
     if (context.canPop()) {
       context.pop();
     } else {
@@ -162,10 +233,11 @@ class _SimilarDemandsPageState extends ConsumerState<SimilarDemandsPage> {
 
   /// A regra "0 semelhantes registra como novo" vive no controller
   /// (`tentarNovamente` a aplica também ao repetir a busca).
+  ///
+  /// Repetir a busca é uma operação nova (geração nova): [_iniciar] guarda a
+  /// geração para que sair durante o retry também a cancele.
   void _retry() {
-    unawaited(
-      ref.read(reportSubmissionControllerProvider.notifier).tentarNovamente(),
-    );
+    _iniciar((controller) => controller.tentarNovamente());
   }
 
   @override
@@ -206,9 +278,12 @@ class _SimilarDemandsPageState extends ConsumerState<SimilarDemandsPage> {
     return PopScope(
       canPop: !busy,
       onPopInvokedWithResult: (didPop, _) {
-        // Voltar do sistema (gesto/botão) durante a busca também a cancela.
+        // Voltar do sistema (gesto/botão) durante a busca também a cancela, sem
+        // esperar a transição de saída. Pode ser chamado durante o build (ex.:
+        // `go` externo), onde alterar providers é proibido: adia para um
+        // microtask (ver `_agendarCancelamento`).
         if (didPop) {
-          _cancelarBuscaSeCarregando();
+          _agendarCancelamento();
         }
       },
       child: Scaffold(
@@ -520,7 +595,7 @@ class _DoubtNotice extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Padding(
-              padding: EdgeInsets.only(top: ReparaSpacing.xxs / 2),
+              padding: EdgeInsets.only(top: ReparaSizes.inlineIconTopInset),
               child: Icon(
                 Icons.warning_amber_outlined,
                 size: ReparaSizes.iconXs,

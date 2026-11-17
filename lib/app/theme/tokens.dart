@@ -191,6 +191,10 @@ abstract final class ReparaSizes {
   /// inline spinner of the sending banner.
   static const double iconXs = 16;
 
+  /// Top inset that aligns an extra-small inline icon with the first line of
+  /// the notice text beside it.
+  static const double inlineIconTopInset = 2;
+
   /// Check glyph inside the success badge of the protocol screen.
   static const double iconSuccess = 28;
 
@@ -206,6 +210,15 @@ abstract final class ReparaSizes {
 
   /// Letter spacing of the uppercase section labels of the flow (`Local`...).
   static const double sectionLabelLetterSpacing = 1.2;
+
+  /// Diameter of the step marker of the tracking timeline.
+  static const double timelineMarker = 24;
+
+  /// Width of the connector line between timeline markers.
+  static const double timelineConnector = 2;
+
+  /// Diameter of the dot inside a reached timeline marker.
+  static const double timelineMarkerDot = 10;
 }
 
 /// Alpha (0-1) applied over solid colors where no translucent color token

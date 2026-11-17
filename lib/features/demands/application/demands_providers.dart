@@ -29,9 +29,13 @@ final reparaRepositoryProvider = Provider<ReparaRepository>((ref) {
 ///
 /// `autoDispose`: cada abertura da tela busca de novo, e "Tentar novamente"
 /// basta invalidar o provider. Falhas chegam como `ReparaFailure`.
+///
+/// `retry` nulo: o Riverpod 3 repetiria sozinho, com espera crescente, e a UI
+/// ficaria em "carregando" em vez de mostrar o erro com "Tentar novamente"
+/// (Detalhes e seletor de categoria tratam o erro na tela).
 final categoriasProvider = FutureProvider.autoDispose<List<Categoria>>((ref) {
   return ref.watch(reparaRepositoryProvider).categorias();
-});
+}, retry: (_, _) => null);
 
 /// Provider da região do mapa selecionada pelo usuário.
 ///

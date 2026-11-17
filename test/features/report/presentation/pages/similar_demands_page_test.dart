@@ -36,6 +36,7 @@ import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/report/presentation/pages/similar_demands_page.dart';
 import 'package:repara/features/report/presentation/widgets/similar_demand_card.dart';
+import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 import '../../../../helpers/test_screen.dart';
 
@@ -100,6 +101,10 @@ class _FakeRepository implements ReparaRepository {
     }
     return semelhantes;
   }
+
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
 
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
@@ -641,6 +646,31 @@ void main() {
       expect(estadoDe(h), isA<EnvioOcioso>());
     });
 
+    testWidgets('sair por `go` durante a busca (sem passar pelo voltar da '
+        'tela) cancela: busca vazia que termina depois não registra', (
+      tester,
+    ) async {
+      final repo = _FakeRepository(semelhantes: const [])
+        ..buscaGate = Completer<void>();
+      final h = await _open(tester, repo: repo);
+      expect(estadoDe(h), isA<CarregandoSemelhantes>());
+
+      h.router.go('/');
+      await tester.pumpAndSettle();
+      expect(find.text('mapa'), findsOneWidget);
+      expect(find.byType(SimilarDemandsPage), findsNothing);
+      expect(estadoDe(h), isA<EnvioOcioso>());
+
+      repo.buscaGate?.complete();
+      await tester.pump();
+      await tester.pump();
+
+      expect(repo.envioIds, isEmpty);
+      expect(estadoDe(h), isNot(isA<Enviado>()));
+      expect(estadoDe(h), isA<EnvioOcioso>());
+      expect(h.container.read(resultadoEnvioProvider), isNull);
+    });
+
     testWidgets('reentrada rápida não deixa spinner sem operação', (
       tester,
     ) async {
@@ -667,6 +697,86 @@ void main() {
       expect(find.byType(SimilarDemandCard), findsNWidgets(2));
       expect(find.byKey(SimilarDemandsPage.loadingKey), findsNothing);
       expect(repo.envioIds, isEmpty);
+    });
+
+    testWidgets('dispose sem pop (a tela some da árvore) cancela a busca: só o '
+        'dispose é exercitado', (tester) async {
+      final repo = _FakeRepository(semelhantes: const [])
+        ..buscaGate = Completer<void>();
+      final h = await _open(tester, repo: repo);
+      expect(estadoDe(h), isA<CarregandoSemelhantes>());
+
+      // Troca a árvore inteira: nenhuma rota é "popada", então nem o
+      // `PopScope` nem o voltar da tela rodam; só o `dispose`.
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: h.container,
+          child: const SizedBox(),
+        ),
+      );
+      await tester.pump();
+      expect(estadoDe(h), isA<EnvioOcioso>());
+
+      repo.buscaGate?.complete();
+      await tester.pump();
+      await tester.pump();
+
+      expect(repo.envioIds, isEmpty);
+      expect(estadoDe(h), isA<EnvioOcioso>());
+    });
+
+    testWidgets('corrida: o dispose da tela antiga NÃO cancela a busca da nova '
+        'visita aberta antes de a transição de saída terminar', (tester) async {
+      final repo = _FakeRepository()..buscaGate = Completer<void>();
+      final h = await _open(tester, repo: repo);
+      expect(repo.buscas, 1);
+
+      // Pop e nova visita no MESMO instante (sem frame entre os dois): a tela
+      // antiga só é descartada no frame seguinte, DEPOIS de a nova pedir a
+      // busca; o microtask do dispose antigo roda com a busca nova em curso.
+      h.router.pop();
+      h.router.push<void>(AppRoutes.reportSimilar).ignore();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(SimilarDemandsPage), findsOneWidget);
+      expect(repo.buscas, 2);
+      expect(estadoDe(h), isA<CarregandoSemelhantes>());
+      expect(find.byKey(SimilarDemandsPage.loadingKey), findsOneWidget);
+
+      // A busca da nova visita segue e conclui: lista, sem registro.
+      repo.buscaGate?.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(SimilarDemandCard), findsNWidgets(2));
+      expect(find.byKey(SimilarDemandsPage.loadingKey), findsNothing);
+      expect(estadoDe(h), isA<SemelhantesProntos>());
+      expect(repo.envioIds, isEmpty);
+      expect(h.container.read(resultadoEnvioProvider), isNull);
+    });
+
+    testWidgets('sair durante o retry da busca também cancela (geração do '
+        'retry)', (tester) async {
+      final repo = _FakeRepository(semelhantes: const [])
+        ..buscaFalha = _falhaBusca;
+      final h = await _open(tester, repo: repo);
+      expect(find.byType(AppErrorView), findsOneWidget);
+
+      repo.buscaGate = Completer<void>();
+      await tester.tap(find.text('Tentar novamente'));
+      await tester.pump();
+      expect(estadoDe(h), isA<CarregandoSemelhantes>());
+
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpAndSettle();
+      expect(estadoDe(h), isA<EnvioOcioso>());
+
+      repo.buscaGate?.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(repo.envioIds, isEmpty);
+      expect(estadoDe(h), isA<EnvioOcioso>());
     });
 
     testWidgets('SemelhantesProntos vazio dispara o registro como novo em vez '

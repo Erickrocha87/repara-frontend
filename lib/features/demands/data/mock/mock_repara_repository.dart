@@ -11,6 +11,7 @@ import 'package:repara/features/demands/domain/repositories/repara_repository.da
 import 'package:repara/features/map/domain/map_projection.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
+import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 /// Implementação mock em memória de [ReparaRepository].
 ///
@@ -271,6 +272,59 @@ final class MockReparaRepository implements ReparaRepository {
     );
   }
 
+  /// Acompanhamento de demonstração, derivado do [RegistroMock] de [codigo].
+  ///
+  /// Regra determinística pelos dias em aberto da demanda (relógio do mock):
+  /// 0 = aberta, 1 a 6 = confirmada, 7 a 29 = encaminhada
+  /// ([StatusDemanda.emAndamento]), 30 ou mais = resolvida. A fila é
+  /// `(número do código % 9) + 1`. Se o relato foi somado a uma demanda
+  /// existente, mostra essa demanda (A-3). Código desconhecido tem a mesma
+  /// falha e o mesmo atraso de um conhecido (ADR-004).
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) async {
+    switch (scenario) {
+      case MockScenario.error:
+        await _aguardar(defaultDelay);
+        throw const ReparaFailure.dadosIndisponiveis(
+          message:
+              'Não foi possível carregar o acompanhamento. '
+              'Verifique sua conexão e tente novamente.',
+        );
+      case MockScenario.slow:
+        await _aguardar(slowDelay);
+      case MockScenario.success || MockScenario.empty:
+        await _aguardar(defaultDelay);
+    }
+
+    final registro = _registros[codigo];
+    if (registro == null) {
+      throw kProtocoloNaoEncontrado;
+    }
+
+    final dias = AcompanhamentoDemanda.calcularDiasEmAberto(
+      criadaEm: registro.criadaEm,
+      agora: _now(),
+    );
+    final etapa = _etapaParaDias(dias);
+    return AcompanhamentoDemanda(
+      codigo: registro.codigoRastreio,
+      demandaId: registro.demandaId,
+      categoria: registro.categoria,
+      status: switch (etapa) {
+        EtapaAcompanhamento.aberta ||
+        EtapaAcompanhamento.confirmada => StatusDemanda.aberta,
+        EtapaAcompanhamento.encaminhada => StatusDemanda.emAndamento,
+        EtapaAcompanhamento.resolvida => StatusDemanda.resolvida,
+      },
+      relatos: registro.relatos,
+      criadaEm: registro.criadaEm,
+      diasEmAberto: dias,
+      posicaoNaFila: _posicaoNaFila(registro.codigoRastreio),
+      etapaAtual: etapa,
+      timeline: _montarTimeline(registro.criadaEm, etapa),
+    );
+  }
+
   /// Ocorrências registradas nesta sessão, por código (para a T16).
   Map<String, RegistroMock> get registros => Map.unmodifiable(_registros);
 
@@ -314,7 +368,59 @@ final class MockReparaRepository implements ReparaRepository {
       status == StatusDemanda.aberta || status == StatusDemanda.emAndamento;
 
   static double _arredondar(double v) => (v * 1000).roundToDouble() / 1000;
+
+  static EtapaAcompanhamento _etapaParaDias(int dias) {
+    if (dias >= _kDiasResolvida) return EtapaAcompanhamento.resolvida;
+    if (dias >= _kDiasEncaminhada) return EtapaAcompanhamento.encaminhada;
+    if (dias >= _kDiasConfirmada) return EtapaAcompanhamento.confirmada;
+    return EtapaAcompanhamento.aberta;
+  }
+
+  /// Fila de demonstração: 1 a 9, derivada dos dígitos finais do código.
+  static int _posicaoNaFila(String codigo) {
+    final digitos = RegExp(r'\d+$').stringMatch(codigo);
+    final numero = digitos == null ? 0 : int.tryParse(digitos) ?? 0;
+    return (numero % 9) + 1;
+  }
+
+  /// Datas e órgãos inventados: cada etapa alcançada fica N dias depois de
+  /// [criadaEm]. Etapas futuras ficam sem data nem órgão.
+  static List<PassoAcompanhamento> _montarTimeline(
+    DateTime criadaEm,
+    EtapaAcompanhamento atual,
+  ) {
+    const diasPorEtapa = {
+      EtapaAcompanhamento.aberta: 0,
+      EtapaAcompanhamento.confirmada: _kDiasConfirmada,
+      EtapaAcompanhamento.encaminhada: _kDiasEncaminhada,
+      EtapaAcompanhamento.resolvida: _kDiasResolvida,
+    };
+    const orgaos = {
+      EtapaAcompanhamento.confirmada: 'Central de triagem (demonstração)',
+      EtapaAcompanhamento.encaminhada:
+          'Secretaria de Zeladoria Urbana (demonstração)',
+      EtapaAcompanhamento.resolvida:
+          'Secretaria de Zeladoria Urbana (demonstração)',
+    };
+    return [
+      for (final etapa in EtapaAcompanhamento.values)
+        if (etapa.index <= atual.index)
+          PassoAcompanhamento(
+            etapa: etapa,
+            alcancada: true,
+            data: criadaEm.add(Duration(days: diasPorEtapa[etapa] ?? 0)),
+            orgao: orgaos[etapa],
+          )
+        else
+          PassoAcompanhamento(etapa: etapa, alcancada: false),
+    ];
+  }
 }
+
+/// Limiares (dias em aberto) de demonstração para cada etapa.
+const int _kDiasConfirmada = 1;
+const int _kDiasEncaminhada = 7;
+const int _kDiasResolvida = 30;
 
 /// Idade de demonstração das demandas das fixtures ("há N dias").
 const int _kIdadeFixtureDias = 14;

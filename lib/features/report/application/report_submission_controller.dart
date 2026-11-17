@@ -4,6 +4,7 @@ import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/application/report_submission_state.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
+import 'package:repara/features/tracking/application/tracking_providers.dart';
 
 /// Conduz a busca de semelhantes e o envio da ocorrência.
 ///
@@ -79,6 +80,15 @@ class ReportSubmissionController extends Notifier<ReportSubmissionState> {
           .read(reparaRepositoryProvider)
           .registrarOcorrencia(draft, demandaExistenteId: demandaExistenteId);
       if (token != _gen || state is! Enviando) return;
+      // ANTES de `state = Enviado`: se guardar o código lançar, o erro cai no
+      // `on Object` abaixo com o estado ainda `Enviando` e vira falha visível;
+      // depois de `Enviado` a guarda `state is! Enviando` o engoliria em
+      // silêncio. Fora do estado do envio de propósito: a SuccessPage o
+      // reinicia ao sair e o código precisa continuar em "Meus protocolos"
+      // (A-7, em memória).
+      ref
+          .read(meusProtocolosProvider.notifier)
+          .adicionar(resultado.codigoRastreio);
       state = Enviado(resultado);
     } on ReparaFailure catch (falha) {
       if (token != _gen || state is! Enviando) return;
@@ -101,6 +111,20 @@ class ReportSubmissionController extends Notifier<ReportSubmissionState> {
       case EtapaEnvio.enviando:
         await enviar(demandaExistenteId: _ultimaDemandaExistenteId);
     }
+  }
+
+  /// Geração da operação vigente. Uma tela que iniciou uma busca a lê logo
+  /// depois de chamá-la (o `++_gen` é síncrono, antes do primeiro `await`) e a
+  /// passa a [cancelarBusca] ao sair, para não cancelar a busca de OUTRA
+  /// visita (o estado `CarregandoSemelhantes` é const e igual em todas).
+  int get geracao => _gen;
+
+  /// Cancela a busca de semelhantes SÓ se ela ainda é a da [geracao] dada e
+  /// segue em andamento. Uma busca mais nova (outra visita) ou uma operação
+  /// que já terminou não é afetada.
+  void cancelarBusca(int geracao) {
+    if (geracao != _gen || state is! CarregandoSemelhantes) return;
+    reiniciar();
   }
 
   /// Volta a [EnvioOcioso] (ao concluir, descartar o fluxo ou sair da tela

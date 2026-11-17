@@ -29,6 +29,7 @@ import 'package:repara/features/report/application/report_submission_state.dart'
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
+import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 import '../../../../helpers/test_screen.dart';
 
@@ -52,6 +53,10 @@ class _FakeRepository implements ReparaRepository {
     NovaOcorrenciaDraft draft, {
     String? demandaExistenteId,
   }) async => resultado;
+
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
 
   @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(

@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:repara/app/router/app_routes.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
+import 'package:repara/core/formatting/codigo_protocolo.dart';
+import 'package:repara/core/widgets/copy_code_button.dart';
 import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/report/application/report_providers.dart';
@@ -47,10 +48,9 @@ class SuccessPage extends ConsumerStatefulWidget {
   static const String title = 'Registro enviado';
   static const String sentenceNew = 'Seu relato abriu uma nova demanda.';
   static const String protocolLabel = 'Protocolo de acompanhamento';
-  static const String copyLabel = 'Copiar código';
-  static const String copiedLabel = 'Código copiado';
-  static const String copyFailedMessage =
-      'Não foi possível copiar. Anote o código acima.';
+  static const String copyLabel = CopyCodeButton.copyLabel;
+  static const String copiedLabel = CopyCodeButton.copiedLabel;
+  static const String copyFailedMessage = CopyCodeButton.defaultFailureMessage;
   static const String anonymousNotice =
       'Como o registro foi anônimo, este código é a única forma de '
       'acompanhar a demanda. ';
@@ -59,7 +59,7 @@ class SuccessPage extends ConsumerStatefulWidget {
   static const String backToMapLabel = 'Voltar ao mapa';
 
   /// Tempo em que o botão mostra "Código copiado".
-  static const Duration copiedDuration = Duration(milliseconds: 2200);
+  static const Duration copiedDuration = CopyCodeButton.copiedDuration;
 
   /// Frase de quem somou o relato a uma demanda existente ([relatos] é o total
   /// depois deste envio).
@@ -72,13 +72,8 @@ class SuccessPage extends ConsumerStatefulWidget {
 
   /// Rótulo lido por leitores de tela: caractere a caractere, para o código
   /// não ser lido como uma palavra.
-  static String codeSemanticLabel(String codigo) {
-    final partes = codigo
-        .split('')
-        .map((c) => c == '-' ? 'traço' : c)
-        .join(' ');
-    return 'Código do protocolo: $partes';
-  }
+  static String codeSemanticLabel(String codigo) =>
+      rotuloSemanticoCodigo(codigo);
 
   @override
   ConsumerState<SuccessPage> createState() => _SuccessPageState();
@@ -88,9 +83,6 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
   late final ResultadoEnvio? _resultado;
   late final ProviderContainer _container;
 
-  Timer? _timer;
-  bool _copiado = false;
-  bool _falhaAoCopiar = false;
   bool _limpo = false;
 
   @override
@@ -110,7 +102,6 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
 
   @override
   void dispose() {
-    _timer?.cancel();
     // Rede de segurança: qualquer saída da tela descarta foto, coordenadas e o
     // resultado. Sem resultado a tela é só um redirect e não toca no rascunho.
     // Providers não podem ser alterados durante o ciclo de vida de um widget,
@@ -157,36 +148,6 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
     context.go(AppRoutes.protocolo(codigo));
   }
 
-  Future<void> _copiar(String codigo) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: codigo));
-      // Qualquer falha (não só PlatformException: canal ausente, plugin em
-      // outra plataforma) vira a mensagem curada; o erro cru não é exibido.
-    } on Object {
-      if (mounted) {
-        _timer?.cancel();
-        setState(() {
-          _copiado = false;
-          _falhaAoCopiar = true;
-        });
-      }
-      return;
-    }
-    if (!mounted) {
-      return;
-    }
-    _timer?.cancel();
-    setState(() {
-      _copiado = true;
-      _falhaAoCopiar = false;
-    });
-    _timer = Timer(SuccessPage.copiedDuration, () {
-      if (mounted) {
-        setState(() => _copiado = false);
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final resultado = _resultado;
@@ -220,13 +181,7 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
                       const SizedBox(height: ReparaSpacing.lg),
                       _Headline(resultado: resultado),
                       const SizedBox(height: ReparaSpacing.lg),
-                      _CodeCard(
-                        codigo: resultado.codigoRastreio,
-                        copiado: _copiado,
-                        onCopy: () =>
-                            unawaited(_copiar(resultado.codigoRastreio)),
-                        falhaAoCopiar: _falhaAoCopiar,
-                      ),
+                      _CodeCard(codigo: resultado.codigoRastreio),
                       const SizedBox(height: ReparaSpacing.md),
                       const _AnonymousNotice(),
                     ],
@@ -339,17 +294,9 @@ class _Headline extends StatelessWidget {
 }
 
 class _CodeCard extends StatelessWidget {
-  const _CodeCard({
-    required this.codigo,
-    required this.copiado,
-    required this.falhaAoCopiar,
-    required this.onCopy,
-  });
+  const _CodeCard({required this.codigo});
 
   final String codigo;
-  final bool copiado;
-  final bool falhaAoCopiar;
-  final VoidCallback onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -388,52 +335,13 @@ class _CodeCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: ReparaSpacing.md),
-            OutlinedButton(
-              key: SuccessPage.copyKey,
-              onPressed: onCopy,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, ReparaSizes.minTouchTarget),
-                foregroundColor: ReparaColors.onBrand,
-                side: const BorderSide(color: ReparaColors.brandSoft),
-              ),
-              // O rótulo troca dentro do botão e a região viva faz o leitor de
-              // tela anunciar "Código copiado".
-              child: Semantics(
-                liveRegion: true,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      copiado ? Icons.check : Icons.copy_outlined,
-                      size: ReparaSizes.iconSm,
-                    ),
-                    const SizedBox(width: ReparaSpacing.xs),
-                    Flexible(
-                      child: Text(
-                        copiado
-                            ? SuccessPage.copiedLabel
-                            : SuccessPage.copyLabel,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            CopyCodeButton(
+              codigo: codigo,
+              buttonKey: SuccessPage.copyKey,
+              foregroundColor: ReparaColors.onBrand,
+              borderColor: ReparaColors.brandSoft,
+              failureColor: ReparaColors.brandSoft,
             ),
-            if (falhaAoCopiar) ...[
-              const SizedBox(height: ReparaSpacing.xs),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  SuccessPage.copyFailedMessage,
-                  textAlign: TextAlign.center,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: ReparaColors.brandSoft,
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),
