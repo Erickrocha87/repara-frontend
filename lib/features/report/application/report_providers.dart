@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:repara/features/report/application/report_draft_controller.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
+import 'package:repara/features/report/data/camera_plugin_session.dart';
 import 'package:repara/features/report/data/camera_session.dart';
 import 'package:repara/features/report/data/gallery_picker.dart';
+import 'package:repara/features/report/data/geolocator_location_service.dart';
+import 'package:repara/features/report/data/image_picker_gallery.dart';
 import 'package:repara/features/report/data/location_service.dart';
 
 /// Rascunho da nova ocorrência (estado em memória, ver AC-15).
@@ -11,34 +16,33 @@ final reportDraftControllerProvider =
       ReportDraftController.new,
     );
 
-/// Serviço de localização.
+/// Serviço de localização real (`geolocator`, só "durante o uso").
 ///
-/// Sem adaptador real até a T9: lê-lo antes disso lança [UnimplementedError]
-/// (falha alta e clara, em vez de um falso "funcionando"). Nenhuma tela o lê
-/// ainda; testes fazem override com `FakeLocationService`.
-final locationServiceProvider = Provider<LocationService>((ref) {
-  throw UnimplementedError(
-    'Adaptador real de localização chega na T9; faça override do provider.',
-  );
+/// Criá-lo não toca no plugin: a leitura só começa quando alguém assina
+/// `observar()` (na tela de captura). Testes fazem override com
+/// `FakeLocationService`.
+final locationServiceProvider = Provider<LocationService>(
+  (ref) => GeolocatorLocationService(),
+);
+
+/// Sessão de câmera real (`camera`).
+///
+/// `autoDispose`: o provider é o dono da sessão e, quando ninguém mais o
+/// observa, `encerrar` solta a câmera, remove o observador de ciclo de vida e
+/// descarta o `ValueNotifier` de `estado`. Criá-la não toca no plugin; ele só é
+/// usado em `inicializar()`. Testes fazem override com `FakeCameraSession`.
+///
+/// T10: manter o provider vivo com `ref.watch`/`ref.listen` APENAS dentro das
+/// telas de captura (e nunca com `ref.read` solto num provider global), para a
+/// câmera ser encerrada ao sair delas.
+final cameraSessionProvider = Provider.autoDispose<CameraSession>((ref) {
+  final session = CameraPluginSession();
+  ref.onDispose(() => unawaited(session.encerrar()));
+  return session;
 });
 
-/// Sessão de câmera. Ver [locationServiceProvider] sobre o `UnimplementedError`.
-///
-/// Requisito para o adaptador real (T9): o provider é o dono da sessão, então
-/// deve registrar `ref.onDispose(session.liberar)` ao criá-la (soltar a câmera
-/// ao sair do fluxo) e descartar o `ValueNotifier` de `estado` (por exemplo, no
-/// mesmo `onDispose`, depois de `liberar`). Sem isso a câmera fica retida e o
-/// notifier vaza.
-final cameraSessionProvider = Provider<CameraSession>((ref) {
-  throw UnimplementedError(
-    'Adaptador real de câmera chega na T9; faça override do provider.',
-  );
-});
-
-/// Seletor de galeria. Ver [locationServiceProvider] sobre o
-/// `UnimplementedError`.
-final galleryPickerProvider = Provider<GalleryPicker>((ref) {
-  throw UnimplementedError(
-    'Adaptador real de galeria chega na T9; faça override do provider.',
-  );
-});
+/// Seletor de galeria real (`image_picker`; photo picker no Android 13+).
+/// Testes fazem override com `FakeGalleryPicker`.
+final galleryPickerProvider = Provider<GalleryPicker>(
+  (ref) => ImagePickerGallery(),
+);

@@ -197,15 +197,6 @@ void main() {
     expect(texto, isNot(contains('9, 8, 7')));
     expect(texto, contains('temFoto: true'));
   });
-
-  test('providers de hardware sem override lançam erro claro', () {
-    expect(
-      () => container.read(locationServiceProvider),
-      throwsA(
-        isA<Object>().having((e) => e.toString(), 'mensagem', contains('T9')),
-      ),
-    );
-  });
 }
 
 /// Atalho de leitura do controller e do estado no [ProviderContainer].

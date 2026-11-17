@@ -20,6 +20,11 @@ Task history does not belong here.
   - O build iOS não pôde ser feito no ambiente Windows: o `Info.plist` e a compatibilidade de deployment target (15.0) só foram conferidos por leitura dos plugins. Verificação em aparelho físico (Android e iOS) é obrigatória antes de considerar o fluxo pronto.
   - O release Android (`--dart-define=MOCK_MODE=true`) não tem `INTERNET` (só o manifest debug do Flutter a declara); ao integrar backend será preciso declará-la, com nova revisão.
   - Cada pacote novo aumenta a superfície nativa e de atualização; upgrades de major exigem ler o changelog e nova revisão de permissões.
+- Nota (flash, AC-10): o `camera` 0.12.2 não informa se o aparelho tem flash, e uma sonda com `setFlashMode` mexe no hardware e dá falso positivo. A sessão real expõe sempre `[desligado, automatico, ligado]` em `CameraPronta.modosFlash`. O AC-10 ("o controle de flash só aparece se o aparelho tiver flash") fica como limitação conhecida, a validar em aparelho físico (aparelhos sem flash podem mostrar o controle sem efeito).
+- Nota (T9/T10, localização contínua): a T10 deve cancelar a assinatura de `LocationService.observar()` quando o rascunho fixar a coordenada e ao sair da tela de captura; o GPS contínuo só vale enquanto essa tela está aberta.
+- Nota (plataformas): web e desktop não são alvos da captura. No web o `camera_web` devolve blob URL (`dart:io` não funciona) e em desktop não há câmera. Android e iOS são os alvos.
+- Pendência de aparelho (cache de temporários): resíduos podem sobrar em falha ao apagar o temporário, processo morto no meio da captura e pastas UUID vazias do `image_picker`; verificar no checklist de aparelho físico.
+- Nota (fotos em desktop): em Windows/macOS/Linux o `image_picker` devolve o caminho do arquivo ORIGINAL do usuário. `FotoTemporaria` só apaga o arquivo em Android e iOS (cópia em cache do app); nos demais sistemas só lê, sem apagar.
 
 ## ADR-001: Providers do app só têm implementação mock por enquanto
 - Date: 2026-11-16

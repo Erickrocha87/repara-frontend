@@ -35,9 +35,9 @@ final class LocationPronto extends LocationState {
   @override
   int get hashCode => Object.hash(coordenada, precisaoMetros);
 
-  /// Não expõe a coordenada (dado pessoal).
+  /// Não expõe coordenada nem precisão (dado pessoal).
   @override
-  String toString() => 'LocationPronto(precisaoMetros: $precisaoMetros)';
+  String toString() => 'LocationPronto(<omitido>)';
 }
 
 /// Permissão de localização negada (pode ser pedida de novo).
@@ -78,6 +78,16 @@ final class LocationIndisponivel extends LocationState {
 abstract interface class LocationService {
   /// Emite os estados da obtenção de localização, começando por
   /// [LocationAdquirindo]. Cancelar a assinatura encerra a leitura.
+  ///
+  /// Estourar o prazo da primeira posição emite [LocationIndisponivel] mas
+  /// mantém a leitura: se uma posição chegar depois, volta a
+  /// [LocationPronto]. "Tentar de novo" = cancelar a assinatura e assinar
+  /// `observar()` de novo (refaz checagem de serviço e permissão).
+  ///
+  /// GPS contínuo só enquanto a tela de captura está aberta: quem assina
+  /// (T10) deve cancelar a assinatura quando o rascunho fixar a coordenada e
+  /// ao sair da tela. Alvos: Android e iOS; web e desktop não são alvos da
+  /// captura (sem localização/câmera utilizáveis ali).
   Stream<LocationState> observar();
 
   /// Abre as configurações do sistema (permissão ou serviço de localização).

@@ -21,6 +21,7 @@ class FakeCameraSession implements CameraSession {
   int inicializacoes = 0;
   int capturas = 0;
   int liberacoes = 0;
+  int aberturasDeConfiguracoes = 0;
 
   final ValueNotifier<CameraState> _estado = ValueNotifier<CameraState>(
     const CameraNaoInicializada(),
@@ -60,6 +61,9 @@ class FakeCameraSession implements CameraSession {
       _flash = modo;
     }
   }
+
+  @override
+  Future<void> abrirConfiguracoes() async => aberturasDeConfiguracoes++;
 
   @override
   Future<void> liberar() async {

@@ -85,6 +85,13 @@ void main() {
       },
     );
 
+    test('abrirConfiguracoes é contado', () async {
+      final fake = FakeCameraSession();
+      addTearDown(fake.fechar);
+      await fake.abrirConfiguracoes();
+      expect(fake.aberturasDeConfiguracoes, 1);
+    });
+
     test('capturar devolve os bytes ou propaga o erro configurado', () async {
       final fake = FakeCameraSession(
         bytesCapturados: Uint8List.fromList(<int>[4, 5]),

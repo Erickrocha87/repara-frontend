@@ -23,7 +23,11 @@ final class CameraInicializando extends CameraState {
 final class CameraPronta extends CameraState {
   const CameraPronta({this.modosFlash = const <ModoFlash>[]});
 
-  /// Modos de flash suportados; vazio quando o aparelho não tem flash.
+  /// Modos de flash oferecidos. A implementação real sempre expõe
+  /// `[desligado, automatico, ligado]`: o `camera` 0.12.2 não informa se o
+  /// aparelho tem flash (AC-10, "só aparece se houver flash", é uma limitação
+  /// a validar em aparelho físico; ver ADR-002). Vazio quando a fonte (ex.:
+  /// um fake) indica que não há flash: a UI deve esconder o controle.
   final List<ModoFlash> modosFlash;
 }
 
@@ -53,7 +57,9 @@ abstract interface class CameraSession {
   /// Pede a permissão (se preciso) e prepara o preview.
   Future<void> inicializar();
 
-  /// Widget com o preview. Só deve ser exibido com [CameraPronta].
+  /// Widget com o preview. Só deve ser exibido sob [CameraPronta]: ao sair
+  /// desse estado a implementação adia a liberação do controller até depois
+  /// do próximo frame, para o preview sair da árvore antes do `dispose`.
   Widget preview();
 
   /// Captura uma foto e devolve seus bytes (arquivos temporários são
@@ -62,11 +68,19 @@ abstract interface class CameraSession {
 
   /// Modo de flash atual. Os modos disponíveis vêm de
   /// [CameraPronta.modosFlash].
+  ///
+  /// Não é observável: a UI precisa se reconstruir (ex.: `setState`) depois
+  /// do `await` de [definirFlash] para refletir o novo valor.
   ModoFlash get flashAtual;
 
   /// Define o flash. Ignorado se [modo] não estiver em
-  /// [CameraPronta.modosFlash] do estado atual.
+  /// [CameraPronta.modosFlash] do estado atual. Se a câmera for liberada
+  /// durante a chamada, [flashAtual] não muda.
   Future<void> definirFlash(ModoFlash modo);
+
+  /// Abre as configurações do app no sistema (permissão de câmera negada
+  /// permanentemente). Melhor esforço: se o sistema não abrir, nada muda.
+  Future<void> abrirConfiguracoes();
 
   /// Libera a câmera (ex.: app em background ou saída da tela).
   Future<void> liberar();
