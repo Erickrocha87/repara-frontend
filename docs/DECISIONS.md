@@ -3,6 +3,24 @@
 Short records of durable decisions, newest first. One entry per decision.
 Task history does not belong here.
 
+## ADR-002: Pacotes camera, image_picker e geolocator e permissões nativas mínimas
+- Date: 2026-11-16
+- Status: accepted (aprovação explícita do usuário para estes três pacotes e nenhum outro)
+- Context: o fluxo de reporte precisa de preview e captura de foto, escolha de foto da galeria e posição GPS com precisão (spec `2026-11-16-prototipo-fluxo-completo`, T8/T9, AC-23). Não há alternativa no SDK Flutter.
+- Decision:
+  - Adicionar `camera`, `image_picker` e `geolocator` (versões resolvidas em `docs/DEPENDENCIES.md`). Não adicionar `permission_handler` (os três plugins já tratam permissão) nem `geocoding`.
+  - Android: o app declara 3 permissões (`CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`). O APK de release também traz, por dependências transitivas (androidx/play-services), `ACCESS_NETWORK_STATE` e a permissão de assinatura `com.example.repara.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (lista real em `docs/DEPENDENCIES.md`). Decisão explícita: manter `ACCESS_NETWORK_STATE` (permissão normal, concedida na instalação, só lê o estado da rede, sem dado pessoal; removê-la arriscaria quebrar as bibliotecas que a usam e o app ainda precisará dela com o backend). `RECORD_AUDIO` e `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="28"`) são declaradas no manifest do plugin `camera_android_camerax` 0.7.6+1; `READ_EXTERNAL_STORAGE` tem origem não localizada nos merges; remoção defensiva (possivelmente implícita por WRITE_EXTERNAL_STORAGE). Todas são removidas com `tools:node="remove"`. Sem localização em segundo plano e sem permissão de armazenamento (o `image_picker` usa o photo picker). `uses-feature` de câmera (inclui `camera.any`, com `tools:replace` porque o plugin `camera` o declara como obrigatório), autofocus e localização com `required="false"`.
+  - iOS declara `NSCameraUsageDescription`, `NSLocationWhenInUseUsageDescription`, `NSPhotoLibraryUsageDescription` e `NSMicrophoneUsageDescription`. Esta última é exigida pelo README do `camera` 0.12.2 sem condição, com texto neutro ("não usa o microfone"). Evidência de que o áudio só é pedido com `enableAudio` verdadeiro: `CameraPermissionManager.swift` (`requestAudioPermission`) e os testes do plugin (`CameraPluginCreateCameraTests.swift`: com `enableAudio: false` afirma `requestAudioPermissionCalled == false`). Sem `NSLocationAlways*` e sem adicioná-las.
+  - A câmera é sempre inicializada com `enableAudio: false`. A garantia é a T9 sempre passar `enableAudio: false` ao criar o `CameraController`, com teste que falha se isso mudar.
+  - iOS release e localização "sempre": todo build iOS de release deve exportar `BYPASS_PERMISSION_LOCATION_ALWAYS=1` (o projeto usa SPM; o `Package.swift` do `geolocator_apple` 2.4.3 lê a variável de ambiente `BYPASS_PERMISSION_LOCATION_ALWAYS == "1"` e define a macro de compilação). Sem a flag o código de permissão "Sempre" é compilado e o App Store pode exigir `NSLocationAlways*`, que NÃO devem ser adicionadas. Archive feito só pelo Xcode GUI não herda a variável do shell (usar `BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ipa`). Depois de mudar a flag, rodar `flutter clean` (o resultado do SPM fica em cache). Não há script nem CI de release iOS no repositório (`.github/workflows` só tem `flutter-quality.yml`): pendência de release, nenhum CI foi criado.
+  - Localização: o `geolocator_android` declara só o serviço com `foregroundServiceType="location"` (`GeolocatorLocationService`), não a permissão `FOREGROUND_SERVICE_LOCATION`. A T9 NÃO pode passar `foregroundNotificationConfig` (isso ativaria o serviço em primeiro plano) e deve cancelar o stream de posição ao ir para segundo plano.
+  - `android:allowBackup` está no default (true; o manifest não o define). Deve virar `false` ou ter regras de backup (`dataExtractionRules`/`fullBackupContent`) quando houver persistência local (rascunhos, tokens).
+- Consequences:
+  - Permissões em tempo de execução são tratadas pelos próprios plugins, em contexto (T9); a UI precisa dos estados negado, negado permanente e serviço desligado.
+  - O build iOS não pôde ser feito no ambiente Windows: o `Info.plist` e a compatibilidade de deployment target (15.0) só foram conferidos por leitura dos plugins. Verificação em aparelho físico (Android e iOS) é obrigatória antes de considerar o fluxo pronto.
+  - O release Android (`--dart-define=MOCK_MODE=true`) não tem `INTERNET` (só o manifest debug do Flutter a declara); ao integrar backend será preciso declará-la, com nova revisão.
+  - Cada pacote novo aumenta a superfície nativa e de atualização; upgrades de major exigem ler o changelog e nova revisão de permissões.
+
 ## ADR-001: Providers do app só têm implementação mock por enquanto
 - Date: 2026-11-16
 - Status: accepted

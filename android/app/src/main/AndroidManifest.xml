@@ -1,4 +1,30 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Permissoes minimas do fluxo de reporte (ADR-002). Sem localizacao em
+         segundo plano, audio nem armazenamento: a galeria usa o photo picker. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+
+    <!-- Hardware opcional: o app continua instalavel em aparelhos sem camera,
+         autofocus ou GPS (a UI trata a ausencia como estado indisponivel).
+         O plugin camera (CameraX) declara camera.any como required=true; o
+         tools:replace abaixo forca required=false no manifest mesclado. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+
+    <!-- O plugin camera (camera_android_camerax 0.7.6+1) declara RECORD_AUDIO e
+         WRITE_EXTERNAL_STORAGE no proprio manifest; o app nao grava video nem
+         escreve em armazenamento externo, entao sao removidas. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <!-- READ_EXTERNAL_STORAGE: origem não localizada nos merges; remoção defensiva
+         (possivelmente implícita por WRITE_EXTERNAL_STORAGE). A galeria usa o
+         photo picker e não precisa de leitura de armazenamento. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <application
         android:label="repara"
         android:name="${applicationName}"
