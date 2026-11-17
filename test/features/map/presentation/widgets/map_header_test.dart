@@ -6,14 +6,17 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/features/map/presentation/widgets/map_header.dart';
 
+import '../../../../helpers/test_screen.dart';
+
 void main() {
   testWidgets('renders tile, wordmark and branding colors', (
     WidgetTester tester,
   ) async {
+    useTestScreen(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
-        home: Scaffold(body: const MapHeader()),
+        home: const Scaffold(body: MapHeader()),
       ),
     );
 
@@ -29,7 +32,7 @@ void main() {
 
     // Ícone de pin branco dentro do tile.
     final pinIcon = tester.widget<Icon>(find.byIcon(Icons.location_pin));
-    expect(pinIcon.color, Colors.white);
+    expect(pinIcon.color, ReparaColors.onBrand);
 
     // Wordmark "Repara".
     expect(find.text('Repara'), findsOneWidget);
@@ -49,10 +52,11 @@ void main() {
   testWidgets('has no dead buttons or search icon', (
     WidgetTester tester,
   ) async {
+    useTestScreen(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
-        home: Scaffold(body: const MapHeader()),
+        home: const Scaffold(body: MapHeader()),
       ),
     );
 

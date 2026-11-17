@@ -7,7 +7,7 @@ import 'package:repara/core/formatting/plural.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/core/widgets/surface_card.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
-import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/map/presentation/widgets/category_icon.dart';
 
 /// Card de uma demanda próxima, exibido na lista do bottom sheet do mapa.
 ///
@@ -37,7 +37,7 @@ class DemandCard extends StatelessWidget {
       label:
           '${demand.tituloExibicao}, ${demand.enderecoFormatado}, '
           '${pluralRelatos(demand.relatos)}, '
-          '${_statusSemantics(demand.status)}, '
+          '${statusSemanticLabel(demand.status)}, '
           '${formatDistance(demand.distanciaMetros)} de distância',
       button: true,
       child: SurfaceCard(
@@ -51,16 +51,16 @@ class DemandCard extends StatelessWidget {
           children: [
             // Thumbnail: ícone da categoria sobre fundo suave.
             Container(
-              width: ReparaSizes.iconTile * 1.6,
-              height: ReparaSizes.iconTile * 1.6,
+              width: ReparaSizes.demandThumbnail,
+              height: ReparaSizes.demandThumbnail,
               decoration: BoxDecoration(
                 color: ReparaColors.surfaceMuted,
                 borderRadius: BorderRadius.circular(ReparaRadii.md),
               ),
               alignment: Alignment.center,
               child: Icon(
-                _iconFor(demand.categoria.codigo),
-                color: _colorFor(demand.categoria.codigo),
+                categoriaIcon(demand.categoria.codigo),
+                color: categoriaColor(demand.categoria.codigo),
                 size: ReparaSpacing.lg,
               ),
             ),
@@ -102,19 +102,19 @@ class DemandCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: ReparaSpacing.xs),
-                  Row(
+                  // Wrap: com texto grande o chip desce para a linha de baixo
+                  // em vez de estourar a largura.
+                  Wrap(
+                    spacing: ReparaSpacing.sm,
+                    runSpacing: ReparaSpacing.xxs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
-                          pluralRelatos(demand.relatos),
-                          style: ReparaTypography.caption.copyWith(
-                            color: ReparaColors.inkMuted,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      Text(
+                        pluralRelatos(demand.relatos),
+                        style: ReparaTypography.caption.copyWith(
+                          color: ReparaColors.inkMuted,
                         ),
                       ),
-                      const SizedBox(width: ReparaSpacing.sm),
                       StatusChip(status: demand.status),
                     ],
                   ),
@@ -125,53 +125,5 @@ class DemandCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  /// Ícone da categoria para o thumbnail.
-  static IconData _iconFor(String codigo) {
-    switch (codigo) {
-      case 'BURACO':
-        return Icons.route;
-      case 'ESGOTO':
-        return Icons.report;
-      case 'DEJETO':
-        return Icons.delete_outline;
-      case 'POSTE_CAIDO':
-      case 'POSTE':
-        return Icons.lightbulb_outline;
-      default:
-        return Icons.location_on;
-    }
-  }
-
-  /// Cor do ícone conforme a categoria.
-  static Color _colorFor(String codigo) {
-    switch (codigo) {
-      case 'BURACO':
-        return ReparaColors.markerBuraco;
-      case 'ESGOTO':
-        return ReparaColors.markerEsgoto;
-      case 'DEJETO':
-        return ReparaColors.markerDejeto;
-      case 'POSTE_CAIDO':
-      case 'POSTE':
-        return ReparaColors.markerPoste;
-      default:
-        return ReparaColors.brandPrimary;
-    }
-  }
-
-  /// Rótulo de semântica para o status (label de apresentação, não o enum).
-  String _statusSemantics(StatusDemanda status) {
-    switch (status) {
-      case StatusDemanda.aberta:
-        return 'Aberta';
-      case StatusDemanda.emAndamento:
-        return 'Encaminhada';
-      case StatusDemanda.resolvida:
-        return 'Resolvida';
-      case StatusDemanda.rejeitada:
-        return 'Rejeitada';
-    }
   }
 }

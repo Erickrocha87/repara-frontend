@@ -35,15 +35,24 @@ class MapHeader extends StatelessWidget {
               alignment: Alignment.center,
               child: const Icon(
                 Icons.location_pin,
-                color: Colors.white,
+                color: ReparaColors.onBrand,
                 size: ReparaSizes.iconSm,
               ),
             ),
             const SizedBox(width: ReparaSpacing.sm),
             // Wordmark "Repara".
-            Text(
-              'Repara',
-              style: ReparaTypography.h1.copyWith(color: ReparaColors.brandInk),
+            // Com texto muito grande o wordmark encolhe em vez de estourar.
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Repara',
+                  style: ReparaTypography.h1.copyWith(
+                    color: ReparaColors.brandInk,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

@@ -4,14 +4,21 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:repara/features/map/presentation/widgets/stylized_map.dart';
 
+import '../../../../helpers/test_screen.dart';
+
+const _region = 'Porto Alegre · Centro Histórico';
+
 void main() {
   testWidgets('renders without overflow and exposes map semantics', (
     WidgetTester tester,
   ) async {
+    useTestScreen(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
-        home: Scaffold(body: SizedBox.expand(child: const StylizedMapCanvas())),
+        home: const Scaffold(
+          body: SizedBox.expand(child: StylizedMapCanvas(regionName: _region)),
+        ),
       ),
     );
 
@@ -27,31 +34,48 @@ void main() {
   });
 
   testWidgets('semantics label announces map', (WidgetTester tester) async {
+    useTestScreen(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
-        home: Scaffold(body: const StylizedMapCanvas()),
+        home: const Scaffold(body: StylizedMapCanvas(regionName: _region)),
       ),
     );
 
     final semantics = tester.getSemantics(find.byType(StylizedMapCanvas));
     expect(semantics.label, contains('Mapa'));
+    expect(semantics.label, contains(_region));
+  });
+
+  testWidgets('semantics label follows the region name parameter', (
+    WidgetTester tester,
+  ) async {
+    useTestScreen(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light(),
+        home: const Scaffold(
+          body: StylizedMapCanvas(regionName: 'Porto Alegre · Bela Vista'),
+        ),
+      ),
+    );
+
+    final label = tester.getSemantics(find.byType(StylizedMapCanvas)).label;
+    expect(label, contains('Porto Alegre · Bela Vista'));
+    expect(label, isNot(contains('Centro Histórico')));
   });
 
   testWidgets('fills available space', (WidgetTester tester) async {
-    tester.view
-      ..physicalSize = const Size(390, 844)
-      ..devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useTestScreen(tester);
 
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
-        home: Scaffold(
+        home: const Scaffold(
           body: SizedBox(
             width: 390,
             height: 844,
-            child: const StylizedMapCanvas(),
+            child: StylizedMapCanvas(regionName: _region),
           ),
         ),
       ),

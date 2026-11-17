@@ -139,4 +139,41 @@ void main() {
       greaterThan(ReparaSizes.locationPillHeight),
     );
   });
+
+  testWidgets(
+    'at 2.0 text scale the action moves below the label and the pill stays '
+    'compact and tappable',
+    (WidgetTester tester) async {
+      tester.view
+        ..physicalSize = const Size(360, 640)
+        ..devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var taps = 0;
+      await _pump(
+        tester,
+        SingleChildScrollView(
+          padding: const EdgeInsets.all(ReparaSpacing.md),
+          child: LocationPill(
+            label: 'Porto Alegre · Centro Histórico',
+            onTrailingTap: () => taps += 1,
+          ),
+        ),
+        textScale: 2.0,
+      );
+      await tester.pump();
+
+      final label = tester.getRect(
+        find.text('Porto Alegre · Centro Histórico'),
+      );
+      final action = tester.getRect(find.byType(TextButton));
+      expect(action.top, greaterThanOrEqualTo(label.bottom));
+      // Sem a ação disputando a largura, o rótulo não vira uma coluna de
+      // letras: a pílula cabe com folga numa tela de 640 de altura.
+      expect(tester.getSize(find.byType(LocationPill)).height, lessThan(320));
+
+      await tester.tap(find.text('Trocar'));
+      expect(taps, 1);
+    },
+  );
 }

@@ -36,8 +36,8 @@ class LocationPickerSheet extends StatelessWidget {
           const SizedBox(height: ReparaSpacing.xs),
           Center(
             child: Container(
-              width: 36,
-              height: 4,
+              width: ReparaSizes.sheetHandleWidth,
+              height: ReparaSizes.sheetHandleHeight,
               decoration: BoxDecoration(
                 color: ReparaColors.border,
                 borderRadius: BorderRadius.circular(ReparaRadii.pill),

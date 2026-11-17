@@ -4,11 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:repara/core/formatting/distance.dart';
 import 'package:repara/core/formatting/plural.dart';
+import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 import 'package:repara/features/map/presentation/widgets/demand_card.dart';
+
+import '../../../../helpers/test_screen.dart';
 
 Categoria _categoria(String codigo) => switch (codigo) {
   'BURACO' => const Categoria(
@@ -60,7 +63,7 @@ DemandaProxima _demand({
     relatos: relatos,
     distanciaMetros: distancia,
     status: status,
-    posicaoMapa: Coordenada(latitude: -30.0268, longitude: -51.2301),
+    posicaoMapa: const Coordenada(latitude: -30.0268, longitude: -51.2301),
   );
 }
 
@@ -68,6 +71,7 @@ void main() {
   testWidgets('renders title, address, distance, relatos and status chip', (
     WidgetTester tester,
   ) async {
+    useTestScreen(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
@@ -85,6 +89,7 @@ void main() {
   });
 
   testWidgets('calls onTap on tap', (WidgetTester tester) async {
+    useTestScreen(tester);
     var tapped = false;
     await tester.pumpWidget(
       MaterialApp(
@@ -104,6 +109,7 @@ void main() {
   });
 
   testWidgets('highlights when selected', (WidgetTester tester) async {
+    useTestScreen(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
@@ -119,6 +125,7 @@ void main() {
   testWidgets('uses category-specific icon and color', (
     WidgetTester tester,
   ) async {
+    useTestScreen(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(),
@@ -133,5 +140,28 @@ void main() {
     );
 
     expect(find.byIcon(Icons.lightbulb_outline), findsOneWidget);
+  });
+
+  testWidgets('semantic label uses the shared status label for every status', (
+    WidgetTester tester,
+  ) async {
+    useTestScreen(tester);
+    for (final status in StatusDemanda.values) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(),
+          home: Scaffold(
+            body: DemandCard(
+              demand: _demand(status: status),
+              selected: false,
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+
+      final label = tester.getSemantics(find.byType(DemandCard)).label;
+      expect(label, contains(statusSemanticLabel(status)));
+    }
   });
 }

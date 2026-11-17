@@ -4,6 +4,20 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 
+/// pt-BR presentation label for [status], shared by [StatusChip] and the
+/// semantic labels of the map pin and demand card.
+///
+/// "Encaminhada" is the label of [StatusDemanda.emAndamento] (spec assumption
+/// A6), not a domain value.
+String statusSemanticLabel(StatusDemanda status) {
+  return switch (status) {
+    StatusDemanda.aberta => 'Aberta',
+    StatusDemanda.emAndamento => 'Encaminhada',
+    StatusDemanda.resolvida => 'Resolvida',
+    StatusDemanda.rejeitada => 'Rejeitada',
+  };
+}
+
 /// Compact pill that maps a [StatusDemanda] to the design-system colors and a
 /// pt-BR presentation label.
 ///
@@ -22,29 +36,25 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (background, foreground, defaultLabel) = switch (status) {
+    final (background, foreground) = switch (status) {
       StatusDemanda.aberta => (
         ReparaColors.statusOpenBackground,
         ReparaColors.statusOpenForeground,
-        'Aberta',
       ),
       StatusDemanda.emAndamento => (
         ReparaColors.statusInProgressBackground,
         ReparaColors.statusInProgressForeground,
-        'Encaminhada',
       ),
       StatusDemanda.resolvida => (
         ReparaColors.statusResolvedBackground,
         ReparaColors.statusResolvedForeground,
-        'Resolvida',
       ),
       StatusDemanda.rejeitada => (
         ReparaColors.statusRejectedBackground,
         ReparaColors.statusRejectedForeground,
-        'Rejeitada',
       ),
     };
-    final displayLabel = label ?? defaultLabel;
+    final displayLabel = label ?? statusSemanticLabel(status);
 
     return Semantics(
       label: 'Status: $displayLabel',

@@ -15,6 +15,10 @@ abstract final class ReparaColors {
   static const brandInk = Color(0xFF0E3B2C);
   static const brandSoft = Color(0xFFD9EEE5);
 
+  /// Foreground drawn on brand/category fills: pin glyph and badge, brand tile
+  /// icon and the ring around the user dot on the map.
+  static const onBrand = Color(0xFFFFFFFF);
+
   /// Focus indicator for interactive components on light surfaces: the brand
   /// green, so the ring stays on-palette on the amber CTA and on cards.
   static const focusRing = brandPrimary;
@@ -38,6 +42,9 @@ abstract final class ReparaColors {
   static const mapBlockAlt = Color(0xFFDDE9E0);
   static const mapRoad = Color(0xFFFFFFFF);
   static const mapWater = Color(0xFFDCE9ED);
+
+  /// Translucent halo around the user dot ([brandPrimary] at 25% alpha).
+  static const mapUserDotHalo = Color(0x4026684D);
 
   static const ink = Color(0xFF1A2420);
   static const inkMuted = Color(0xFF66716B);
@@ -120,6 +127,35 @@ abstract final class ReparaSizes {
   static const double mapMarkerHeight = 50;
   static const double mapMarkerBadge = 22;
   static const double captureShutter = 76;
+
+  /// Map pin hit box height; the pin tip sits at the bottom center.
+  static const double mapMarkerBoxHeight = 52;
+
+  /// Category glyph inside the map pin.
+  static const double mapMarkerIcon = 20;
+
+  /// Side of the diamond that forms the pin tip.
+  static const double mapMarkerTip = 12;
+
+  /// Inset of the count badge from the pin circle edges.
+  static const double mapMarkerBadgeInset = 2;
+
+  /// User location dot on the map: core, ring and halo radii, ring stroke.
+  static const double mapUserDotRadius = 6;
+  static const double mapUserDotRingRadius = 8;
+  static const double mapUserDotHaloRadius = 12;
+  static const double mapUserDotRingWidth = 2;
+
+  /// Drag handle of the nearby-demands sheet (and other bottom sheets).
+  static const double sheetHandleWidth = 36;
+  static const double sheetHandleHeight = 4;
+
+  /// Demand card thumbnail tile (and its skeleton).
+  static const double demandThumbnail = 64;
+
+  /// Skeleton line and chip widths of a demand card placeholder.
+  static const double skeletonLineWidth = 200;
+  static const double skeletonChipWidth = 120;
 
   /// Status chip height (spec §5.4 Map: status chip height 24, pill radius).
   static const double statusChipHeight = 24;

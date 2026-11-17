@@ -46,6 +46,12 @@ double _contrastRatio(Color foreground, Color background) {
 }
 
 void main() {
+  test('statusSemanticLabel covers every status with its pt-BR label', () {
+    expect({
+      for (final s in StatusDemanda.values) s: statusSemanticLabel(s),
+    }, _expectedLabels);
+  });
+
   testWidgets('maps all four statuses to their default labels', (
     WidgetTester tester,
   ) async {

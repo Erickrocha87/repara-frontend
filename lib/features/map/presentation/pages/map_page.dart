@@ -1,4 +1,4 @@
-import 'dart:math' show cos, pi;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,12 +6,12 @@ import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_routes.dart';
 import 'package:repara/app/theme/tokens.dart';
-import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/location_pill.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
+import 'package:repara/features/map/domain/map_projection.dart';
 import 'package:repara/features/map/domain/map_region.dart';
 import 'package:repara/features/map/domain/mock_regions.dart';
 import 'package:repara/features/map/presentation/widgets/location_picker_sheet.dart';
@@ -27,48 +27,48 @@ import 'package:repara/features/map/presentation/widgets/stylized_map.dart';
 /// demandas próximas. Consome os providers da Fase 2
 /// (`nearbyDemandsControllerProvider`, `selectedRegionProvider`) e não faz
 /// chamadas de repositório diretamente.
+///
+/// Layout: o mapa e os pinos ocupam a área útil (descontados safe area e
+/// [bottomInset]). Por cima dela, uma coluna empilha cabeçalho, seletor de
+/// região e a faixa restante, onde ficam o CTA e o sheet — assim nenhum deles
+/// depende de somas de alturas fixas e não se sobrepõem, qualquer que seja a
+/// escala de texto.
 class MapPage extends ConsumerStatefulWidget {
-  const MapPage({super.key});
+  const MapPage({super.key, this.bottomInset = 0});
+
+  /// Altura de elementos fixos na base (ex.: bottom nav) a descontar da área
+  /// útil. O mapa, os pinos e o sheet terminam acima dela.
+  final double bottomInset;
+
+  /// Chave do CTA flutuante "Registrar".
+  static const registerCtaKey = ValueKey('map-register-cta');
 
   @override
   ConsumerState<MapPage> createState() => _MapPageState();
 }
 
 class _MapPageState extends ConsumerState<MapPage> {
-  /// Se o bottom sheet está expandido (~85%) ou colapsado (~30%).
+  /// Fração da área útil ocupada pelo sheet colapsado (piso em
+  /// [ReparaSizes.sheetCollapsedMinHeight]).
+  static const double _collapsedFraction = 0.30;
+
+  /// Fração máxima da área útil ocupada pelo sheet expandido.
+  static const double _expandedFraction = 0.85;
+
+  /// Folga entre o CTA e o sheet / o seletor de região.
+  static const double _ctaGap = ReparaSpacing.md;
+
+  /// Se o bottom sheet está expandido ou colapsado.
   bool _sheetExpanded = false;
 
-  /// Fração da altura da tela ocupada pelo sheet (0.30 colapsado / 0.85
-  /// expandido).
-  double get _sheetFraction => _sheetExpanded ? 0.85 : 0.30;
-
-  /// Fração da altura usada para posicionar o CTA acima do sheet.
-  double get _ctaBottomFraction => _sheetFraction + 0.06;
-
-  /// Computa a posição da ponta do pino na tela, projetando a coordenada da
-  /// demanda em torno do centro da região com escala que cabe o raio da
-  /// região na tela (com ~25% de padding).
-  Offset _positionFor(DemandaProxima demand, Size size, MapRegion region) {
-    final metersPerDegreeLat = 111320.0;
-    final metersPerDegreeLng =
-        111320.0 * cos(region.centro.latitude * pi / 180);
-
-    final dx =
-        (demand.posicaoMapa.longitude - region.centro.longitude) *
-        metersPerDegreeLng;
-    final dy =
-        (demand.posicaoMapa.latitude - region.centro.latitude) *
-        metersPerDegreeLat;
-
-    final scale = size.shortestSide / (region.raioMetros * 2.5);
-
-    return Offset(
-      size.width / 2 + dx * scale,
-      size.height / 2 - dy * scale, // inverte Y: tela cresce para baixo
-    );
-  }
+  /// Se o sheet foi expandido automaticamente (erro/vazio) e deve recolher
+  /// quando os dados voltarem.
+  bool _autoExpanded = false;
 
   /// Abre o seletor de região em um bottom sheet modal.
+  ///
+  /// Escolher uma região só atualiza `selectedRegionProvider`; o controller de
+  /// demandas observa esse provider e recarrega sozinho.
   void _openRegionPicker(MapRegion region) {
     showModalBottomSheet<MapRegion>(
       context: context,
@@ -79,78 +79,255 @@ class _MapPageState extends ConsumerState<MapPage> {
         selectedRegion: region,
         onRegionSelected: (selected) {
           ref.read(selectedRegionProvider.notifier).select(selected);
-          ref.read(nearbyDemandsControllerProvider.notifier).reload();
           Navigator.of(context).pop();
         },
       ),
     );
   }
 
+  /// Altura útil mínima do sheet expandido em erro/vazio: handle, "Ver menos",
+  /// uma parte da mensagem e o botão de ação.
+  static const double _roomyMinHeight = 320;
+
+  /// Espaço que o CTA ocupa entre o seletor de região e o sheet.
+  static const double _ctaRoom = ReparaSizes.primaryButtonHeight + 2 * _ctaGap;
+
+  /// Altura do sheet colapsado e expandido, em função da área útil [area], da
+  /// faixa [available] abaixo do seletor de região e da altura de conteúdo
+  /// [contentMin] (handle, cabeçalho e primeiro card, ver
+  /// `NearbyDemandsSheet.collapsedMinHeight`).
+  ///
+  /// Política de altura:
+  /// - colapsado = o maior entre 30% da área útil e [contentMin], para mostrar
+  ///   cabeçalho e o primeiro card inteiro;
+  /// - o sheet nunca passa de `available` menos o espaço do CTA, que fica
+  ///   sempre entre o seletor e o sheet, sem sobreposição;
+  /// - quando o espaço é curto (celular pequeno, texto muito grande) o
+  ///   colapsado vira um "peek": recua para deixar ao menos um alvo de toque
+  ///   de crescimento, de modo que "Ver lista" sempre tenha efeito. O primeiro
+  ///   card pode então ficar parcial até expandir;
+  /// - expandido = até 85% da área útil, no máximo o teto acima;
+  /// - erro/vazio com a faixa curta: o teto sobe até [_roomyMinHeight] (ou a
+  ///   faixa toda), sobrepondo o espaço do CTA, que fica oculto enquanto não
+  ///   couber acima do sheet. "Ver menos" devolve o mapa e o CTA.
+  ({double collapsed, double expanded}) _sheetHeights({
+    required double area,
+    required double available,
+    required double contentMin,
+    required bool needsRoom,
+  }) {
+    final maxHeight = math.max(0.0, available - _ctaRoom);
+    final peekCap = math.max(0.0, maxHeight - ReparaSizes.minTouchTarget);
+    final collapsed = math.min(
+      math.max(area * _collapsedFraction, contentMin),
+      peekCap,
+    );
+    // Erro e vazio: se a faixa é curta demais para a mensagem e o botão, o
+    // sheet ganha o espaço do CTA (até uma altura útil mínima), e o CTA some
+    // enquanto não couber (ver [_ctaFits]).
+    final expandedCap = needsRoom
+        ? math.max(maxHeight, math.min(available, _roomyMinHeight))
+        : maxHeight;
+    final expanded = math.max(
+      collapsed,
+      math.min(area * _expandedFraction, expandedCap),
+    );
+    return (collapsed: collapsed, expanded: expanded);
+  }
+
+  /// Alterna o sheet por ação manual do usuário (handle ou "Ver lista").
+  void _toggleSheet() {
+    setState(() {
+      _sheetExpanded = !_sheetExpanded;
+      _autoExpanded = false;
+    });
+  }
+
+  /// Seleciona [demand] (pino ou card) e recolhe o sheet para o mapa ficar à
+  /// vista. Ação manual: a expansão automática deixa de valer.
+  void _selectDemand(DemandaProxima demand) {
+    ref.read(nearbyDemandsControllerProvider.notifier).selectDemanda(demand.id);
+    setState(() {
+      _sheetExpanded = false;
+      _autoExpanded = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
     final region = ref.watch(selectedRegionProvider);
 
+    // Erro e vazio precisam de espaço para a mensagem e o botão de ação: o
+    // sheet expande sozinho nesses estados e recolhe ao voltar com dados.
+    ref.listen(nearbyDemandsControllerProvider, (previous, next) {
+      final nextState = next.isLoading ? null : next.value;
+      final needsRoom =
+          nextState is NearbyDemandsError || nextState is NearbyDemandsEmpty;
+      if (needsRoom && !_sheetExpanded) {
+        setState(() {
+          _sheetExpanded = true;
+          _autoExpanded = true;
+        });
+      } else if (_autoExpanded && nextState is NearbyDemandsSuccess) {
+        setState(() {
+          _sheetExpanded = false;
+          _autoExpanded = false;
+        });
+      }
+    });
+
+    // Durante o carregamento não há pinos: as demandas antigas seriam
+    // projetadas sobre a região nova.
     final asyncState = ref.watch(nearbyDemandsControllerProvider);
-    final demands = switch (asyncState.value) {
-      NearbyDemandsSuccess s => s.demands,
-      _ => <DemandaProxima>[],
+    final data = asyncState.isLoading ? null : asyncState.value;
+    final demands = switch (data) {
+      final NearbyDemandsSuccess s => s.demands,
+      _ => const <DemandaProxima>[],
     };
-    final selectedId = switch (asyncState.value) {
-      NearbyDemandsSuccess s => s.selectedId,
+    final needsRoom = data is NearbyDemandsError || data is NearbyDemandsEmpty;
+    final selectedId = switch (data) {
+      final NearbyDemandsSuccess s => s.selectedId,
       _ => null,
     };
 
-    // Posições dos pinos, computadas uma vez por demanda.
-    final markerPositions = <String, Offset>{};
-    for (final demand in demands) {
-      markerPositions[demand.id] = _positionFor(demand, size, region);
-    }
-
     return Scaffold(
       body: SafeArea(
-        child: Stack(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: widget.bottomInset),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final area = Size(constraints.maxWidth, constraints.maxHeight);
+
+              return Stack(
+                children: [
+                  // Mapa estilizado (preenche a área útil, atrás de tudo).
+                  StylizedMapCanvas(regionName: region.nome),
+
+                  // Cabeçalho, seletor de região e faixa dos pinos, CTA e
+                  // sheet, empilhados pelo próprio layout.
+                  Column(
+                    children: [
+                      const MapHeader(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          ReparaSpacing.md,
+                          ReparaSpacing.sm,
+                          ReparaSpacing.md,
+                          0,
+                        ),
+                        child: LocationPill(
+                          label: region.nome,
+                          onTrailingTap: () => _openRegionPicker(region),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildOverlay(
+                          areaHeight: area.height,
+                          region: region,
+                          demands: demands,
+                          selectedId: selectedId,
+                          needsRoom: needsRoom,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Pino posicionado: a ponta (base central) cai na coordenada projetada na
+  /// [strip] (faixa visível do mapa, ver [_buildOverlay]).
+  Widget _positionedMarker({
+    required DemandaProxima demand,
+    required MapRegion region,
+    required Size strip,
+    required bool selected,
+  }) {
+    // A ponta fica em [boxW/2, width - boxW/2] x [boxH, boxH + strip.height]
+    // do overlay, então o box inteiro do pino fica dentro da faixa.
+    final position = projectToMapArea(
+      center: region.centro,
+      point: demand.posicaoMapa,
+      radiusMeters: region.raioMetros,
+      width: strip.width,
+      height: strip.height,
+    );
+
+    // left = (ponta x) - boxW/2 = position.x; top = (ponta y) - boxH =
+    // position.y.
+    return Positioned(
+      left: position.x,
+      top: position.y,
+      child: MapMarker(
+        demand: demand,
+        selected: selected,
+        onTap: () => _selectDemand(demand),
+      ),
+    );
+  }
+
+  /// Faixa abaixo do seletor: pinos, CTA flutuante acima do sheet e o sheet,
+  /// fixado na base. [areaHeight] é a altura da área útil inteira.
+  ///
+  /// Decisão A-14: os pinos são projetados só na faixa visível do mapa, entre
+  /// o seletor e o topo do sheet colapsado (descontado o espaço do CTA), e não
+  /// na área inteira. Assim nenhum pino fica sob o sheet ou o CTA no estado
+  /// colapsado e todos continuam alcançáveis ao toque. A faixa usa sempre a
+  /// altura colapsada, para os pinos não se mexerem ao expandir o sheet.
+  Widget _buildOverlay({
+    required double areaHeight,
+    required MapRegion region,
+    required List<DemandaProxima> demands,
+    required String? selectedId,
+    required bool needsRoom,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final heights = _sheetHeights(
+          area: areaHeight,
+          available: constraints.maxHeight,
+          contentMin: NearbyDemandsSheet.collapsedMinHeight(
+            context,
+            width: constraints.maxWidth,
+          ),
+          needsRoom: needsRoom,
+        );
+        final sheetHeight = _sheetExpanded
+            ? heights.expanded
+            : heights.collapsed;
+
+        final boxSize = MapMarker.boxSize;
+        final strip = Size(
+          math.max(0.0, constraints.maxWidth - boxSize.width),
+          math.max(
+            0.0,
+            constraints.maxHeight -
+                heights.collapsed -
+                _ctaRoom -
+                boxSize.height,
+          ),
+        );
+
+        return Stack(
+          clipBehavior: Clip.none,
           children: [
-            // Mapa estilizado (preenche a tela, atrás de tudo).
-            const StylizedMapCanvas(),
-
-            // Pinos das demandas (sobre o mapa).
-            for (final demand in demands)
-              Positioned(
-                left:
-                    markerPositions[demand.id]!.dx -
-                    ReparaSizes.mapMarkerWidth / 2,
-                top:
-                    markerPositions[demand.id]!.dy -
-                    ReparaSizes.mapMarkerHeight,
-                child: MapMarker(
-                  demand: demand,
-                  position: markerPositions[demand.id]!,
-                  selected: selectedId == demand.id,
-                  onTap: () {
-                    ref
-                        .read(nearbyDemandsControllerProvider.notifier)
-                        .selectDemanda(demand.id);
-                    setState(() => _sheetExpanded = false);
-                  },
-                ),
-              ),
-
-            // Cabeçalho (topo).
-            const Positioned(top: 0, left: 0, right: 0, child: MapHeader()),
-
-            // Seletor de região (abaixo do cabeçalho).
-            Positioned(
-              top:
-                  ReparaSpacing.xs +
-                  ReparaSizes.iconTile +
-                  ReparaSpacing.sm +
-                  ReparaSpacing.xs,
-              left: ReparaSpacing.md,
-              right: ReparaSpacing.md,
-              child: LocationPill(
-                label: region.nome,
-                onTrailingTap: () => _openRegionPicker(region),
+            // Pinos das demandas, sobre o mapa e sob o sheet e o CTA.
+            Positioned.fill(
+              child: Stack(
+                children: [
+                  for (final demand in demands)
+                    _positionedMarker(
+                      demand: demand,
+                      region: region,
+                      strip: strip,
+                      selected: selectedId == demand.id,
+                    ),
+                ],
               ),
             ),
 
@@ -161,54 +338,36 @@ class _MapPageState extends ConsumerState<MapPage> {
               right: 0,
               child: AnimatedContainer(
                 duration: ReparaDurations.standard,
-                height: size.height * _sheetFraction,
-                child: Consumer(
-                  builder: (context, ref, child) {
-                    final state = ref.watch(nearbyDemandsControllerProvider);
-                    if (state is AsyncError) {
-                      return AppErrorView(
-                        message: state.error.toString(),
-                        onRetry: () => ref
-                            .read(nearbyDemandsControllerProvider.notifier)
-                            .reload(),
-                        retryLabel: 'Tentar novamente',
-                      );
-                    }
-                    return NearbyDemandsSheet(
-                      isExpanded: _sheetExpanded,
-                      onToggleExpanded: () =>
-                          setState(() => _sheetExpanded = !_sheetExpanded),
-                      onDemandTap: (demand) {
-                        ref
-                            .read(nearbyDemandsControllerProvider.notifier)
-                            .selectDemanda(demand.id);
-                        setState(() => _sheetExpanded = false);
-                      },
-                      onRetry: () {
-                        ref
-                            .read(nearbyDemandsControllerProvider.notifier)
-                            .reload();
-                      },
-                    );
+                height: sheetHeight,
+                child: NearbyDemandsSheet(
+                  onRegister: () => context.go(AppRoutes.reportCapture),
+                  isExpanded: _sheetExpanded,
+                  onToggleExpanded: _toggleSheet,
+                  onDemandTap: _selectDemand,
+                  onRetry: () {
+                    ref.read(nearbyDemandsControllerProvider.notifier).reload();
                   },
                 ),
               ),
             ),
 
-            // CTA "Registrar" (flutuante, acima do sheet).
-            AnimatedPositioned(
-              duration: ReparaDurations.standard,
-              bottom: size.height * _ctaBottomFraction,
-              right: ReparaSpacing.md,
-              child: PrimaryButton(
-                label: 'Registrar',
-                icon: Icons.add,
-                onPressed: () => context.go(AppRoutes.reportCapture),
+            // CTA "Registrar" (flutuante, acima do sheet; oculto quando o sheet
+            // ocupa o seu espaço).
+            if (sheetHeight + _ctaRoom <= constraints.maxHeight)
+              AnimatedPositioned(
+                duration: ReparaDurations.standard,
+                bottom: sheetHeight + _ctaGap,
+                right: ReparaSpacing.md,
+                child: PrimaryButton(
+                  key: MapPage.registerCtaKey,
+                  label: 'Registrar',
+                  icon: Icons.add,
+                  onPressed: () => context.go(AppRoutes.reportCapture),
+                ),
               ),
-            ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 }

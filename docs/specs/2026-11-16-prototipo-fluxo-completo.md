@@ -1,6 +1,6 @@
 ---
 title: Protótipo Repara (6 telas) — cobertura atual e plano de implementação
-status: approved           # aprovada pelo usuário em 2026-11-16; R-1 descartado (aviso de borrar rostos/placas removido do escopo)
+status: in-progress        # execução iniciada em 2026-11-16 via /feature; aprovada pelo usuário em 2026-11-16; R-1 descartado (aviso de borrar rostos/placas removido do escopo); T3b adicionada em 2026-11-16, aprovada pelo usuário após revisão do reviewer
 approved-by: user
 level: L
 created: 2026-11-16
@@ -85,11 +85,32 @@ Legenda: FEITO / PARCIAL / STUB / AUSENTE / MOCK-ROT (vai entrar como mock rotul
 - **AC-23**: Só entram os pacotes aprovados (`camera`, `image_picker`, `geolocator`), com versões resolvidas registradas em `docs/DEPENDENCIES.md` e ADR em `docs/DECISIONS.md`. As permissões declaradas são o mínimo listado em Design. Nenhum HTTP, DTO ou endpoint.
 - **AC-24**: As telas novas não têm overflow em 360×640 com text scale 1.3, e os alvos de toque são ≥48.
 - **AC-25**: Tokens e `StatusChip` seguem a paleta do protótipo ("Aberta" âmbar `#FDF0D5/#9A5B00`, "Encaminhada" `#6B4FA8`).
+- **AC-26** (T3b): Trocar de região via "Trocar" recarrega as demandas sem chamada manual de `reload()` em `map_page.dart`, porque `NearbyDemandsController.build` observa `selectedRegionProvider`. Disparar duas recargas seguidas exibe só o resultado da última. `build` e `reload` usam um único `_load()`.
+- **AC-27** (T3b): Uma exceção não-`ReparaFailure` vira `ReparaFailure.desconhecida` na UI e a causa original é reportada via `FlutterError.reportError` (verificável em teste com `FlutterError.onError`), sem aparecer em nenhum texto renderizado.
+- **AC-28** (T3b): A projeção geográfica fica numa função pura em `lib/features/map/domain/` (ex.: `MapProjection`), com unit tests: centro → centro da área, norte → acima, leste → direita, escala proporcional ao raio. `MapPage` mede a área com `LayoutBuilder` ou `MediaQuery.sizeOf`, não usa `!` em `markerPositions` e calcula as frações do sheet sobre a área útil (descontando safe area e, depois de T6, a bottom nav).
+- **AC-29** (T3b): O seletor de região é posicionado pelo layout (ex.: `Column` cabeçalho → seletor), não por soma de tokens. Com textScale 2.0 em 390×844 e 360×640, o cabeçalho, o seletor e o sheet não têm overflow nem sobreposição (teste de widget).
+- **AC-30** (T3b): Não sobra nenhum `// ignore: use_setters_to_change_properties` em `demands_providers.dart`. `selectedDemandIdProvider` é removido se o grep confirmar que não tem uso. `_statusSemantics` existe num único lugar (perto de `StatusDemanda`/`StatusChip`) e é usado por `map_marker.dart` e `demand_card.dart`. `Colors.white` e as dimensões repetidas (handle 36×4, ícones do pino, ponto do usuário, larguras de skeleton) em `map_marker.dart`, `stylized_map.dart`, `map_header.dart`, `nearby_demands_sheet.dart` e no skeleton vêm de `ReparaColors`/`ReparaSizes`. A semântica do mapa recebe o nome da região por parâmetro.
+- **AC-31** (T3b): Os testes de página/widget do mapa usam tela de 390×844 e localizam o CTA por tipo ou chave, não por `find.text('Registrar')`. Há testes para:
+  - retry real: no erro, tocar "Tentar novamente" com o repositório trocado para sucesso exibe a lista;
+  - troca de região recarregando os dados;
+  - loading do sheet com `MockScenario.slow` (skeleton visível antes do sucesso).
 
 ## Out of scope
 - Backend, HTTP, upload, borramento real, classificação real, envio de e-mail, persistência local, geocodificação reversa, tiles de mapa reais, localização em background, gravação de áudio/vídeo.
 
 ## Design
+- **Higiene do mapa (T3b; vem da revisão do reviewer sobre os commits ac95dd0/a981dc8, itens I2–I5, I7 e menores):**
+  - `NearbyDemandsController` ganha um `_load()` único, usado por `build` e `reload`.
+    - `build` passa a usar `ref.watch(selectedRegionProvider)`, e `MapPage._openRegionPicker` deixa de chamar `reload()`.
+    - Uma geração/token de requisição descarta respostas antigas.
+    - A causa de erros desconhecidos vai para `FlutterError.reportError`, nunca para a UI.
+  - A projeção sai de `MapPage._positionFor` para uma função pura em `lib/features/map/domain/map_projection.dart`.
+  - `LayoutBuilder` substitui `MediaQuery.of(context).size`, e o seletor de região passa a fazer parte do fluxo do layout.
+  - Tokens novos em `ReparaColors`/`ReparaSizes` (ex.: `onBrand`, `sheetHandle*`, `mapUserDot*`, `mapMarkerIcon`) substituem os literais.
+  - `statusSemanticLabel(StatusDemanda)` fica num só lugar.
+  - Os `// ignore:` viram métodos nomeados (`select`/`clear`) sem setter-like. Ex.: manter `select(MapRegion)` com corpo em bloco, ou renomear, conforme o lint.
+  - ADR em `docs/DECISIONS.md`: os providers do app (`reparaRepositoryProvider` etc.) só têm implementação mock hoje.
+  - Sem dependências novas.
 - **Estabilização (T1–T3):**
   - O ramo de erro usa `ReparaFailure.message` com o título da copy deck, sem `toString`.
   - O teste quebrado de `map_page_test.dart` (o `Consumer` está fora do `ProviderScope`) é reescrito com as mesmas asserções.
@@ -144,11 +165,12 @@ Legenda: FEITO / PARCIAL / STUB / AUSENTE / MOCK-ROT (vai entrar como mock rotul
 | T1 | Corrigir os 21 avisos de lint da Fase 3 | `lib/features/map/**`, `test/features/map/**` | AC-1 | — | S | haiku | analyze limpo |
 | T2 | Erro/vazio do mapa e os 2 testes falhando | `map_page.dart`, `nearby_demands_sheet.dart`, testes, `.harness/quality.baseline` | AC-1–3 | T1 | M | sonnet | testes verdes, baseline vazio |
 | T3 | Bug do pino, ícone, rolar até o card, arrastar o sheet | `map_marker.dart`, `map_page.dart`, `nearby_demands_sheet.dart`, testes | AC-4, AC-5 | T2 | M | sonnet | teste de toque no pino e de drag |
-| T4 | Paleta do protótipo nos tokens | `tokens.dart`, `status_chip.dart`, testes de tema/chip | AC-25 | T1 | S | haiku | testes atualizados e verdes |
+| T3b | Higiene do mapa pós-revisão (controller com `_load` único + watch da região + proteção contra corrida; `MapProjection` pura; layout medido; tokens no lugar de literais; semântica de status única; providers sem `ignore`; ADR "providers só mock") | `nearby_demands_controller.dart`, `demands_providers.dart`, `map_page.dart`, `map/domain/map_projection.dart` (novo), `map_marker.dart`, `demand_card.dart`, `stylized_map.dart`, `map_header.dart`, `nearby_demands_sheet.dart`, `core/widgets/app_skeleton.dart`, `status_chip.dart` ou `status_demanda.dart`, `app/theme/tokens.dart`, `docs/DECISIONS.md`, testes em `test/features/map/**`, `test/features/demands/application/**` e `test/features/map/domain/map_projection_test.dart` | AC-26–31 | T3 | M | sonnet | analyze e test verdes; testes novos de retry, troca de região, slow, textScale 2.0 e projeção passando; grep sem `ignore:` em `demands_providers.dart` e sem `Colors.white` nos widgets do mapa |
+| T4 | Paleta do protótipo nos tokens | `tokens.dart`, `status_chip.dart`, testes de tema/chip | AC-25 | T3b | S | haiku | testes atualizados e verdes |
 | T5 | Componentes de fluxo + `DemoBadge` | `lib/core/widgets/*`, galeria, testes | AC-13, AC-24 | T4 | M | sonnet | widget tests (semântica, 48 dp, escala) |
-| T6 | Shell com bottom nav, fluxo em tela cheia | `app_router.dart`, `app_routes.dart`, `map_page.dart`, página vazia de protocolos, `test/widget_test.dart` | AC-6 | T3 | M | sonnet | smoke tests de rota e aba |
+| T6 | Shell com bottom nav, fluxo em tela cheia | `app_router.dart`, `app_routes.dart`, `map_page.dart`, página vazia de protocolos, `test/widget_test.dart` | AC-6 | T3b | M | sonnet | smoke tests de rota e aba |
 | T7 | Rascunho + interfaces de câmera/GPS/galeria + fakes de teste | `report/application/report_draft_controller.dart`, `report/data/*_service.dart` (interfaces), `test/helpers/fakes/*` | AC-12, AC-15 | T1 | M | sonnet | unit tests das transições |
-| T8 | Pacotes + permissões nativas + ADR | `pubspec.yaml`, `pubspec.lock`, `AndroidManifest.xml`, `Info.plist`, `docs/DEPENDENCIES.md`, `docs/DECISIONS.md` | AC-23 | T1 | L | sonnet + security-reviewer (opus) | `flutter pub get`, analyze, test e `flutter build apk --debug` verdes; versões registradas |
+| T8 | Pacotes + permissões nativas + ADR | `pubspec.yaml`, `pubspec.lock`, `AndroidManifest.xml`, `Info.plist`, `docs/DEPENDENCIES.md`, `docs/DECISIONS.md` | AC-23 | T3b | L | sonnet + security-reviewer (opus) | `flutter pub get`, analyze, test e `flutter build apk --debug` verdes; versões registradas |
 | T9 | Adaptadores reais de GPS, câmera e galeria | `report/data/geolocator_location_service.dart`, `camera_plugin_session.dart`, `image_picker_gallery.dart`, providers, testes | AC-7, AC-10, AC-11 | T7, T8 | L | sonnet + security-reviewer (opus) | testes de tradução de erros/estados verdes; checklist em device |
 | T10 | Tela 02 Captura | `capture_page.dart`, `report/presentation/widgets/*`, testes | AC-7–12 | T5, T6, T9 | M | sonnet | widget tests dos estados de permissão/GPS/câmera, duplo toque, descarte |
 | T11 | Tela 03 Detalhes (mocks rotulados) | `details_page.dart`, widgets, testes | AC-13, AC-15 | T10 | M | sonnet | widget tests de validação, selos e "Refazer foto" |
@@ -161,7 +183,7 @@ Legenda: FEITO / PARCIAL / STUB / AUSENTE / MOCK-ROT (vai entrar como mock rotul
 | T18 | Integração do fluxo + layout + checklist de device | `integration_test/report_flow_test.dart`, `docs/specs/…` (checklist) | AC-22, AC-24 | T17, T12 | M | sonnet | integration verde; checklist manual preenchido |
 | T19 | Docs: `IMPLEMENTATION_SPEC` §3.2/§6.1/§8, `PROGRESS`, ADRs (shell, 3/3 = duplicidade, mock rotulado) | `docs/*.md` | — | T18 | S | haiku | docs coerentes com o código |
 
-Ordem sugerida: T1 → T2 → T3 e, em paralelo, T4/T5/T7/T8 (após T1). Depois T6, T9, T10–T12, T13, T14–T17, T18 e T19. `security-reviewer` em T8, T9 e T11 (aviso de privacidade) e no final; `reviewer` após cada grupo.
+Ordem sugerida: T1 → T2 → T3 → T3b; T7 pode correr em paralelo após T1. Depois de T3b: T4 → T5, T6 e T8. Depois T9, T10–T12, T13, T14–T17, T18 e T19. `security-reviewer` em T8, T9 e T11 (aviso de privacidade) e no final; `reviewer` após cada grupo.
 
 ## Test plan
 - **Unit:**
@@ -181,6 +203,12 @@ Ordem sugerida: T1 → T2 → T3 e, em paralelo, T4/T5/T7/T8 (após T1). Depois 
 - **Estático:** analyze, diff do `pubspec`/manifests, grep por `http`/`dio`/DTO (AC-23).
 
 ## Risks and mitigations
+- **R-9 — T3b (refatoração do mapa):**
+  - `ref.watch` da região no `build` pode recarregar em dobro se sobrar algum `reload()` manual; a T3b remove os dois juntos.
+  - A proteção contra corrida precisa de teste determinístico (completers controlados, não delays).
+  - Tokens novos em `tokens.dart` conflitam com a T4 (paleta); por isso a T4 passa a depender de T3b.
+  - As frações do sheet são recalculadas de novo na T6 (bottom nav); a T3b deixa o cálculo parametrizado pela área útil.
+  - O handle morto do sheet só sai se o arraste real da T3 estiver no lugar; caso contrário, a T3b o substitui pelo arraste.
 - **R-1 — DESCARTADO por decisão do usuário (2026-11-16):** o aviso "Rostos e placas serão borrados" não entra no app; nenhuma promessa de borrar é exibida. Permanecem como regras: foto só em memória, nunca enviada, logada ou persistida; temporários apagados; guard de release do `MOCK_MODE` continua valendo.
 - **R-2 — mock com aparência de real:** confiança 87%, semelhança, fila, órgão e Confirmada. Mitigação: `DemoBadge` obrigatório (testado em widget tests) e origem mock documentada no código.
 - **R-3 — localização é dado pessoal:**
@@ -200,7 +228,9 @@ Ordem sugerida: T1 → T2 → T3 e, em paralelo, T4/T5/T7/T8 (após T1). Depois 
 - **R-7 — router:** a reestruturação quebra smoke tests e a restrição M-2. Mitigação: T6 isolada, com testes de rota.
 - **R-8 — contrato e harness:**
   - `docs/API_CONTRACT.md` voltou ao template: rodar `contract-auditor` para registrar os fatos de domínio, sem endpoints.
-  - `docs/PROJECT_CONTEXT.md` está `NOT_INITIALIZED`: recomenda-se `/harness-init`.
+  - `docs/PROJECT_CONTEXT.md` foi inicializado por `/harness-init` em 2026-11-16 (`INITIALIZED`).
+- **R-10 — pinos sobrepostos no mapa (A-14):** os mocks ficam a ±550 m do centro e os boxes de 48×52 se sobrepõem; só o pino do topo da pilha é tocável (a lista continua acessível). Menor correção sugerida pelo reviewer: projetar com escala ajustada à extensão real das demandas (fit-to-bounds com padding) e desenhar o pino selecionado por último; cluster só com dados reais. Tratar em tarefa posterior ou junto de T6/T18.
+- **R-11 — sheet do mapa em casos extremos:** em paisagem ou faixa quase nula (`available <= _ctaRoom`) o sheet pode colapsar a 0; `NearbyDemandsSheet.collapsedMinHeight` reproduz à mão o padding de `StatusChip`/`DemandCard` e pode divergir se eles mudarem; sem teste de paisagem. Registrado como risco conhecido; o teste do primeiro card inteiro (1.0x, 1.3x, 360x640) mitiga a divergência.
 
 ## Assumptions
 - **A-1 (Q-A, usuário):** o protótipo manda nas 6 telas, a 3/3 é Duplicidade e T19 atualiza a §3.2.
@@ -227,6 +257,7 @@ Ordem sugerida: T1 → T2 → T3 e, em paralelo, T4/T5/T7/T8 (após T1). Depois 
 - **A-11 (Q-N):** o card do mapa seleciona o pino.
 - **A-12 (Q-O):** "Continuar" verde; âmbar reservado para "Registrar"/"registrar novo".
 - **A-13:** "Encaminhada" continua sendo o rótulo de `StatusDemanda.emAndamento`.
+- **A-14:** os pinos do mapa são projetados só na faixa visível (entre o seletor de região e o topo do sheet colapsado, descontado o espaço do CTA), não na área inteira, para ficarem alcançáveis no estado colapsado. A função pura `projectToMapArea` não muda: a `MapPage` passa a ela as dimensões dessa faixa. Os pinos dos mocks são densos (a ±550 m do centro, num raio de 2000 m) e se sobrepõem entre si; o toque no centro de um pino só é garantido para o pino de cima da pilha.
 
 ## Open questions
 | # | Question | Blocking? | Owner | Answer |
@@ -237,3 +268,7 @@ Ordem sugerida: T1 → T2 → T3 e, em paralelo, T4/T5/T7/T8 (após T1). Depois 
 
 ## Progress
 <!-- The orchestrator updates this: task status, model used, escalations, gate results. -->
+- 2026-11-16: T3b adicionada (aprovada pelo usuário após revisão do reviewer dos commits ac95dd0/a981dc8). T4, T6 e T8 passam a depender de T3b.
+- 2026-11-16: T1 (haiku) DONE — 21 avisos de lint zerados. T2 (sonnet) DONE — erro/vazio do mapa, 2 testes corrigidos, baseline vazio. T3 (sonnet) DONE — MapMarker, rolagem ao card, arraste do sheet. T3b (sonnet) DONE — controller com `_load`/geração, `MapProjection`, tokens, `statusSemanticLabel`, ADR-001. Sem escalonamento de modelo.
+- 2026-11-16: revisão do grupo T1–T3b (reviewer, sonnet): sem Critical; H1 (sheet sem fundo/sombra), H2/M1 (altura mínima frágil), M2–M5 corrigidos no fix round 1 (sonnet). Re-review diff-only: sem Critical/High. Gates após o round: format/lint/test PASS, 248 testes (qa, haiku).
+- Fix round 2 (sonnet) DONE: M-b resolvido — testes de erro/vazio a 2.0x em 360x640 agora tocam "Tentar novamente" e `empty-register-cta` (hit-test real), sem bug encontrado. `quality.sh --skip build` PASS. Grupo T1–T3b FECHADO; riscos R-10/R-11 abertos. Nada commitado ainda (aguarda autorização do usuário).

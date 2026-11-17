@@ -34,6 +34,24 @@ class LocationPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final trailingTap = onTrailingTap;
     final scheme = Theme.of(context).colorScheme;
+    // Com texto muito grande o botão tomaria quase toda a largura e o rótulo
+    // viraria uma coluna de letras: nesse caso o botão desce para baixo do
+    // rótulo.
+    final stackAction =
+        trailingTap != null &&
+        MediaQuery.textScalerOf(context).scale(1) > _stackActionTextScale;
+
+    final labelRow = Row(
+      children: [
+        Icon(icon, color: scheme.primary, size: ReparaSizes.iconSm),
+        const SizedBox(width: ReparaSpacing.xs),
+        Expanded(
+          child: Text(label, style: Theme.of(context).textTheme.bodyLarge),
+        ),
+        if (trailingTap != null && !stackAction)
+          TextButton(onPressed: trailingTap, child: Text(trailingLabel)),
+      ],
+    );
 
     return Container(
       constraints: const BoxConstraints(
@@ -48,17 +66,27 @@ class LocationPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(ReparaRadii.selector),
         border: Border.all(color: scheme.outline, width: ReparaSizes.hairline),
       ),
-      child: Row(
-        children: [
-          Icon(icon, color: scheme.primary, size: ReparaSizes.iconSm),
-          const SizedBox(width: ReparaSpacing.xs),
-          Expanded(
-            child: Text(label, style: Theme.of(context).textTheme.bodyLarge),
-          ),
-          if (trailingTap != null)
-            TextButton(onPressed: trailingTap, child: Text(trailingLabel)),
-        ],
-      ),
+      child: stackAction
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: ReparaSpacing.xs),
+                  child: labelRow,
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: trailingTap,
+                    child: Text(trailingLabel),
+                  ),
+                ),
+              ],
+            )
+          : labelRow,
     );
   }
+
+  /// Escala de texto acima da qual a ação sai da linha do rótulo.
+  static const double _stackActionTextScale = 1.5;
 }

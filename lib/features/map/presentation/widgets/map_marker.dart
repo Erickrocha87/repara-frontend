@@ -1,13 +1,13 @@
-import 'dart:math' show pi;
+import 'dart:math' show pi, sqrt2;
 
 import 'package:flutter/material.dart';
 
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/formatting/plural.dart';
-import 'package:repara/features/demands/domain/entities/categoria.dart';
+import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
-import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/map/presentation/widgets/category_icon.dart';
 
 /// Pino de demanda posicionado sobre o mapa estilizado.
 ///
@@ -19,16 +19,20 @@ class MapMarker extends StatelessWidget {
   const MapMarker({
     super.key,
     required this.demand,
-    required this.position,
     required this.selected,
     required this.onTap,
   });
 
+  /// Tamanho do box do pino (e do alvo de toque, >= 48 x 48). A ponta do pino
+  /// fica no centro da base: quem posiciona o widget alinha esse ponto à
+  /// coordenada geográfica.
+  static const Size boxSize = Size(
+    ReparaSizes.minTouchTarget,
+    ReparaSizes.mapMarkerBoxHeight,
+  );
+
   /// Demanda exibida pelo pino.
   final DemandaProxima demand;
-
-  /// Posição da ponta do pino na tela (coordenadas do Stack pai).
-  final Offset position;
 
   /// Se o pino está selecionado (destacado com sombra maior).
   final bool selected;
@@ -36,45 +40,31 @@ class MapMarker extends StatelessWidget {
   /// Acionado ao tocar o pino.
   final VoidCallback onTap;
 
-  /// Cor do pino conforme a categoria da demanda.
-  static Color _colorFor(Categoria categoria) {
-    switch (categoria.codigo) {
-      case 'BURACO':
-        return ReparaColors.markerBuraco;
-      case 'ESGOTO':
-        return ReparaColors.markerEsgoto;
-      case 'DEJETO':
-        return ReparaColors.markerDejeto;
-      case 'POSTE_CAIDO':
-      case 'POSTE':
-        return ReparaColors.markerPoste;
-      default:
-        return ReparaColors.brandPrimary;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final color = _colorFor(demand.categoria);
+    final color = categoriaColor(demand.categoria.codigo);
     final badgeText = demand.relatos.toString();
-    final markerSize = ReparaSizes.mapMarkerWidth.toDouble();
-    final pinTop = position.dy - ReparaSizes.mapMarkerHeight;
-    final pinLeft = position.dx - markerSize / 2;
+    const markerSize = ReparaSizes.mapMarkerWidth;
+    const tipSize = ReparaSizes.mapMarkerTip;
+    // Tudo é desenhado relativo ao próprio box: círculo no topo, centralizado,
+    // e a ponta do pino na base central (= ponto geográfico).
+    final pinLeft = (boxSize.width - markerSize) / 2;
+    const pinTop = 0.0;
 
     return Semantics(
       label:
           '${demand.tituloExibicao}, ${pluralRelatos(demand.relatos)}, '
-          '${_statusSemantics(demand.status)}',
+          '${statusSemanticLabel(demand.status)}',
       hint: 'Toque para selecionar esta demanda',
       button: true,
+      selected: selected,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox.fromSize(
-          size: const Size(
-            ReparaSizes.minTouchTarget,
-            ReparaSizes.minTouchTarget,
-          ),
+          size: boxSize,
           child: Stack(
+            // Só a sombra do pino selecionado extrapola o box.
             clipBehavior: Clip.none,
             children: [
               // Corpo do pino (círculo colorido).
@@ -82,13 +72,16 @@ class MapMarker extends StatelessWidget {
                 top: pinTop,
                 left: pinLeft,
                 child: Container(
+                  key: const ValueKey('map-marker-body'),
                   width: markerSize,
                   height: markerSize,
                   decoration: BoxDecoration(
                     color: color,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: selected ? ReparaColors.brandInk : Colors.white,
+                      color: selected
+                          ? ReparaColors.brandInk
+                          : ReparaColors.onBrand,
                       width: selected
                           ? ReparaSizes.hairline * 2
                           : ReparaSizes.hairline,
@@ -96,31 +89,40 @@ class MapMarker extends StatelessWidget {
                     boxShadow: selected ? ReparaShadows.marker : null,
                   ),
                   alignment: Alignment.center,
-                  child: const Icon(
-                    Icons.location_pin,
-                    color: Colors.white,
-                    size: 20,
+                  child: Icon(
+                    categoriaIcon(demand.categoria.codigo),
+                    color: ReparaColors.onBrand,
+                    size: ReparaSizes.mapMarkerIcon,
                   ),
                 ),
               ),
-              // Ponta do pino (losango abaixo do círculo).
+              // Ponta do pino (losango abaixo do círculo): o vértice inferior
+              // do losango toca a base do box.
               Positioned(
-                top: pinTop + markerSize - 7,
-                left: pinLeft + markerSize / 2 - 6,
+                top: boxSize.height - tipSize * sqrt2 / 2 - tipSize / 2,
+                left: boxSize.width / 2 - tipSize / 2,
                 child: Transform.rotate(
                   angle: pi / 4,
-                  child: Container(width: 12, height: 12, color: color),
+                  child: Container(
+                    width: tipSize,
+                    height: tipSize,
+                    color: color,
+                  ),
                 ),
               ),
               // Badge branco com contagem de relatos.
               Positioned(
-                top: pinTop + 2,
-                left: pinLeft + markerSize - ReparaSizes.mapMarkerBadge - 2,
+                top: pinTop + ReparaSizes.mapMarkerBadgeInset,
+                left:
+                    pinLeft +
+                    markerSize -
+                    ReparaSizes.mapMarkerBadge -
+                    ReparaSizes.mapMarkerBadgeInset,
                 child: Container(
                   width: ReparaSizes.mapMarkerBadge,
                   height: ReparaSizes.mapMarkerBadge,
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: ReparaColors.onBrand,
                     shape: BoxShape.circle,
                     border: Border.all(
                       color: color,
@@ -129,11 +131,14 @@ class MapMarker extends StatelessWidget {
                     boxShadow: ReparaShadows.marker,
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                    badgeText,
-                    style: ReparaTypography.label.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.w700,
+                  // A contagem já está no rótulo semântico do pino.
+                  child: ExcludeSemantics(
+                    child: Text(
+                      badgeText,
+                      style: ReparaTypography.label.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -143,19 +148,5 @@ class MapMarker extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  /// Rótulo de semântica para o status (label de apresentação, não o enum).
-  String _statusSemantics(StatusDemanda status) {
-    switch (status) {
-      case StatusDemanda.aberta:
-        return 'Aberta';
-      case StatusDemanda.emAndamento:
-        return 'Encaminhada';
-      case StatusDemanda.resolvida:
-        return 'Resolvida';
-      case StatusDemanda.rejeitada:
-        return 'Rejeitada';
-    }
   }
 }

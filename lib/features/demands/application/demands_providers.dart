@@ -17,7 +17,8 @@ final mockScenarioProvider = Provider<MockScenario>((ref) {
 
 /// Provider que cria o [ReparaRepository] com o [MockScenario] ativo.
 ///
-/// Recria automaticamente quando [mockScenarioProvider] muda.
+/// Recria automaticamente quando [mockScenarioProvider] muda. Hoje a única
+/// implementação é a mock (ver ADR-001 em `docs/DECISIONS.md`).
 final reparaRepositoryProvider = Provider<ReparaRepository>((ref) {
   final scenario = ref.watch(mockScenarioProvider);
   return MockReparaRepository(scenario: scenario);
@@ -37,22 +38,12 @@ class _SelectedRegionNotifier extends Notifier<MapRegion> {
   @override
   MapRegion build() => mockRegions.first;
 
-  // ignore: use_setters_to_change_properties
-  void select(MapRegion region) => state = region;
-}
-
-/// Provider da demanda atualmente selecionada (ID), inicialmente nulo.
-final selectedDemandIdProvider =
-    NotifierProvider<_SelectedDemandIdNotifier, String?>(
-      _SelectedDemandIdNotifier.new,
-    );
-
-class _SelectedDemandIdNotifier extends Notifier<String?> {
-  @override
-  String? build() => null;
-
-  // ignore: use_setters_to_change_properties
-  void select(String? id) => state = id;
+  /// Seleciona [region]; escolher a região já ativa não notifica ninguém (e
+  /// portanto não recarrega as demandas).
+  void select(MapRegion region) {
+    if (region == state) return;
+    state = region;
+  }
 }
 
 /// Provider do controller de demandas próximas.

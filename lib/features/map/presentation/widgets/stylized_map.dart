@@ -11,12 +11,15 @@ import 'package:repara/app/theme/tokens.dart';
 /// acurado — serve como prótese visual até a integração com mapas reais
 /// (pós-MVP, spec §3.2).
 class StylizedMapCanvas extends StatelessWidget {
-  const StylizedMapCanvas({super.key});
+  const StylizedMapCanvas({super.key, required this.regionName});
+
+  /// Nome da região exibida, anunciado por leitores de tela.
+  final String regionName;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Mapa do Centro Histórico com demandas próximas',
+      label: 'Mapa de $regionName com demandas próximas',
       container: true,
       child: SizedBox.expand(child: CustomPaint(painter: _MapPainter())),
     );
@@ -108,23 +111,23 @@ class _MapPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     canvas.drawCircle(
       center,
-      12,
-      Paint()..color = ReparaColors.brandPrimary.withValues(alpha: 0.25),
+      ReparaSizes.mapUserDotHaloRadius,
+      Paint()..color = ReparaColors.mapUserDotHalo,
     );
     canvas.drawCircle(
       center,
-      6,
+      ReparaSizes.mapUserDotRadius,
       Paint()
         ..color = ReparaColors.brandPrimary
         ..style = PaintingStyle.fill,
     );
     canvas.drawCircle(
       center,
-      8,
+      ReparaSizes.mapUserDotRingRadius,
       Paint()
-        ..color = Colors.white
+        ..color = ReparaColors.onBrand
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
+        ..strokeWidth = ReparaSizes.mapUserDotRingWidth,
     );
   }
 
