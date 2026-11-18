@@ -19,15 +19,16 @@ No Flutter version pin (no `.fvmrc`); CI uses `channel: stable`. Platform folder
 ## Architecture
 - Entry: `lib/main.dart` → `lib/app/bootstrap.dart`. Reads `AppConfig.fromEnvironment`; invalid config or release without `MOCK_MODE=true` shows `lib/app/configuration_error_app.dart`; otherwise `ProviderScope(ReparaApp)`.
 - `lib/app/`: `app.dart`, `theme/` (tokens, typography), `router/` (`app_router.dart`, `app_routes.dart`, `route_error_page.dart`).
-- `lib/core/`: `config/app_config.dart`, `formatting/`, `widgets/` (shared widgets: status_chip, app_error_view, surface_card, ...).
+- `lib/core/`: `config/app_config.dart`, `formatting/` (coordinates, protocol code masking, date), `widgets/` (status_chip, app_error_view, surface_card, flow_top_bar, step_progress, demo_badge, copy_code_button, ...).
 - `lib/dev/design_system_gallery.dart`: route `/dev/design-system`, registered only when `kDebugMode`.
 - `lib/features/<feature>/{domain,data,application,presentation}`:
-  - `demands`: domain entities, `failures/repara_failure.dart`, abstract `repositories/repara_repository.dart`; `data/mock/` (mock repository, fixtures, scenarios); `application/` (Riverpod controllers/providers).
-  - `map`: `domain/` (regions), `presentation/pages/map_page.dart` + `widgets/`.
-  - `report`: `domain/` drafts/results; presentation pages capture/details/review/success are Phase 0 stubs (`app_router.dart`).
-- State/DI: Riverpod 3 (`AsyncNotifierProvider`, `NotifierProvider`; no `StateProvider`). `reparaRepositoryProvider` returns `MockReparaRepository` (`lib/features/demands/application/demands_providers.dart`).
-- Routing: go_router; `/` MapPage with nested `report/capture|details|review|success`. Report steps use push/pop (not `go`); SuccessPage has no back button (comments in `app_router.dart`).
-- Integration: none yet. No HTTP client, persistence, auth, or codegen.
+  - `demands`: domain entities (incl. `DemandaSemelhante`), `failures/repara_failure.dart`, abstract `repositories/repara_repository.dart` (nearby, similar, register, `acompanhamento`); `data/mock/` (mock repository with in-memory registry, fixtures, scenarios); `application/` (Riverpod controllers/providers).
+  - `map`: `domain/` (regions, pure `map_projection.dart`), `presentation/pages/map_page.dart` + `widgets/`.
+  - `report`: capture (02), details (03), adjust-pin, similar demands (04), protocol/success (05). `application/` holds `ReportDraftController`, `ReportSubmissionController` (generation token, re-entrancy guard) and providers; `data/` holds the camera/GPS/gallery interfaces and the real adapters behind thin gateways (`camera`, `geolocator`, `image_picker`).
+  - `tracking`: `AcompanhamentoDemanda` mock read model, in-memory `MeusProtocolosController`, pages `my_protocols_page` and `protocol_detail_page` (06).
+- State/DI: Riverpod 3 (`AsyncNotifierProvider`, `NotifierProvider`; no `StateProvider`). `reparaRepositoryProvider` returns `MockReparaRepository` (ADR-001); camera, location and gallery providers use real adapters (ADR-002).
+- Routing: go_router with `StatefulShellRoute.indexedStack` (`/` map, `/protocolos` list) and a bottom nav; the report flow (`/report/capture|details|adjust-pin|similar|success`) and `/protocolos/:codigo` open full screen on the root navigator. Steps use push/pop; success has no back (`app_router.dart`).
+- Integration: none with a backend. No HTTP client, persistence, auth, or codegen. Native plugins: `camera` 0.12.2, `image_picker` 1.2.4, `geolocator` 14.1.2 (`docs/DEPENDENCIES.md`, ADR-002). All business data (similarity, protocol code, queue, organ) is labeled mock (`DemoBadge`).
 
 ## Conventions to preserve
 - pt-BR UI strings and error messages (`lib/core/config/app_config.dart`).
@@ -50,21 +51,22 @@ No Flutter version pin (no `.fvmrc`); CI uses `channel: stable`. Platform folder
 CI: `.github/workflows/flutter-quality.yml` (pub get, format check, analyze, test, `git diff --check`).
 
 ## Testing
-`flutter_test` + `mocktail`; 33 test files mirroring `lib/` (app, core, features/{demands,map,report}, dev, `widget_test.dart`). `integration_test` is a dev dependency but no `integration_test/` directory exists. Dry run 2026-11-16: 190 passed, 2 failed.
+`flutter_test` + `mocktail`; tests mirror `lib/` under `test/` (app, core, features/{demands,map,report,tracking}, dev, `widget_test.dart`); hardware is faked via `test/helpers/fakes/`. The full report flow is covered by `test/helpers/report_flow_scenarios.dart`, run by `test/integration_like/report_flow_test.dart` (in the gates) and `integration_test/report_flow_test.dart` (NOT RUN: needs a device or Windows Developer Mode). Manual device checks: `docs/DEVICE_CHECKLIST.md` (none executed yet).
 
 ## Environments and configuration
 Compile-time `--dart-define` only, no `.env`. Variables: `MOCK_MODE` (bool; default `!kReleaseMode`), `MOCK_SCENARIO` (`success|empty|error|slow`; default `success`; invalid value throws `AppConfigError`). No secrets found.
 
 ## Risks and known issues
-- Quality dry run (2026-11-16): format PASS, whitespace PASS, **lint FAIL** (21 issues, 1 warning, in uncommitted Phase 3 map code and tests), **test FAIL** (2 error-state tests: `map_page_test.dart` "renders error state no sheet com retry", `nearby_demands_sheet_test.dart` "renders error state with retry button"). Both baselined in `.harness/quality.baseline`.
-- Phase 3 (map screen) work is uncommitted; `docs/specs/` untracked.
-- Stale/legacy: `README.md` is the generic OpenCode harness text; `docs/IMPLEMENTATION_PROGRESS.md` says "no git" though git exists; `.opencode/`, `opencode.json`, `tool/quality.*` likely superseded by `.claude/harness`; `.github/modernize/java-upgrade/` is unrelated.
+- Gates (`bash .claude/harness/quality.sh --skip build`) pass with an empty `.harness/quality.baseline`. The `build` gate is not configured.
+- Not verified on a physical device or on iOS (no Xcode on Windows): camera, GPS, gallery, permission dialogs, flash (the `camera` plugin cannot report whether a flash exists, so 3 modes are always shown: AC-10 limitation), lifecycle release, temp-file deletion. See `docs/DEVICE_CHECKLIST.md`.
+- Open product/risk items: R-10 (overlapping map pins), R-11 (map sheet in extreme sizes), R-12 (user without a location cannot proceed; "choose on map" was not implemented), `applicationId` is still `com.example.repara`, `android:allowBackup` is default, iOS release builds need `BYPASS_PERMISSION_LOCATION_ALWAYS=1` (ADR-002/DEPENDENCIES.md), protocol codes in the mock are sequential (ADR-004 backend requirements), web/desktop are not targets for capture.
+- Stale/legacy: `README.md` is the generic OpenCode harness text; `.opencode/`, `opencode.json`, `tool/quality.*` likely superseded by `.claude/harness`; `.github/modernize/java-upgrade/` is unrelated.
 - Very new SDK floor (Dart ^3.13.1, Flutter >=3.47) with no version pin.
 
 ## Unknowns and questions
 - Backend base URLs, auth, endpoints, error envelope: UNKNOWN (`docs/API_CONTRACT.md` is an empty template; no HTTP code exists).
-- Is `integration_test` intended to be used? Should the legacy OpenCode files be removed?
-- Plan source of truth: `docs/IMPLEMENTATION_SPEC.md`, progress in `docs/IMPLEMENTATION_PROGRESS.md` (Phases 0-2 done, Phase 3 map next).
+- Should the legacy OpenCode files be removed? Should `integration_test` run in CI (needs a device/emulator)?
+- Plan source of truth: `docs/IMPLEMENTATION_SPEC.md` (updated for the 6-screen prototype), progress in `docs/IMPLEMENTATION_PROGRESS.md`, task detail in `docs/specs/2026-11-16-prototipo-fluxo-completo.md`.
 
 <!-- keep: everything below this line survives /harness-init refresh -->
 ## Team notes

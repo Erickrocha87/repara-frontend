@@ -9,10 +9,9 @@
 ## Restrições ativas
 
 - **Sem backend.** Nada de HTTP, DTOs de rede, endpoints, auth ou regras de backend.
-- **Sem git por enquanto.** Não executar `git init`, commits ou pushes. Os quality
-  gates foram adaptados (2026-11-11) para pular `git diff --check` com aviso explícito
-  quando não houver repositório.
-- **Dados mockados** e câmera/GPS falsos no MVP.
+- **Git:** o repositório existe (branch `main`). Commits e pushes só com pedido explícito
+  do usuário.
+- **Dados de negócio mockados**; câmera, galeria e GPS reais (ADR-002), fakes só em testes.
 - **Usar o orquestrador do harness** para conduzir as fases; ele delega aos especialistas
   (`flutter-engineer`, `ui-reviewer`, `qa-engineer`, etc.).
 - Uma fase por vez; parar ao final de cada fase e reportar evidências.
@@ -24,10 +23,63 @@
 | 0 — Fundação | **Concluída (implementação + QA/revisão independentes)** | Revisão independente (2026-11-11) sem achados críticos/altos; gates verdes; `flutter run` manual pendente (sem device) |
 | 1 — Design system | **Concluída (implementação + QA/revisão independentes)** | Tokens, tipografia, tema, 8 componentes base, galeria; gates verdes |
 | 2 — Domínio/mocks | **Concluída (implementação)** | Gates verdes; 167 testes passando; `flutter run` manual pendente (sem device) |
-| 3 — Tela Mapa | Pendente | Próxima fase |
-| 4 — Captura | Pendente | |
-| 5 — Etapas 2/3 e 3/3 | Pendente | |
-| 6 — Hardening/QA | Pendente | |
+| 3 — Tela Mapa | **Concluída e estabilizada** (T1–T3b da spec `2026-11-16-prototipo-fluxo-completo`; commit `5bc9a8f`) | Ver "Iniciativa atual" |
+| 4 — Captura | **Substituída pelo fluxo real de registro** (T10 e T12 da spec de protótipo) | Ver "Iniciativa atual" |
+| 5 — Etapas 2/3 e 3/3 | **Substituída pelo fluxo real** (T11, T13–T15); 3/3 é "Possível duplicidade" | Ver "Iniciativa atual" |
+| 6 — Hardening/QA | Parcial: testes de integração com fakes (T18) feitos; aparelho físico pendente | Ver "Pendências" |
+
+## Iniciativa atual: protótipo fluxo completo
+
+Fonte: `docs/specs/2026-11-16-prototipo-fluxo-completo.md` (Tasks T1–T19, ACs, Progress). Status
+abaixo segue o que a spec registra; nada aqui foi executado em aparelho.
+
+| Tarefas | Estado | Observação |
+|---|---|---|
+| T1–T3b (mapa estabilizado) | Concluído | Commit `5bc9a8f`; revisões fechadas |
+| T4–T5 (paleta, componentes, `DemoBadge`) | Concluído | |
+| T6 (shell com bottom nav, fluxo em tela cheia) | Concluído | `StatefulShellRoute.indexedStack` |
+| T7 (rascunho e interfaces de hardware, fakes de teste) | Concluído | |
+| T8 (pacotes `camera` 0.12.2, `image_picker` 1.2.4, `geolocator` 14.1.2; permissões; ADR-002) | Concluído | `flutter build apk --debug` e release com `MOCK_MODE=true` PASS (relatado). Build iOS não feito (Windows) |
+| T9 (adaptadores reais de GPS, câmera e galeria) | Concluído | Revisões e correções de corrida fechadas; decisões de flash em ADR-002 |
+| T10–T12 (captura, detalhes, ajuste de pino) | Concluído | Revisão do grupo fechada |
+| T13–T15 (semelhantes, envio mock, Protocolo) | Concluído | Revisão do grupo fechada; ADR-004 com requisitos de backend |
+| T16–T17 (store, acompanhamento mock, "Meus protocolos") | Concluído | Revisão do grupo fechada |
+| T18 (integração com fakes, checklist de aparelho) | Concluído, com ressalva | 9 cenários em `test/integration_like/` (relatado 9/9 PASS). `integration_test/` NÃO rodou no Windows (exige symlinks); `docs/DEVICE_CHECKLIST.md` NÃO EXECUTADO |
+| T19 (docs) | Concluído nesta atualização | Não publica nem testa nada em aparelho |
+
+### Rotas atuais
+
+`/` (mapa), `/protocolos`, `/protocolos/:codigo`, `/report/capture`, `/report/details`,
+`/report/adjust-pin`, `/report/similar`, `/report/success` e `/dev/design-system` (só em debug).
+Detalhes em `docs/ARCHITECTURE.md` e `docs/IMPLEMENTATION_SPEC.md` §6.3.
+
+### Mock rotulado
+
+A regra da spec (Summary) é que todo elemento sem fonte real leve o selo "Demonstração"
+(`DemoBadge`). Os elementos mock previstos são: confiança da categoria sugerida, semelhança e
+distância das duplicidades, fila, órgão e etapas do acompanhamento. O código de protocolo é `REP-DEMO-NNNNNN`, fictício. Regras reais de
+semelhança, formato oficial do protocolo e opt-in de e-mail seguem UNKNOWN.
+
+### Pendências
+
+- **Aparelho físico:** todo o `docs/DEVICE_CHECKLIST.md` está NÃO EXECUTADO: pedido e negação
+  de permissão, "Abrir configurações", GPS desligado, flash, galeria, background e volta,
+  apagamento de temporários, TalkBack, e o iOS "Durante o uso".
+- **iOS:** build não feito no Windows. Release precisa de `BYPASS_PERMISSION_LOCATION_ALWAYS=1
+  flutter build ipa` (ADR-002). TestFlight sem ITMS-90683 ainda a conferir.
+- **Release Android:** `applicationId` ainda `com.example.repara`; `android:allowBackup` no
+  default (true) (ADR-002).
+- **AC-10 (flash):** o controle sempre aparece (3 modos); "só se houver flash" é limitação a
+  validar em aparelho (ADR-002).
+- **R-10:** pinos sobrepostos no mapa. Só o pino do topo da pilha é tocável; a lista continua
+  acessível. Tratamento previsto: escala ajustada à extensão das demandas.
+- **R-11:** sheet do mapa em paisagem ou em faixa quase nula pode colapsar a zero; sem teste de
+  paisagem.
+- **R-12:** se a localização for negada, desligada ou indisponível, obturador e galeria não
+  avançam. Decisão de produto pendente.
+- **Testes:** `flutter test integration_test/report_flow_test.dart -d <dispositivo>` NOT RUN.
+- **Backend:** `docs/API_CONTRACT.md` segue sem endpoints. Os requisitos para o protocolo estão
+  em ADR-004.
 
 ## Fase 0 — o que foi feito
 
@@ -54,14 +106,14 @@ Implementação:
   configuração.
 - `lib/app/router/app_router.dart`: `AppRoutes` + `appRouterProvider` +
   `buildAppRouter`; rota `/` (`MapPage` placeholder com CTA “Registrar”) e fluxo
-  `/report/{capture,details,review,success}` como rotas filhas de `/` (mantém o
+  `/report/{capture,details,review,success}` como rotas filhas de `/` (hoje `review` é `/report/similar`) (mantém o
   affordance de voltar para o mapa). `/dev/design-system` fica para a Fase 1.
 - `lib/core/config/app_config.dart`: `MOCK_MODE`/`MOCK_SCENARIO` via
   `--dart-define`; mock desabilitado por padrão em release (`_defaultMockMode =
   !kReleaseMode`) com `releaseMockDisabledMessage` explicativa; cenário inválido
   lança `AppConfigError` com a lista de valores aceitos.
 - `lib/features/map/presentation/pages/map_page.dart`: placeholder identificável.
-- `lib/features/report/presentation/pages/`: stubs `capture`, `details`, `review`,
+- `lib/features/report/presentation/pages/`: stubs `capture`, `details`, `review` (hoje `similar_demands_page.dart`),
   `success` com textos pt-BR exatos, marcados como “stub da Fase 0; implementação na
   Fase 4/5”.
 
@@ -203,11 +255,11 @@ Sem achados críticos ou altos. Desdobramento registrado:
 opencode run --agent orchestrator --auto "Leia AGENTS.md, docs/IMPLEMENTATION_SPEC.md e docs/IMPLEMENTATION_PROGRESS.md. A Fase 0 está implementada, revisada e com QA verde (exceto flutter run, sem device). Planeje a Fase 1 de acordo com a spec e o usuário; não a execute sem aprovação. Não inicialize git. Pare ao final e reporte evidências."
 ```
 
-## Decisões que continuam pendentes
+## Decisões que continuam pendentes (histórico de 2026-11-11; as pendências atuais estão em "Iniciativa atual")
 
 - Etapas 2/3 e 3/3 (Q1), “Encaminhada” (Q2), “Iluminação apagada” (Q3), controles da
   captura (Q4), busca/Trocar (Q5).
-- `git init` + baseline commit (aprovação separada).
+- Repositório git já existe (ver "Restrições ativas").
 
 ## Fase 2 — o que foi feito (2026-11-12)
 
@@ -243,7 +295,7 @@ opencode run --agent orchestrator --auto "Leia AGENTS.md, docs/IMPLEMENTATION_SP
 **Application layer (`lib/features/demands/application/`):**
 - `nearby_demands_state.dart` — sealed class `NearbyDemandsState`: Loading, Success(demands, selectedId?), Empty, Error(failure)
 - `nearby_demands_controller.dart` — `NearbyDemandsController extends AsyncNotifier<NearbyDemandsState>`; build() despacha via Future.microtask; reload(); selectDemanda(id); nunca engole exceção
-- `demands_providers.dart` — `mockScenarioProvider`, `reparaRepositoryProvider`, `selectedRegionProvider` (NotifierProvider), `selectedDemandIdProvider` (NotifierProvider), `nearbyDemandsControllerProvider`
+- `demands_providers.dart` — `mockScenarioProvider`, `reparaRepositoryProvider`, `selectedRegionProvider` (NotifierProvider), `nearbyDemandsControllerProvider` (`selectedDemandIdProvider` foi removido na T3b, sem uso)
 
 ### Arquivos modificados (1)
 
@@ -285,7 +337,7 @@ opencode run --agent orchestrator --auto "Leia AGENTS.md, docs/IMPLEMENTATION_SP
 Os providers de seleção foram implementados com `NotifierProvider<_Notifier, T>` privados
 em `demands_providers.dart`, que é a abordagem recomendada no Riverpod 3.x.
 
-## Próximos passos (Fase 3 — Tela Mapa)
+## Próximos passos (Fase 3 — Tela Mapa) — histórico, concluído
 
 A Fase 3 consome diretamente os providers e entidades da Fase 2.
 
@@ -302,7 +354,7 @@ A Fase 3 consome diretamente os providers e entidades da Fase 2.
 5. Interações: tap no pino → seleciona demanda + rola card; "Ver lista" → expande sheet; "Registrar" → navega para captura; "Trocar" → abre picker
 6. Testes de widget para todos os estados e interações principais
 
-## Decisões que continuam pendentes
+## Decisões que continuam pendentes (histórico de 2026-11-11; as pendências atuais estão em "Iniciativa atual")
 
 - Etapas 2/3 e 3/3 (Q1), "Encaminhada" (Q2), "Iluminação apagada" (Q3 — ja implementado como tituloExibicao), controles da captura (Q4), busca/Trocar (Q5).
-- `git init` + baseline commit (aprovação separada).
+- Repositório git já existe (ver "Restrições ativas").

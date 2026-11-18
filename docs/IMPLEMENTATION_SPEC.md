@@ -34,7 +34,7 @@ apresentado como contrato fechado.
   exigem aprovação antes de entrar no `pubspec.yaml`).
 - Mapa estilizado com `CustomPaint`, sem tiles externos e sem chave de API nesta fase.
 - Câmera e GPS **falsos** (`FakeCaptureService`, `FakeLocationService`) atrás de interfaces
-  substituíveis. Permissões e hardware real ficam para o pós-MVP.
+  substituíveis. Permissões e hardware real ficam para o pós-MVP. _(Superado em 2026-11-16: câmera, galeria e GPS são reais; ver §3.2.)_
 - Repositório em memória (`MockReparaRepository`), determinístico, com cenários de
   sucesso, vazio, erro e lentidão. **Nenhum HTTP, nenhum DTO e nenhum endpoint inventado.**
 - 7 fases (0 a 6), cada uma com gate de qualidade e revisão independente.
@@ -62,7 +62,7 @@ apresentado como contrato fechado.
   rotas, campos de resposta, autenticação ou regras de matching**.
 - O app precisa rodar e ser demonstrável sem backend, com dados mockados explícitos.
 - A camada de dados deve ser trocável sem reescrever a UI. Isso é feito por uma interface
-  de repositório e serviços falsos, não por HTTP prematuro.
+  de repositório e serviços falsos, não por HTTP prematuro. _(Superado em 2026-11-16: câmera, galeria e GPS são reais; ver ADR-002.)_
 - O `git init` e a aprovação de dependências são pré-requisitos da Fase 0.
 
 ---
@@ -74,18 +74,32 @@ apresentado como contrato fechado.
 - Shell do app, tema, rotas e injeção de dependências.
 - Tela **01 Mapa** completa: cabeçalho, seletor de região, mapa estilizado, pinos,
   CTA “Registrar”, bottom sheet com demandas próximas e interações.
-- Fluxo **Nova ocorrência**: etapa 1/3 (captura), etapas 2/3 e 3/3 propostas, envio mock
-  e tela de sucesso.
+- Fluxo **Nova ocorrência**: 1/3 captura, 2/3 detalhes, 3/3 possível duplicidade, envio mock
+  e Protocolo. Estado atual: ver §3.2.
 - Estados explícitos de loading, sucesso, vazio e erro em todas as telas com dados.
 - Acessibilidade, responsividade, testes, documentação e quality gates.
 - Dados mockados determinísticos e cenários de teste.
 
 ### 3.2 Fora do escopo agora
 
+> **Atualização (2026-11-17, T19):** a lista abaixo é o plano de 2026-11-11. O escopo atual
+> vem de `docs/specs/2026-11-16-prototipo-fluxo-completo.md`, que passou a incluir: câmera,
+> galeria e GPS reais (`camera`, `image_picker` e `geolocator`, ADR-002 em `docs/DECISIONS.md`);
+> acompanhamento de protocolo e a aba "Meus protocolos" (mock, só em memória, A-7); shell com
+> bottom nav; e a etapa 3/3 como "Possível duplicidade". Continua fora: backend, HTTP, upload de
+> imagens e login/cadastro/perfil.
+>
+> Fluxo de registro atual:
+> - 1/3 captura (`/report/capture`) → 2/3 detalhes (`/report/details`; ajuste do pino em
+>   `/report/adjust-pin`) → 3/3 possível duplicidade (`/report/similar`, pulada sem semelhantes)
+>   → Protocolo (`/report/success`), com código mock `REP-DEMO-…`.
+> - Acompanhamento em `/protocolos/:codigo`, aberto por "Acompanhar demanda" ou pela aba
+>   "Meus protocolos" (`/protocolos`).
+
 - Backend Java, HTTP, OpenAPI, autenticação, refresh token, persistência remota.
-- Câmera e GPS reais, permissões de sistema, upload de imagens.
+- Upload de imagens.
 - Mapas reais com tiles (Google Maps, Mapbox, OpenStreetMap) e geocodificação.
-- Login, cadastro, perfil, “minhas ocorrências”, acompanhamento de protocolo.
+- Login, cadastro, perfil, “minhas ocorrências”.
 - App do gestor, revisão de matching, administração.
 - Push notifications, analytics, crash reporting, deep links, modo offline.
 - Internacionalização além de pt-BR e tema escuro global.
@@ -99,11 +113,11 @@ apresentado como contrato fechado.
 | A2 | Idioma único: pt-BR. | Textos e localizações precisam de i18n |
 | A3 | Referência visual: 390 × 844; suportar de 360 × 640 a 430 × 932 em retrato. | Layout pode precisar de outra estratégia |
 | A4 | Os dados mockados são de demonstração e nunca devem ser apresentados como dados reais. | Risco de produto/QA |
-| A5 | O fluxo tem 3 etapas; o PDF só mostra a primeira. As etapas 2/3 e 3/3 são propostas. | Retrabalho na Fase 5 |
+| A5 | O fluxo tem 3 etapas; o PDF só mostra a primeira. As etapas 2/3 e 3/3 são propostas. _(Superada: a 3/3 é "Possível duplicidade", conforme a spec de 2026-11-16.)_ | Retrabalho na Fase 5 |
 | A6 | O status exibido como “Encaminhada” é um rótulo de apresentação, não um novo status de domínio. | Precisa de novo enum ou campo no backend |
 | A7 | O termo “Iluminação apagada” do PDF não existe no seed do contrato; será tratado como título exibido de uma demanda de “Poste caído”. | Pode ser uma quinta categoria real |
 | A8 | O envio mock não simula matching nem altera os contadores do mapa. | Demonstração pode parecer “sem efeito” após enviar |
-| A9 | Sem câmera/GPS reais, a captura usa uma prévia simulada e uma localização fixa de precisão ±8 m. | Permissões e hardware entram no pós-MVP |
+| A9 | Sem câmera/GPS reais, a captura usa uma prévia simulada e uma localização fixa de precisão ±8 m. _(Superada: câmera e GPS são reais desde a T9; ver ADR-002.)_ | Permissões e hardware entram no pós-MVP |
 | A10 | O rascunho vive em memória e é perdido ao fechar o app. | Persistência local não está no MVP |
 
 ---
@@ -246,8 +260,8 @@ a estrutura dos componentes. Não criar assets proprietários sem licença.
 | Navegação | `go_router` | Rotas declarativas, guards e deep links futuros | Navigator 1.0 |
 | HTTP | **Nenhum agora** | Backend inexistente; evitar contrato especulativo | `dio`/`http` no pós-MVP |
 | Mapa | `CustomPaint` estilizado | Fidelidade visual, offline, testável, sem chave | `flutter_map` no pós-MVP |
-| Câmera | `FakeCaptureService` | Sem permissões/hardware no MVP | `camera` no pós-MVP |
-| GPS | `FakeLocationService` | Sem permissões/hardware no MVP | `geolocator` no pós-MVP |
+| Câmera | `camera` real (atualizado em 2026-11-16; fake só em testes) | Pedido pelo protótipo; ADR-002 | Fake (`FakeCaptureService`), só em testes |
+| GPS | `geolocator` real (atualizado em 2026-11-16; fake só em testes) | Pedido pelo protótipo; ADR-002 | Fake (`FakeLocationService`), só em testes |
 | Persistência | Nenhuma | Rascunho efêmero | `shared_preferences`/`sqflite` depois |
 | Serialização | Nenhuma | Sem rede | `json_serializable`/`freezed` depois |
 | Fonte | Sora (asset) | Aproximação do protótipo | Fonte padrão + desvio documentado |
@@ -346,27 +360,37 @@ lib/
     design_system_gallery.dart
 ```
 
-A árvore é um alvo, não uma ordem para criar camadas vazias. Para recursos pequenos,
+A estrutura real (com `features/tracking`, os gateways de `report/data` e `ReviewPage` trocada por
+`SimilarDemandsPage`) está em `docs/ARCHITECTURE.md`, seção "As implemented". A árvore é um alvo, não uma ordem para criar camadas vazias. Para recursos pequenos,
 omitir o que não tem uso real.
 
 ### 6.3 Navegação
 
 | Rota | Tela | Observações |
 |---|---|---|
-| `/` | `MapPage` | Entrada do app |
+| `/` | `MapPage` (ramo 1 do shell) | Entrada do app, com bottom nav |
+| `/protocolos` | `MyProtocolsPage` (ramo 2 do shell) | "Meus protocolos"; lista só em memória (A-7) |
+| `/protocolos/:codigo` | `ProtocolDetailPage` | Acompanhamento; tela cheia, sem nav; `:codigo` validado (ADR-004) |
 | `/report/capture` | `CapturePage` | Etapa 1/3 |
-| `/report/details` | `DetailsPage` | Etapa 2/3 (proposta) |
-| `/report/review` | `ReviewPage` | Etapa 3/3 (proposta) |
-| `/report/success` | `SuccessPage` | Recebe `ResultadoEnvio` via `extra`; se ausente, redireciona para `/` |
+| `/report/details` | `DetailsPage` | Etapa 2/3 |
+| `/report/adjust-pin` | `AdjustPinPage` | "Ajustar pino" a partir de Detalhes; limite de 100 m |
+| `/report/similar` | `SimilarDemandsPage` | Etapa 3/3 "Possível duplicidade" (substitui `/report/review`); pulada sem semelhantes |
+| `/report/success` | `SuccessPage` | Protocolo; lê o resultado de `resultadoEnvioProvider`; sem resultado, redireciona para `/` |
 | `/dev/design-system` | Galeria de componentes | Apenas em debug |
+
+- `StatefulShellRoute.indexedStack` com dois ramos (`/` e `/protocolos`) e `AppShell` com
+  `ReparaBottomNav`. As rotas `/report/*` e `/protocolos/:codigo` usam o navegador raiz, em tela cheia.
 
 Regras:
 
 - O CTA “Registrar” abre `/report/capture`.
 - “Cancelar” na captura volta ao mapa; se houver foto/rascunho, pedir confirmação.
 - O rascunho é propriedade do fluxo, não de cada página. Sair do fluxo limpa o rascunho.
-- `ReviewPage` exige rascunho completo; caso contrário, redireciona para a etapa anterior.
-- `SuccessPage` não deve ser acessível sem resultado; usar `redirect`/guard.
+- `SimilarDemandsPage` exige rascunho completo: sem foto ou localização vai à captura; sem
+  categoria ou descrição vai a Detalhes (`pushReplacement`).
+- `SuccessPage` sem resultado redireciona para `/` (guarda na própria página).
+- Entre etapas do fluxo a navegação usa push/pop ou `pushReplacement`, nunca `context.go`
+  (restrição M-2 em `app_router.dart`).
 - O “Voltar ao mapa” da tela de sucesso usa `go('/')` e limpa o rascunho.
 
 ### 6.4 Estado (Riverpod)
@@ -374,14 +398,19 @@ Regras:
 | Provider | Tipo | Responsabilidade |
 |---|---|---|
 | `mockScenarioProvider` | `Provider<MockScenario>` | Cenário atual; sobrescrito em testes |
-| `reparaRepositoryProvider` | `Provider<ReparaRepository>` | Retorna `MockReparaRepository` |
-| `nearbyDemandsControllerProvider` | `AsyncNotifierProvider` | Carrega demandas da região, expõe `AsyncValue` |
+| `reparaRepositoryProvider` | `Provider<ReparaRepository>` | Retorna `MockReparaRepository` (ADR-001) |
+| `categoriasProvider` | `FutureProvider.autoDispose` | Categorias da etapa Detalhes; sem retry automático |
+| `nearbyDemandsControllerProvider` | `AsyncNotifierProvider` | Carrega demandas da região, expõe `NearbyDemandsState` |
 | `selectedRegionProvider` | `NotifierProvider` | Região atual (Centro Histórico etc.) |
-| `selectedDemandIdProvider` | `StateProvider<int?>` | Pino/card selecionado |
-| `reportDraftProvider` | `NotifierProvider<ReportDraftController, NovaOcorrenciaDraft>` | Rascunho do fluxo |
-| `reportSubmissionProvider` | `AsyncNotifierProvider` ou `NotifierProvider` com estado selado | Envio mock e estados |
-| `captureServiceProvider` | `Provider<CaptureService>` | Fake no MVP |
-| `locationServiceProvider` | `Provider<LocationService>` | Fake no MVP |
+| `reportDraftControllerProvider` | `NotifierProvider<ReportDraftController, ReportDraftState>` | Rascunho do fluxo (foto, localização, categoria, descrição) |
+| `reportSubmissionControllerProvider` | `NotifierProvider<ReportSubmissionController, ReportSubmissionState>` | Semelhantes e envio, com estado selado e guarda anti-reentrada |
+| `resultadoEnvioProvider` | `Provider<ResultadoEnvio?>` | Resultado para a tela de Protocolo; nulo até enviar |
+| `capturePermissionsExplainedProvider` | `NotifierProvider<…, bool>` | Texto de permissões já aceito (só em memória) |
+| `locationServiceProvider` | `Provider<LocationService>` | GPS real (`geolocator`), só "durante o uso" (ADR-002) |
+| `cameraSessionProvider` | `Provider.autoDispose<CameraSession>` | Câmera real (`camera`); encerrada ao sair da captura |
+| `galleryPickerProvider` | `Provider<GalleryPicker>` | Galeria real (`image_picker`) |
+| `meusProtocolosProvider` | `NotifierProvider<MeusProtocolosController, List<String>>` | Códigos enviados nesta sessão (só em memória) |
+| `acompanhamentoProvider` | `FutureProvider.autoDispose.family` | Acompanhamento por código (mock) |
 
 Regras:
 
@@ -396,6 +425,9 @@ Regras:
 
 - `ReparaRepository` é uma interface de domínio. Ela **não** representa endpoints HTTP.
 - `MockReparaRepository` é a única implementação nesta fase.
+- Câmera, galeria e GPS não são dados de negócio e não passam por rede. Usam os plugins reais
+  atrás de gateways finos em `lib/features/report/data/` (ADR-002); fakes ficam só em
+  `test/helpers/fakes/`.
 - Nenhum JSON, DTO de rede, interceptor, base URL ou header é criado agora.
 - Cenários via `--dart-define=MOCK_SCENARIO=success|empty|error|slow`; padrão `success`.
 - Latência simulada padrão: 350 ms. Testes usam 0 ms ou `FakeAsync`.
@@ -422,7 +454,9 @@ Regras:
 | `StatusDemanda` | `aberta`, `emAndamento`, `resolvida`, `rejeitada` | `API_CONTRACT.md` §6 |
 | `DemandaProxima` | `id`, `categoria`, `tituloExibicao`, `enderecoFormatado`, `relatos`, `distanciaMetros`, `status`, `posicaoMapa` | **Read model da demo**; `tituloExibicao`, `enderecoFormatado`, `relatos`, `distanciaMetros` e `posicaoMapa` não existem no schema |
 | `NovaOcorrenciaDraft` | `categoria?`, `descricao`, `localizacao?`, `precisaoGps?`, `foto?`, `criadoEm` | Rascunho local; não é payload de API |
-| `ResultadoEnvio` | `codigoRastreio`, `registradoEm` | **Mock**; a resposta real é desconhecida (Q7) |
+| `ResultadoEnvio` | `codigoRastreio`, `registradoEm`, `demandaId`, `relatosTotais`, `somadoAExistente` | **Mock**; a resposta real é desconhecida (Q7). Os três últimos são simulados |
+| `DemandaSemelhante` | Demanda ativa da mesma categoria, com distância, relatos e semelhança | **Mock** (A-2); a regra real é desconhecida |
+| `AcompanhamentoDemanda` | Código, demanda, relatos, dias em aberto, fila e passos (`EtapaAcompanhamento`) | **Mock** de demonstração (A-3, ADR-004); as etapas são enum de apresentação, não de domínio |
 
 Regras de apresentação:
 
@@ -478,11 +512,20 @@ abstract interface class ReparaRepository {
 
   Future<List<Categoria>> categorias();
 
-  Future<ResultadoEnvio> registrarOcorrencia(NovaOcorrenciaDraft draft);
+  Future<List<DemandaSemelhante>> demandasSemelhantes(NovaOcorrenciaDraft draft);
+
+  Future<ResultadoEnvio> registrarOcorrencia(
+    NovaOcorrenciaDraft draft, {
+    String? demandaExistenteId,
+  });
+
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo);
 }
 ```
 
-Isso descreve as necessidades atuais da UI, não endpoints. Não criar métodos “para depois”
+Isso descreve as necessidades atuais da UI, não endpoints. Os métodos `demandasSemelhantes`,
+`registrarOcorrencia({demandaExistenteId})` e `acompanhamento` foram acrescentados pelo protótipo
+(T13 e T16, spec de 2026-11-16) e seguem como mock. Não criar métodos “para depois”
 sem uso concreto.
 
 ### 7.4 Falhas e estados
@@ -498,6 +541,10 @@ sem uso concreto.
 ---
 
 ## 8. Especificação das telas
+
+> **Atualização (2026-11-17, T19):** §8.2 a §8.5 descrevem o plano original das Fases 4 e 5.
+> O comportamento atual, com os critérios de aceite (AC-1 a AC-31), está em
+> `docs/specs/2026-11-16-prototipo-fluxo-completo.md`. Testes e checklist de aparelho ficam em §10.
 
 ### 8.1 Tela 01 — Mapa
 
@@ -558,6 +605,11 @@ sem uso concreto.
 
 ### 8.2 Tela 02 — Captura (etapa 1/3)
 
+> Atual: preview real (`camera`), galeria (`image_picker`), flash em três modos (o aviso "só com
+> flash" é limitação a validar em aparelho) e pill de GPS real (`geolocator`, "Obtendo localização…"
+> e precisão ±N m). O pedido de permissão só acontece ao entrar na captura, depois de um texto
+> explicativo (AC-7 a AC-11 da spec de 2026-11-16). Texto abaixo: plano original.
+
 **Objetivo:** capturar a imagem do problema e confirmar a localização.
 
 **Estrutura:**
@@ -599,6 +651,10 @@ sem uso concreto.
 
 ### 8.3 Etapa 2/3 — Detalhes (proposta, Q1)
 
+> Atual: categoria sugerida com "confiança 87%" e selo "Demonstração" (mock), "Alterar", card de
+> local com coordenadas formatadas, "Ajustar pino" em `/report/adjust-pin` (até 100 m do GPS) e
+> "Continuar" verde com motivo. Sem aviso de borramento (R-1 descartado). Texto abaixo: plano original.
+
 - Mesma barra superior, agora “2 de 3”.
 - Miniatura da foto capturada com ação “Refazer foto” (volta à captura).
 - Seletor de categoria com as 4 categorias do contrato (Buraco, Esgoto, Poste caído,
@@ -608,7 +664,13 @@ sem uso concreto.
 - CTA “Continuar” (âmbar) habilitado apenas com categoria e descrição válidas.
 - Voltar preserva o rascunho.
 
-### 8.4 Etapa 3/3 — Revisão e envio (proposta, Q1)
+### 8.4 Etapa 3/3 — Possível duplicidade (`/report/similar`; proposta original: revisão e envio)
+
+> Atual (AC-16 e AC-17 da spec de 2026-11-16): lista de semelhantes do mock, ordenada por distância,
+> com selo "Demonstração". Cada card tem "É o mesmo problema" (soma ao relato existente), há
+> "Nenhum destes — registrar novo" e o aviso "Na dúvida, registre como novo". Com 0 semelhantes a
+> etapa é pulada. Durante o envio tudo fica desabilitado; uma falha mostra banner com
+> "Tentar novamente" e preserva o rascunho. Texto abaixo: plano original.
 
 - Barra superior “3 de 3”.
 - Card de resumo: foto, categoria, descrição, localização, precisão.
@@ -619,7 +681,12 @@ sem uso concreto.
   - `success`: navega para `/report/success` com `ResultadoEnvio`.
 - Não simular matching nem alterar contadores do mapa.
 
-### 8.5 Sucesso (proposta)
+### 8.5 Protocolo (`/report/success`; proposta original: sucesso)
+
+> Atual (AC-18 e AC-19): "Registro enviado", frase de "somado" ou "novo" (mock), código
+> `REP-DEMO-NNNNNN` com aviso "Guarde-o" e "Copiar código" (troca para "Código copiado" por 2,2 s).
+> Sem seta de voltar. "Voltar ao mapa" faz `go('/')` e limpa o rascunho; "Acompanhar demanda" abre
+> `/protocolos/:codigo`. Sem resultado, redireciona para `/`. Texto abaixo: plano original.
 
 - Ícone de check em círculo verde.
 - Título “Ocorrência registrada”.
@@ -666,6 +733,21 @@ sem uso concreto.
 
 ---
 
+### 8.7 Acompanhamento e "Meus protocolos" (`/protocolos/:codigo` e `/protocolos`)
+
+Implementado em T16 e T17 (mock e só em memória):
+
+- Código de protocolo com "copiar" (tooltip, 48 dp) e código selecionável (ADR-004).
+- Card da demanda com chip de status, relatos, dias em aberto e "#N na fila", com selo
+  "Demonstração". A fila some quando a demanda está resolvida.
+- Timeline Aberta → Confirmada → Encaminhada → Resolvida. Órgão e datas são demonstração.
+- Loading e erro com "Tentar novamente". "Ver no mapa" abre a aba Mapa com a demanda
+  selecionada, quando o id existe na lista do mapa.
+- "Meus protocolos" lista os códigos enviados nesta sessão, do mais recente para o mais antigo.
+  Sem códigos, mostra estado vazio com "Registrar ocorrência". A lista some ao fechar o app (A-7).
+
+---
+
 ## 9. Fases de implementação
 
 ### 9.1 Visão geral
@@ -680,6 +762,9 @@ sem uso concreto.
 | 5 | Etapas 2/3 e 3/3, envio mock e sucesso | Fase 4 | G | Fluxo integrado + QA |
 | 6 | Hardening, acessibilidade, testes e docs | Fase 5 | M | QA final + ui-reviewer |
 
+> Nota (2026-11-17): o estado por fase está em `docs/IMPLEMENTATION_PROGRESS.md`. O `ReviewPage`
+> citado nas Fases 5 e 6 virou `SimilarDemandsPage` (`/report/similar`).
+>
 > Executar **uma fase por vez**. O orquestrador deve parar ao final de cada fase e
 > apresentar evidências; a fase seguinte exige aprovação implícita ou explícita do humano.
 
@@ -924,7 +1009,7 @@ registrar Q4; não inventar UI.
 
 - [ ] `DetailsPage` (2/3): foto com “Refazer”, seletor de categoria, descrição, resumo de
       localização e CTA “Continuar” com validação.
-- [ ] `ReviewPage` (3/3): resumo completo, “Voltar” e “Enviar ocorrência”.
+- [ ] `ReviewPage` (3/3) (hoje SimilarDemandsPage, `/report/similar`): resumo completo, “Voltar” e “Enviar ocorrência”.
 - [ ] `ReportSubmissionController` com estados idle/submitting/error/success; bloqueio de
       duplo envio; retry sem perder o rascunho.
 - [ ] `SuccessPage` com código mock, “Voltar ao mapa” e limpeza do rascunho.
@@ -1011,8 +1096,8 @@ próxima fase (integração real).
 | Unitário | Domínio, filtros de distância, status labels, pluralização, validação do rascunho, estados de envio |
 | Widget | Estados de mapa/sheet/captura/formulários; interações; semântica; text scale |
 | Golden | Mapa (sucesso) e captura (pronto) em 390 × 844 |
-| Integração | Mapa → captura → detalhes → revisão → sucesso → mapa, com fakes |
-| Manual | Visual em 360/390/430; contraste; leitor de tela; teclado; reduce motion |
+| Integração | Mapa → captura → detalhes → duplicidade → protocolo → acompanhamento → mapa, com fakes de câmera, galeria e GPS. Está em `integration_test/report_flow_test.dart` (dispositivo) e no espelho `test/integration_like/report_flow_test.dart`, que roda com `flutter test`. Cenários em `test/helpers/report_flow_scenarios.dart` |
+| Manual | Visual em 360/390/430; contraste; leitor de tela; teclado; reduce motion. Permissões, câmera, GPS, flash e TalkBack em aparelho: `docs/DEVICE_CHECKLIST.md` (itens NÃO EXECUTADOS até haver aparelho) |
 
 ### 10.2 Matriz mínima por tela
 
@@ -1034,6 +1119,8 @@ flutter analyze
 flutter test
 flutter test test/features/map          # foco
 flutter test test/features/report       # foco
+flutter test test/integration_like      # fluxo de registro com fakes (espelho da integração)
+flutter test integration_test/report_flow_test.dart -d <dispositivo>  # no Windows exige Modo Desenvolvedor (symlinks); NOT RUN na T18
 bash tool/quality.sh                    # macOS/Linux/Git Bash
 pwsh -File tool/quality.ps1             # Windows
 git diff --check
@@ -1098,15 +1185,15 @@ Uma fase só termina quando, no mínimo:
 
 | ID | Pergunta | Proposta/default | Bloqueia |
 |---|---|---|---|
-| Q1 | Quais são o conteúdo e o layout das etapas 2/3 e 3/3? | §8.3/§8.4 desta spec | Fase 5 (polimento) |
+| Q1 | Quais são o conteúdo e o layout das etapas 2/3 e 3/3? | §8.3/§8.4 desta spec (resolvido: 3/3 é "Possível duplicidade", spec de 2026-11-16) | Fase 5 (polimento) |
 | Q2 | “Encaminhada” é um novo status ou label de `EM_ANDAMENTO`? | Label de `EM_ANDAMENTO` | Fase 2 |
 | Q3 | “Iluminação apagada” é uma 5ª categoria ou título de “Poste caído”? | Título de `POSTE_CAIDO` | Fase 2 |
 | Q4 | Quais controles existem na parte inferior da captura (cortada no PDF)? | Apenas obturador no MVP | Fase 4 |
-| Q5 | O que “Trocar” e a busca devem fazer? | Regiões mockadas + busca local P2 | Fase 3 |
+| Q5 | O que “Trocar” e a busca devem fazer? | Regiões mockadas; sem busca (A-10 da spec de 2026-11-16) | Resolvido |
 | Q6 | Qual é a fonte oficial e os tokens exatos? | Sora + paleta aproximada | Fase 1 (fonte), Fase 3 (visual) |
 | Q7 | Qual é a resposta real de criação de ocorrência (protocolo, código, IDs)? | Mock `REP-DEMO-*`; não é contrato | Fase 5 |
 | Q8 | Foto e descrição são obrigatórias? Quais limites? | Foto obrigatória na demo; descrição não vazia, limite 2000 | Fase 5 |
-| Q9 | Câmera/GPS reais entram no MVP? | Não; fakes agora | Pós-MVP |
+| Q9 | Câmera/GPS reais entram no MVP? | Sim, desde 2026-11-16 (ADR-002); fakes só em testes | Resolvido |
 | Q10 | “Ver lista” abre tela nova ou expande o sheet? | Expande o sheet | Fase 3 |
 | Q11 | Cores/ícones por categoria e status | Mapa provisório da §5.1 | Fase 1/3 |
 | Q12 | Há autenticação ou o relato é anônimo? | Anônimo; usuário nulo é permitido pelo schema | Pós-MVP |
@@ -1194,7 +1281,7 @@ A iniciativa está concluída quando:
 1. Adicionar `flutter_riverpod`, `go_router` e `flutter_localizations`.
 2. Inicializar git (ou adaptar `tool/quality.ps1`).
 3. Usar `Sora` como fonte (asset) ou aceitar a fonte padrão com desvio visual.
-4. Confirmar que o MVP aceita câmera/GPS falsos e mapa estilizado.
+4. Confirmar que o MVP aceita câmera/GPS falsos e mapa estilizado. _(Superado em 2026-11-16: câmera, galeria e GPS são reais desde a T9; ver ADR-002. O mapa continua estilizado.)_
 5. Confirmar que o relato é anônimo nesta fase.
 
 ### Anexo B — Arquivos que provavelmente serão tocados na primeira entrega
