@@ -1,6 +1,6 @@
 # Checklist de verificação manual em aparelho
 
-Escopo: protótipo do fluxo completo (spec `docs/specs/2026-11-16-prototipo-fluxo-completo.md`, T18, R-4). Câmera, GPS, galeria e permissões nativas só se verificam em aparelho real: os testes automatizados usam fakes.
+Escopo: protótipo do fluxo completo (spec `docs/specs/2026-11-16-prototipo-fluxo-completo.md`, T18, R-4) e mapa real navegável (spec `docs/specs/2026-11-17-mapa-real-navegavel.md`, seção 11). Câmera, GPS, galeria, tiles e permissões nativas só se verificam em aparelho real: os testes automatizados usam fakes.
 
 Convenção: cada item começa como `NÃO EXECUTADO (precisa de aparelho)`. Ao executar, troque por `OK` ou `FALHOU` e anote aparelho, SO e versão do build ao lado. Nada aqui foi verificado ainda.
 
@@ -17,7 +17,7 @@ Registro da rodada (preencher):
 
 - [ ] NÃO EXECUTADO (precisa de aparelho) Release do protótipo: `flutter build apk --release --dart-define=MOCK_MODE=true` termina sem erro e instala.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Sem `MOCK_MODE=true` o app de release mostra a tela de configuração (não o app com dados mock).
-- [ ] NÃO EXECUTADO (precisa de aparelho) Permissões do APK de release (`aapt2 dump permissions app-release.apk`): somente `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_NETWORK_STATE` e a permissão de assinatura do androidx. Sem `INTERNET`, `ACCESS_BACKGROUND_LOCATION`, `RECORD_AUDIO`, `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Permissões do APK de release (`aapt2 dump permissions app-release.apk`): somente `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `INTERNET` (tiles do mapa, ADR-005), `ACCESS_NETWORK_STATE` e `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (permissão de assinatura do androidx). Sem `ACCESS_BACKGROUND_LOCATION`, `RECORD_AUDIO`, `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Em Configurações > Apps > Repara > Permissões aparecem só Câmera e Localização (sem Microfone, sem Arquivos e mídia).
 
 ### iOS
@@ -109,11 +109,11 @@ Repetir em Android e em iPhone, sempre com o app recém-instalado ou com as perm
 - [ ] NÃO EXECUTADO (precisa de aparelho) Protocolo: código `REP-DEMO-…`, aviso "Guarde-o" e sem seta de voltar; o botão/gesto de voltar do sistema leva ao mapa (não de volta à duplicidade).
 - [ ] NÃO EXECUTADO (precisa de aparelho) "Copiar código" grava no clipboard (colar em outro app) e o rótulo troca para "Código copiado" por ~2 s. Android 13+: anotar se o sistema mostra o aviso de clipboard; selecionar e copiar o código pelo toque longo também funciona.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Acompanhamento: código, copiar, relatos, dias em aberto, fila (com "Demonstração"), timeline com os selos nas etapas inventadas, "Ver no mapa" abre o mapa.
-- [ ] NÃO EXECUTADO (precisa de aparelho) Sem rede (modo avião) o fluxo continua igual (o protótipo não usa rede): confirmar que nada tenta conectar.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Sem rede (modo avião) o registro e o acompanhamento continuam iguais. A única rede do app são os tiles do mapa (seção 11): confirmar que o resto não tenta conectar.
 
 ## 9. Navegação e "Meus protocolos"
 
-- [ ] NÃO EXECUTADO (precisa de aparelho) Bottom nav "Mapa" / "Meus protocolos": a troca preserva a região e a seleção do mapa; o fluxo de registro e o acompanhamento abrem em tela cheia, sem a nav.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Bottom nav "Mapa" / "Meus protocolos": a troca preserva a origem (posição ou demonstração) e a seleção do mapa; o fluxo de registro e o acompanhamento abrem em tela cheia, sem a nav.
 - [ ] NÃO EXECUTADO (precisa de aparelho) "Meus protocolos" lista o código enviado nesta sessão (mais recente primeiro) e tocar abre o acompanhamento; sem códigos mostra o estado vazio com "Registrar ocorrência".
 - [ ] NÃO EXECUTADO (precisa de aparelho) Fechar o app pelos recentes (encerrar o processo) e reabrir: "Meus protocolos" volta vazia (A-7: só em memória), e o aviso da lista diz isso.
 - [ ] NÃO EXECUTADO (precisa de aparelho) "Cancelar" com rascunho sujo pede "Descartar ocorrência?" (Manter/Descartar); o botão/gesto de voltar do sistema na captura suja pede a mesma confirmação.
@@ -131,7 +131,54 @@ Repetir em Android e em iPhone, sempre com o app recém-instalado ou com as perm
 - [ ] NÃO EXECUTADO (precisa de aparelho) Tela pequena (aprox. 360x640) e tela grande/dobrável: sem overflow.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Tema escuro do sistema ligado: o app continua legível (o protótipo só tem tema claro).
 
-## 11. Resultado
+## 11. Mapa real e localização do mapa
+
+Spec `docs/specs/2026-11-17-mapa-real-navegavel.md` (Test plan, "Só em aparelho"). Android físico é obrigatório; iOS quando houver Mac. Os tiles são do OpenStreetMap, só para demonstração (ADR-005): os testes usam fake de tiles, então nada aqui foi provado em rede real.
+
+### Tiles e rede
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Release com rede (`flutter build apk --release --dart-define=MOCK_MODE=true`): os tiles carregam na tela 01 (ruas, água, parques), sem quadrados cinza.
+- [ ] NÃO EXECUTADO (precisa de aparelho) User-Agent aceito pelo servidor de tiles: nenhum 403 com rede normal. Se houver aviso de falha com rede boa, anotar aparelho e horário. O app não registra erro de tile; a causa (ex.: bloqueio pelo `User-Agent` `flutter_map (com.example.repara)`, Q8) só se investiga com proxy de depuração, fora do app.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Modo avião (AC-6) com o mapa aberto: fundo neutro, pinos e o ponto do usuário continuam visíveis, aparece "Mapa indisponível. Verifique sua conexão". Tocar no aviso o dispensa. Sem exceção na tela e sem travamento.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Modo avião depois de fechar e reabrir o app: nenhum tile de antes aparece (cache em disco desligado; só memória).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Voltar a conexão, mover o mapa e tocar no aviso: os tiles carregam e o aviso some.
+- [ ] NÃO EXECUTADO (precisa de aparelho) `adb logcat` com o mapa carregado e com tiles falhando: nenhuma URL z/x/y, nenhuma coordenada e nenhum texto de exceção de rede aparece.
+
+### Permissão e localização do mapa
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Primeiro uso, sem permissão concedida: abrir o app não mostra diálogo do sistema (AC-7). O mapa mostra a região de demonstração com o cartão "Permita a localização para ver o mapa onde você está; só enquanto o app está aberto", com "Permitir localização" e "Agora não".
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Permitir localização" abre o diálogo do sistema. Conceder: o mapa centra na posição (zoom 16), o pill vira "Perto de você" e as demandas recarregam ao redor da posição, com o selo "Demonstração".
+- [ ] NÃO EXECUTADO (precisa de aparelho) Negar no diálogo (negação simples): o cartão continua. Sair e voltar à aba Mapa não abre novo diálogo.
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Agora não": o cartão some e o pill mostra "Região de demonstração · Porto Alegre" com "Usar minha localização". Sair e voltar à aba não traz o cartão de volta; "Usar minha localização" abre o diálogo.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Negar "para sempre" (Android: "Não perguntar novamente"; iOS: negar): cartão "A permissão de localização está bloqueada..." com "Abrir configurações", que leva às configurações do app. Conceder lá e voltar ao app: o mapa vai para a posição sozinho, centra e recarrega as demandas uma vez.
+- [ ] NÃO EXECUTADO (precisa de aparelho) GPS desligado: cartão "A localização do aparelho está desligada..." com "Ativar localização", que abre as configurações de localização do sistema. Ligar o GPS e voltar ao app: o mapa vai para a posição sozinho.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Sem primeira leitura (ex.: ambiente fechado): depois de até 20 s, "Não foi possível obter sua localização agora" com "Tentar de novo". Tocar mostra "Tentando…" por alguns segundos e pede a leitura de novo. Anotar o tempo até a primeira leitura ao ar livre e em ambiente fechado.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Antes da primeira leitura: "Obtendo sua localização…" no mapa, sheet em carregamento, e o mapa não mostra Porto Alegre nem pula para lá e volta (AC-11).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Leitura única (AC-12): com o mapa já na posição do usuário, o ícone de localização do sistema não fica ativo (Android: indicador de localização; iOS: seta). Trocar para "Meus protocolos" e voltar não reativa o GPS.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Com o mapa ainda sem posição, trocar para "Meus protocolos" ou mandar o app para segundo plano apaga o ícone de localização do sistema. Ao voltar à aba Mapa (ou ao app), a leitura retoma.
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Registrar" antes da primeira leitura (ou com o mapa em demonstração): a captura abre e o mapa para de ler. Ao voltar do registro (Cancelar, ou "Voltar ao mapa" depois do protocolo), o mapa retoma a leitura se ainda não tem a posição; nada trava.
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Centralizar no meu local" com posição: a câmera vai até a leitura nova. Até 1000 m da origem, as demandas não recarregam; acima disso, recarregam ao redor da nova posição (AC-3).
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Centralizar no meu local" em demonstração: faz a ação principal do cartão (pode abrir o diálogo do sistema, desvio A-5 da spec). Confirmar se é aceitável para o produto.
+
+### Gestos e câmera
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Arrastar (pan) e pinça fluidos, sem travar. Pinça além de zoom 4 ou 19 para de mudar. Duplo toque aproxima (AC-2).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Girar com dois dedos não gira o mapa (norte sempre para cima).
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Aproximar" e "Afastar": o zoom acontece em torno do centro da faixa visível; toques rápidos em sequência somam. TalkBack/VoiceOver leem "Aproximar", "Afastar" e "Centralizar no meu local"; alvos de 48 dp.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Tocar um pino seleciona a demanda, anima a câmera até ela e deixa o pino acima do sheet (AC-18). Tocar um card faz o mesmo e recolhe o sheet. "Ver no mapa" (Acompanhamento) centra do mesmo jeito.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Pinos: a ponta fica no ponto da coordenada ao dar zoom e arrastar (AC-16); nenhum pino preso à borda; o pino selecionado fica por cima dos outros.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Halo de precisão e ponto do usuário: o halo muda de tamanho com o zoom (raio em metros) e o ponto continua na posição.
+
+### Atribuição, layout e telas reais
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Atribuição "© OpenStreetMap contributors" legível e sempre visível em 360×640 com escala de texto 1.3 e 2.0: acima do sheet colapsado, do CTA e com o sheet expandido (AC-5, AC-22).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Mapa em tela cheia atrás do cabeçalho e do pill: o wordmark "Repara" continua legível sobre os tiles, sem faixa sem mapa no topo, com barra de status e notch.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Controles (Aproximar, Afastar, Centralizar) e cartão de permissão não ficam atrás do sheet, do CTA nem do pill em aparelho real. Com texto grande e tela curta, a coluna de controles rola.
+- [ ] NÃO EXECUTADO (precisa de aparelho) CTA "Registrar" some quando o sheet expandido ocupa o espaço (telas apertadas ou texto grande) e volta ao recolher. Confirmar se é aceitável para o produto (hoje: oculto, sem sobreposição; decisão em aberto).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Em 360×640 com escala 2.0, o pill, o cartão de permissão, o aviso de tiles e a atribuição não cortam texto nem têm overflow.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Demandas de demonstração: pinos e sheet mostram "Demonstração"; nenhum endereço real de Porto Alegre aparece no mapa ou no sheet (todos dizem "Local de demonstração"). Anotar se algum pino (raio de 2 km) fica sobreposto ou inalcançável em zoom 16 (R-10).
+
+## 12. Resultado
 
 - [ ] NÃO EXECUTADO (precisa de aparelho) Todos os itens acima executados e anotados em Android e iPhone.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Falhas abertas viram tarefas ou entradas em `docs/DECISIONS.md` / spec, com o aparelho e a versão do SO.

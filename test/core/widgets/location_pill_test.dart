@@ -49,6 +49,53 @@ void main() {
     expect(icon.color, ReparaColors.brandPrimary);
   });
 
+  for (final textScale in [1.0, 2.0]) {
+    testWidgets('com selo: o selo e a ação ficam abaixo do rótulo, sem '
+        'overflow (textScale $textScale)', (WidgetTester tester) async {
+      var taps = 0;
+      await _pump(
+        tester,
+        SizedBox(
+          width: 312,
+          child: LocationPill(
+            label: 'Região de demonstração · Porto Alegre',
+            badge: const Chip(label: Text('Selo')),
+            trailingLabel: 'Usar minha localização',
+            onTrailingTap: () => taps += 1,
+          ),
+        ),
+        textScale: textScale,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Selo'), findsOneWidget);
+      final action = find.widgetWithText(TextButton, 'Usar minha localização');
+      expect(action, findsOneWidget);
+      expect(find.text('Trocar'), findsNothing);
+      // O selo e a ação começam abaixo do fim do rótulo (não ao lado dele).
+      final rotulo = tester.getRect(
+        find.text('Região de demonstração · Porto Alegre'),
+      );
+      expect(
+        tester.getRect(find.byType(Chip)).top,
+        greaterThanOrEqualTo(rotulo.bottom - 0.5),
+        reason: 'selo abaixo do rótulo',
+      );
+      expect(
+        tester.getRect(action).top,
+        greaterThanOrEqualTo(rotulo.bottom - 0.5),
+        reason: 'ação abaixo do rótulo',
+      );
+      expect(
+        tester.getSize(action).height,
+        greaterThanOrEqualTo(ReparaSizes.minTouchTarget),
+      );
+
+      await tester.tap(action);
+      expect(taps, 1);
+    });
+  }
+
   testWidgets('trailing tap fires', (WidgetTester tester) async {
     var taps = 0;
     await _pump(

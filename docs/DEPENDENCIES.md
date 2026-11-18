@@ -36,8 +36,7 @@ package.
 
 Deliberately not added: `dio`/`http` (no backend; no speculative endpoints),
 `json_serializable`/`freezed` (no network serialization yet), `flutter_secure_storage`
-(no auth flow yet), `camera`/`geolocator` (MVP uses fake capture/location services),
-`flutter_map` (styled `CustomPaint` map). See spec §6.1.
+(no auth flow yet). See spec §6.1. Later reversed: `camera`/`geolocator` were added in T8 (ADR-002, section below) and `flutter_map` (with `latlong2`) in T1 of the real-map spec (ADR-005, "Added 2026-11-17" below); the styled `CustomPaint` map no longer exists.
 
 ## Added 2026-11-16 (T8, ADR-002): hardware packages
 
@@ -91,7 +90,7 @@ Native configuration:
   - `android.permission.CAMERA`, `android.permission.ACCESS_FINE_LOCATION`, `android.permission.ACCESS_COARSE_LOCATION` (declared by the app).
   - `android.permission.ACCESS_NETWORK_STATE` (transitive from androidx/play-services libraries; exact origin UNKNOWN). DECISION: keep. It is a normal, install-time permission that only reads connectivity state, exposes no personal data, and will be needed once there is a backend. Not declared by the app.
   - `com.example.repara.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (signature-level, own package, added by androidx).
-  - No `INTERNET` in release (only the Flutter debug/profile manifests add it); no `RECORD_AUDIO`, `WRITE_EXTERNAL_STORAGE`, `READ_EXTERNAL_STORAGE`, or `FOREGROUND_SERVICE_LOCATION`. Release also has `minSdkVersion=24`, `targetSdkVersion=36`, and `uses-feature` `camera.any`, `camera`, `camera.autofocus`, `location`, `location.gps` all `required="false"`.
+  - No `INTERNET` in release (only the Flutter debug/profile manifests add it). Superseded in part by ADR-005 (`INTERNET` is now declared for the map tiles). No `RECORD_AUDIO`, `WRITE_EXTERNAL_STORAGE`, `READ_EXTERNAL_STORAGE`, or `FOREGROUND_SERVICE_LOCATION`. Release also has `minSdkVersion=24`, `targetSdkVersion=36`, and `uses-feature` `camera.any`, `camera`, `camera.autofocus`, `location`, `location.gps` all `required="false"`.
 - Merged debug manifest (`flutter build apk --debug`, re-run 2026-11-17 after adding `camera.any`): same permissions plus `INTERNET` (Flutter debug manifest). `uses-feature` `android.hardware.camera.any` is `required="false"` in the merged manifest (the app manifest uses `tools:replace="android:required"` because `camera_android_camerax` declares it as required). `GeolocatorLocationService` is declared with `foregroundServiceType="location"`; the `FOREGROUND_SERVICE_LOCATION` permission is NOT in the merged manifest (contrary to the geolocator README).
 - Android manifest merge: `camera_android_camerax` 0.7.6+1 declares `RECORD_AUDIO` and `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="28"`) in its own `android/src/main/AndroidManifest.xml` (confirmed by reading the pub cache file). `READ_EXTERNAL_STORAGE` also appeared in the earlier debug merge: origem não localizada nos merges; remoção defensiva (possivelmente implícita por WRITE_EXTERNAL_STORAGE). All three are removed with `tools:node="remove"` in the app manifest. `geolocator_android` declares only the location foreground service, not the permission.
 - Backup: `android:allowBackup` is not set in the manifest, so it is at the default (true). It must become `false` or get `dataExtractionRules`/`fullBackupContent` rules before any local persistence (drafts, tokens) is added.
@@ -105,3 +104,54 @@ services would be hand-written fakes/spies. On 2026-11-11 the human approved add
 `mocktail` as a dev-only dependency. Hand-written fakes remain the default for
 app-facing services (repositories, capture, location); `mocktail` is available for test
 doubles where hand-rolling is impractical. No Phase 0 test uses it yet.
+
+## Added 2026-11-17 (spec `2026-11-17-mapa-real-navegavel` T1, ADR-005): map packages
+
+Explicitly approved by the user (Q1): `flutter_map` and `latlong2` and their transitives, at the versions `flutter pub add flutter_map latlong2` resolved (Flutter 3.47.1 / Dart 3.13.1). No existing package changed version (`pubspec.lock` diff is additions only). Licenses were read from the `LICENSE` file of each exact version in the pub cache. Vulnerability audit and maintenance activity: UNKNOWN (no pub.dev access).
+
+| Package | Resolved | Type | Reason | License (local LICENSE file) |
+|---|---|---|---|---|
+| `flutter_map` | 8.3.2 (`^8.3.2`) | direct, runtime | Raster tile map in pure Dart widgets, testable with an injected `TileProvider`; no native SDK, no API key. | BSD-3-Clause |
+| `latlong2` | 0.10.1 (`^0.10.1`) | direct, runtime | `LatLng` type required by `flutter_map`. Depends only on `intl` (already present). | Apache-2.0 |
+
+Discarded alternatives: `google_maps_flutter` (API key in the binary, billing account, platform view that cannot be widget-tested) and `maplibre_gl` (native SDK, needs a style provider). See the spec's Design section.
+
+New transitive packages (compared `pubspec.lock` before and after; "required by" is from the resolver output and the `pubspec.yaml` of `flutter_map` 8.3.2 where read):
+
+| Package | Version | Required by | License |
+|---|---|---|---|
+| `dart_earcut` | 1.2.0 | `flutter_map` | MIT (JaffaKetchup) plus ISC notice (Mapbox) |
+| `dart_polylabel2` | 1.0.0 | `flutter_map` | BSD-3-Clause style plus ISC notice (Mapbox) |
+| `path_provider` | 2.1.6 | `flutter_map` (built-in tile cache; see below) | BSD-3-Clause style (Flutter Authors) |
+| `path_provider_android` 2.3.1, `path_provider_foundation` 2.6.0, `path_provider_linux` 2.2.2, `path_provider_windows` 2.3.0, `path_provider_platform_interface` 2.1.3 | lock | `path_provider` | BSD-3-Clause style (Flutter Authors; copyright line read, clause text not read per file) |
+| `simple_sparse_list` | 0.1.4 | `unicode` (`flutter pub deps --style=compact`, 2026-11-17) | BSD-3-Clause style (Andrew Mezoni) |
+| `unicode` | 1.1.9 | `mgrs_dart` (via `proj4dart`, via `flutter_map`) | BSD-3-Clause style (Andrew Mezoni) |
+| `proj4dart` | 3.0.0 | `flutter_map` | MIT |
+| `mgrs_dart` | 3.0.0 | `proj4dart` | MIT |
+| `wkt_parser` | 2.0.0 | `proj4dart` | MIT |
+| `archive` | 4.7.1 | `unicode` | MIT |
+| `jni` 1.1.2, `jni_flutter` 1.0.4+1, `jni_util` 1.0.0 | lock | `path_provider_android` 2.3.1 (`jni`, `jni_flutter`); `jni` requires `jni_util` | BSD-3-Clause (Google LLC / Dart authors) |
+| `objective_c` | 9.5.0 | `path_provider_foundation` 2.6.0 | BSD-3-Clause style (Dart project authors; read from the `LICENSE` in the pub cache). Has a Dart build hook (`hook/build.dart`) that runs during the macOS/iOS build (native assets). |
+| `code_assets` 1.2.1, `hooks` 2.0.2, `record_use` 0.6.0, `pub_semver` 2.2.1, `yaml` 3.1.4 | lock | native-assets chain from `objective_c` (`code_assets`, `hooks`, `pub_semver`); `hooks` requires `record_use`, `pub_semver`, `yaml`. `package_config` 3.0.0 comes from `jni`. | BSD-3-Clause style (Dart authors); `yaml` also carries an MIT notice (Kirill Simonov) |
+| `posix` | 6.5.4 | `archive` (via `unicode`) | MIT |
+
+The FFI plugin `jni` also enters `linux/flutter/generated_plugins.cmake` and `windows/flutter/generated_plugins.cmake` (generated files). Desktop is not a target of the app.
+
+`path_provider_android` adds a new Android plugin (JNI-based) to the build; `path_provider_foundation` adds an iOS/macOS plugin. These are native code, but declare no Android permission (to be confirmed by the release APK permission check below).
+
+Disk cache of tiles (read from `flutter_map` 8.3.2 source): `NetworkTileProvider` takes `cachingProvider`; when it is null, `NetworkTileImageProvider` falls back to `BuiltInMapCachingProvider.getOrCreateInstance()` (`lib/src/layer/tile_layer/tile_provider/network/image_provider/image_provider.dart`). On native platforms that cache is file-based, in `getApplicationCacheDirectory()/fm_cache` (`.../caching/built_in/impl/native/native.dart`); on web it is a no-op. So **tiles ARE cached on disk by default** on Android and iOS, honoring HTTP cache headers, and the cache can be cleared by the OS. To keep tiles in memory only, pass `cachingProvider: const DisabledMapCachingProvider()` to `NetworkTileProvider` (T5, `map_tile_source.dart`). Reason to disable: cached tiles reveal visited areas and ADR-002 requires a backup rule before persisting anything.
+
+Native configuration changes (ADR-005):
+- Android: `<uses-permission android:name="android.permission.INTERNET"/>` added to the main manifest (approved, Q3). No other permission added.
+- iOS: `NSLocationWhenInUseUsageDescription` text now also mentions showing the map and nearby demands (approved, Q3). Tiles are HTTPS, so no App Transport Security change.
+- Release APK permissions (verified 2026-11-17: `flutter build apk --release --dart-define=MOCK_MODE=true` exit 0, `app-release.apk` 55.1MB; `aapt2 dump permissions`, build-tools 36.0.0): `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `INTERNET` (new), `ACCESS_NETWORK_STATE` and `com.example.repara.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (both as before). No other new permission; the new `path_provider_*` plugins add none.
+
+## Added 2026-11-18 (spec `2026-11-17-mapa-real-navegavel` T5, ADR-005): `http` as a direct dependency
+
+Explicitly approved by the user (2026-11-18). `flutter pub add http` only promoted the existing transitive `http` 1.6.0 to a direct dependency (`^1.6.0`): the `pubspec.lock` diff is the single line `dependency: transitive` to `direct main`; no package changed version.
+
+| Package | Resolved | Type | Reason | License (local LICENSE file) |
+|---|---|---|---|---|
+| `http` | 1.6.0 (`^1.6.0`) | direct, runtime (tests also use `package:http/testing.dart`) | `flutter_map`'s `NetworkTileProvider` accepts an `http.Client`; the app wraps it (`map_tile_source.dart`) to detect real tile failures, because `silenceExceptions` hides them from `errorTileCallback`. Already pulled in by `flutter_map`, so no new transitive weight. Alternative: not silencing errors, rejected because `flutter_map` then calls `debugPrint` with the tile URL. | BSD-3-Clause (Dart project authors; `LICENSE` of `http-1.6.0` in the pub cache) |
+
+This is the first HTTP client import in the app code, used for map tiles only (no backend, no API calls).

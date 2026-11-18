@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
+import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
@@ -14,14 +15,20 @@ import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
-import 'package:repara/features/map/domain/mock_regions.dart';
+import 'package:repara/features/map/application/map_origin_controller.dart';
+import 'package:repara/features/map/application/map_origin_state.dart';
+import 'package:repara/features/map/domain/map_region.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
+import '../../../helpers/map_overrides.dart';
+
 ProviderContainer _makeContainer(MockScenario scenario) {
   return ProviderContainer(
     overrides: [
+      // Origem fixa na região de demonstração (sem localização real).
+      origemDeTeste(),
       reparaRepositoryProvider.overrideWithValue(
         MockReparaRepository(scenario: scenario, defaultDelay: Duration.zero),
       ),
@@ -144,7 +151,7 @@ void main() {
     });
 
     test(
-      'trocar a região recarrega com o novo centro, sem reload manual',
+      'trocar a origem recarrega com o novo centro, sem reload manual',
       () async {
         final repository = _ControlledRepository();
         final container = _makeContainerWith(repository);
@@ -154,19 +161,28 @@ void main() {
         repository.completeNext(kFixturesDemandas.take(2).toList());
         await container.read(nearbyDemandsControllerProvider.future);
         expect(repository.requests.map((r) => r.centro), [
-          mockRegions.first.centro,
+          regiaoDemonstracao.centro,
         ]);
 
-        container.read(selectedRegionProvider.notifier).select(mockRegions[1]);
+        const usuario = Coordenada(latitude: -23.55, longitude: -46.63);
+        (container.read(
+          mapOriginControllerProvider.notifier,
+        ) as OrigemDoMapaDeTeste).definir(
+          const MapNoUsuario(
+            origem: usuario,
+            ultimaLeitura: usuario,
+            precisao: 10,
+          ),
+        );
         // O rebuild do controller é agendado; deixa o provider reagir.
         container.read(nearbyDemandsControllerProvider);
         await Future<void>.delayed(Duration.zero);
 
         expect(repository.requests.map((r) => r.centro), [
-          mockRegions.first.centro,
-          mockRegions[1].centro,
+          regiaoDemonstracao.centro,
+          usuario,
         ]);
-        expect(repository.requests.last.raioMetros, mockRegions[1].raioMetros);
+        expect(repository.requests.last.raioMetros, kRaioDemandasMetros);
 
         repository.requests.last.completer.complete(
           kFixturesDemandas.take(3).toList(),
@@ -175,6 +191,77 @@ void main() {
           nearbyDemandsControllerProvider.future,
         );
         expect((state as NearbyDemandsSuccess).demands, hasLength(3));
+      },
+    );
+
+    test('mudar só a leitura (mesma origem) não recarrega', () async {
+      final repository = _ControlledRepository();
+      final container = _makeContainerWith(repository);
+      addTearDown(container.dispose);
+      container.listen(nearbyDemandsControllerProvider, (_, _) {});
+      const usuario = Coordenada(latitude: -23.55, longitude: -46.63);
+      final origem = container.read(
+        mapOriginControllerProvider.notifier,
+      ) as OrigemDoMapaDeTeste;
+      origem.definir(
+        const MapNoUsuario(
+          origem: usuario,
+          ultimaLeitura: usuario,
+          precisao: 10,
+        ),
+      );
+      container.read(nearbyDemandsControllerProvider);
+      await Future<void>.delayed(Duration.zero);
+      // Demonstração (carga inicial) + usuário (origem nova).
+      expect(repository.requests, hasLength(2));
+
+      origem.definir(
+        const MapNoUsuario(
+          origem: usuario,
+          ultimaLeitura: Coordenada(latitude: -23.5501, longitude: -46.6301),
+          precisao: 5,
+        ),
+      );
+      container.read(nearbyDemandsControllerProvider);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repository.requests, hasLength(2));
+    });
+
+    test(
+      'aguardando a localização: loading sem chamar o repositório',
+      () async {
+        final repository = _ControlledRepository();
+        final container = ProviderContainer(
+          overrides: [
+            origemDeTeste(const MapAguardandoLocalizacao()),
+            reparaRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final state = await container.read(
+          nearbyDemandsControllerProvider.future,
+        );
+
+        expect(state, isA<NearbyDemandsLoading>());
+        expect(repository.requests, isEmpty);
+      },
+    );
+
+    test(
+      'demonstração: as demandas vêm do layout ao redor da região',
+      () async {
+        final container = _makeContainer(MockScenario.success);
+        addTearDown(container.dispose);
+
+        final state = await _waitForState(container);
+
+        final esperadas = demandasDemonstracaoAoRedor(
+          regiaoDemonstracao.centro,
+          kRaioDemandasMetros,
+        );
+        expect((state! as NearbyDemandsSuccess).demands, esperadas);
       },
     );
 
@@ -314,7 +401,10 @@ void main() {
 
 ProviderContainer _makeContainerWith(ReparaRepository repository) {
   return ProviderContainer(
-    overrides: [reparaRepositoryProvider.overrideWithValue(repository)],
+    overrides: [
+      origemDeTeste(),
+      reparaRepositoryProvider.overrideWithValue(repository),
+    ],
   );
 }
 

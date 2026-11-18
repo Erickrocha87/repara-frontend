@@ -266,6 +266,13 @@ a estrutura dos componentes. Não criar assets proprietários sem licença.
 | Serialização | Nenhuma | Sem rede | `json_serializable`/`freezed` depois |
 | Fonte | Sora (asset) | Aproximação do protótipo | Fonte padrão + desvio documentado |
 
+> **Atualização (2026-11-18, mapa real navegável):** a linha **Mapa** acima foi superada pela
+> spec `docs/specs/2026-11-17-mapa-real-navegavel.md` e pelo ADR-005 em `docs/DECISIONS.md`:
+> `flutter_map` 8.3.2 com `latlong2` 0.10.1 e tiles raster do OpenStreetMap, **só para
+> demonstração** (sem chave; política de tiles da OSMF). O release passa a declarar `INTERNET`.
+> Produção exige um provedor com chave, ainda não escolhido. O mapa estilizado (`CustomPaint`,
+> `StylizedMapCanvas`) fica só na página Ajustar pino.
+>
 > Aprovações humanas exigidas pelo harness: adicionar dependências, inicializar git e
 > qualquer mudança de contrato. A Fase 0 não começa sem essas decisões.
 >
@@ -549,6 +556,23 @@ sem uso concreto.
 ### 8.1 Tela 01 — Mapa
 
 **Objetivo:** mostrar demandas próximas e dar acesso ao registro de uma nova ocorrência.
+
+> **Atualização (2026-11-18, mapa real navegável; spec `docs/specs/2026-11-17-mapa-real-navegavel.md`).**
+> O estado atual difere dos itens 2 a 4 abaixo:
+> - **Mapa:** tiles raster reais (`ReparaMapView`, sem `CustomPaint`). Centro na posição do usuário
+>   em zoom 16; sem localização, na região de demonstração (Porto Alegre · Centro Histórico, raio
+>   2 km). Arrastar, pinça e duplo toque; zoom de 4 a 19; sem rotação. A atribuição "© OpenStreetMap
+>   contributors" fica sempre visível. Botões Aproximar, Afastar e Centralizar no meu local.
+> - **Localização:** leitura única por abertura ou ação, sem diálogo do SO ao abrir. Sem permissão,
+>   um cartão explica o motivo e oferece "Permitir localização" (só então abre o diálogo) ou "Agora
+>   não". Negada permanente, GPS desligado e falha têm ações próprias ("Abrir configurações",
+>   "Ativar localização", "Tentar de novo").
+> - **Seletor:** o "Trocar" e a lista de regiões mock saíram. O pill mostra "Perto de você", ou
+>   "Região de demonstração · Porto Alegre" com a ação "Usar minha localização".
+> - **Pinos e sheet:** demandas de demonstração geradas ao redor da origem, com o selo "Demonstração"
+>   no sheet e no pino. Tocar em pino ou card seleciona a demanda e leva a câmera até ela.
+> - **Estados:** "Obtendo sua localização…" até a primeira leitura (nenhum tile é pedido antes).
+>   Falha de tile mostra o aviso "Mapa indisponível. Verifique sua conexão".
 
 **Estrutura, de cima para baixo:**
 

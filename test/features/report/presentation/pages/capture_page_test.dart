@@ -14,6 +14,7 @@ import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/data/camera_session.dart';
@@ -27,6 +28,8 @@ import 'package:repara/features/report/presentation/widgets/details_photo_card.d
 import '../../../../helpers/fakes/fake_camera_session.dart';
 import '../../../../helpers/fakes/fake_gallery_picker.dart';
 import '../../../../helpers/fakes/fake_location_service.dart';
+import '../../../../helpers/fakes/fake_tile_provider.dart';
+import '../../../../helpers/map_overrides.dart';
 import '../../../../helpers/test_screen.dart';
 
 const _coordenada = Coordenada(latitude: -30.03, longitude: -51.23);
@@ -39,13 +42,15 @@ class _RecordingLocationService implements LocationService {
   int assinaturas = 0;
   int cancelamentos = 0;
   int aberturasDeConfiguracoes = 0;
+  final List<bool> pedidosRecebidos = <bool>[];
   late StreamController<LocationState> _atual;
 
   void emitir(LocationState estado) => _atual.add(estado);
 
   @override
-  Stream<LocationState> observar() {
+  Stream<LocationState> observar({bool pedirPermissao = true}) {
     assinaturas++;
+    pedidosRecebidos.add(pedirPermissao);
     _atual = StreamController<LocationState>(
       sync: true,
       onCancel: () => cancelamentos++,
@@ -88,6 +93,11 @@ Future<void> _abrirCaptura(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // Sem rede (AC-20) e sem leitura de localização do mapa: estes testes
+        // contam as assinaturas do GPS só da captura (AC-19). O mapa em si é
+        // coberto em `map_page_test.dart`.
+        mapTileSourceProvider.overrideWithValue(fakeTileSource()),
+        origemDeTeste(),
         reparaRepositoryProvider.overrideWithValue(
           MockReparaRepository(
             scenario: MockScenario.success,
@@ -176,6 +186,15 @@ void main() {
       expect(camera.inicializacoes, 1);
       expect(gps.assinaturas, 1);
       expect(find.byKey(CapturePage.continueKey), findsNothing);
+    });
+
+    testWidgets('a captura observa o GPS com pedirPermissao true', (
+      tester,
+    ) async {
+      final gps = _RecordingLocationService();
+      await _abrirCaptura(tester, camera: camera, location: gps);
+
+      expect(gps.pedidosRecebidos, [true]);
     });
 
     testWidgets('com o texto já aceito, inicia direto ao entrar', (

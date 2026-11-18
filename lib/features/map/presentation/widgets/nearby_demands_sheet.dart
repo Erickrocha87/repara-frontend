@@ -10,6 +10,7 @@ import 'package:repara/core/formatting/plural.dart';
 import 'package:repara/core/widgets/app_empty_view.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
+import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
@@ -50,6 +51,45 @@ class NearbyDemandsSheet extends StatelessWidget {
 
   /// Chave da superfície (fundo, raio e sombra) do sheet.
   static const surfaceKey = ValueKey('nearby-sheet-surface');
+
+  /// Tamanho natural do `DemoBadge` (texto + padding), com o `TextScaler` do
+  /// sistema.
+  static Size _badgeSize(TextScaler scaler, TextDirection direction) {
+    final painter = TextPainter(
+      text: TextSpan(text: DemoBadge.label, style: ReparaTypography.label),
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout();
+    final size = Size(
+      painter.width + 2 * ReparaSpacing.xs,
+      painter.height + ReparaSpacing.xxs,
+    );
+    painter.dispose();
+    return size;
+  }
+
+  /// Altura da linha do handle: o alvo de toque de 48 dp, ou o selo
+  /// "Demonstração" se, com texto muito grande, ele for mais alto.
+  static double _handleHeight(TextScaler scaler, TextDirection direction) =>
+      math.max(
+        ReparaSizes.minTouchTarget,
+        _badgeSize(scaler, direction).height,
+      );
+
+  /// Se a barrinha do handle cabe, centralizada, ao lado do selo
+  /// "Demonstração" (que fica à esquerda) na largura [width] do sheet. Sem
+  /// espaço, a barrinha some e só o selo e o alvo de toque ficam.
+  static bool _handleBarFits(
+    double width,
+    TextScaler scaler,
+    TextDirection direction,
+  ) {
+    final room =
+        (width - ReparaSizes.sheetHandleWidth) / 2 -
+        ReparaSpacing.md -
+        ReparaSpacing.xs;
+    return _badgeSize(scaler, direction).width <= room;
+  }
 
   /// Altura mínima do sheet colapsado para mostrar handle, cabeçalho, divisor
   /// e o primeiro card inteiro, para a largura [width].
@@ -144,7 +184,7 @@ class NearbyDemandsSheet extends StatelessWidget {
         2 * ReparaSpacing.sm +
         math.max(ReparaSizes.demandThumbnail, textColumn);
 
-    return ReparaSizes.minTouchTarget + // handle
+    return _handleHeight(scaler, direction) + // handle (e selo)
         headerHeight +
         2 * ReparaSpacing.sm +
         ReparaSizes.hairline + // espaços e divisor
@@ -216,17 +256,31 @@ class _SheetContent extends StatelessWidget {
         // Com texto muito grande o cabeçalho pode passar da altura do sheet:
         // limita a fração que ele ocupa e deixa-o rolar, para o conteúdo
         // sempre ter espaço e nada estourar.
+        final scaler = MediaQuery.textScalerOf(context);
+        final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
+        final handleHeight = NearbyDemandsSheet._handleHeight(
+          scaler,
+          direction,
+        );
         final headerMaxHeight =
-            (constraints.maxHeight - ReparaSizes.minTouchTarget) *
-            _headerMaxShare;
+            (constraints.maxHeight - handleHeight) * _headerMaxShare;
 
         return Column(
           children: [
-            // Handle (arrastar para recolher / expandir).
+            // Handle (arrastar para recolher / expandir). O selo
+            // "Demonstração" (AC-15) fica nesta linha, à esquerda da barrinha;
+            // em erro/vazio (sem demandas) não há selo.
             _SheetHandle(
               isExpanded: isExpanded,
               onToggleExpanded: onToggleExpanded,
               color: scheme.outlineVariant,
+              height: handleHeight,
+              showBadge: !_needsRoom,
+              showBar: NearbyDemandsSheet._handleBarFits(
+                constraints.maxWidth,
+                scaler,
+                direction,
+              ),
             ),
             ConstrainedBox(
               constraints: BoxConstraints(
@@ -311,11 +365,24 @@ class _SheetHandle extends StatefulWidget {
     required this.isExpanded,
     required this.onToggleExpanded,
     required this.color,
+    required this.height,
+    required this.showBadge,
+    required this.showBar,
   });
 
   final bool isExpanded;
   final VoidCallback onToggleExpanded;
   final Color color;
+
+  /// Altura da linha (pelo menos 48 dp).
+  final double height;
+
+  /// Mostra o selo "Demonstração" à esquerda da barrinha (fora da semântica do
+  /// botão do handle e sem capturar toques: o toque cai no handle).
+  final bool showBadge;
+
+  /// Se a barrinha cabe ao lado do selo (ver `_handleBarFits`).
+  final bool showBar;
 
   @override
   State<_SheetHandle> createState() => _SheetHandleState();
@@ -353,7 +420,7 @@ class _SheetHandleState extends State<_SheetHandle> {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
+    final handle = Semantics(
       container: true,
       button: true,
       excludeSemantics: true,
@@ -371,19 +438,39 @@ class _SheetHandleState extends State<_SheetHandle> {
         child: SizedBox(
           key: const ValueKey('sheet-handle'),
           width: double.infinity,
-          height: ReparaSizes.minTouchTarget,
+          height: widget.height,
           child: Center(
-            child: Container(
-              width: ReparaSizes.sheetHandleWidth,
-              height: ReparaSizes.sheetHandleHeight,
-              decoration: BoxDecoration(
-                color: widget.color,
-                borderRadius: BorderRadius.circular(ReparaRadii.pill),
-              ),
-            ),
+            // Sem espaço ao lado do selo, a barrinha (só decoração) some.
+            child: widget.showBar || !widget.showBadge
+                ? Container(
+                    width: ReparaSizes.sheetHandleWidth,
+                    height: ReparaSizes.sheetHandleHeight,
+                    decoration: BoxDecoration(
+                      color: widget.color,
+                      borderRadius: BorderRadius.circular(ReparaRadii.pill),
+                    ),
+                  )
+                : null,
           ),
         ),
       ),
+    );
+    if (!widget.showBadge) return handle;
+    return Stack(
+      children: [
+        handle,
+        const Positioned(
+          left: ReparaSpacing.md,
+          top: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [DemoBadge()],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

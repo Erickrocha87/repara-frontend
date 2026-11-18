@@ -2,13 +2,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
+import 'package:repara/features/demands/data/mock/demo_layout.dart';
+import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
+import 'package:repara/features/map/application/map_origin_controller.dart';
+import 'package:repara/features/map/application/map_origin_state.dart';
+import 'package:repara/features/map/domain/map_region.dart';
 
 /// Controller assíncrono para demandas próximas.
 ///
-/// [build] e [reload] usam o mesmo `_load`. [build] observa
-/// [selectedRegionProvider], então trocar a região recarrega as demandas sem
-/// chamada manual de [reload].
+/// [build] e [reload] usam o mesmo `_load`. [build] observa o centro e o raio
+/// da origem do mapa ([mapOriginControllerProvider]), então mudar a origem
+/// recarrega as demandas sem chamada manual de [reload]. Com a origem
+/// aguardando a localização o estado é [NearbyDemandsLoading] e o repositório
+/// não é chamado; em demonstração usa [regiaoDemonstracao].
 ///
 /// Falhas nunca viram [AsyncError]: o estado final é sempre um
 /// [NearbyDemandsState], inclusive o de erro:
@@ -32,12 +39,13 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
 
   @override
   Future<NearbyDemandsState> build() {
-    // Observa a região para recarregar quando ela mudar.
-    ref.watch(selectedRegionProvider);
+    // Observa só centro e raio da origem do mapa: mudar a leitura (precisão,
+    // última posição) sem mudar a origem não recarrega as demandas.
+    ref.watch(mapOriginControllerProvider.select(_alvoDe));
     return _load();
   }
 
-  /// Recarrega as demandas da região selecionada, passando por loading.
+  /// Recarrega as demandas da origem atual do mapa, passando por loading.
   Future<void> reload() async {
     state = const AsyncData(NearbyDemandsLoading());
     final result = await _load();
@@ -70,14 +78,34 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
     return generation == _generation ? result : _latest;
   }
 
+  /// Centro e raio das demandas para a origem [origem]; `null` enquanto a
+  /// primeira leitura não chegou.
+  static ({Coordenada centro, double raioMetros})? _alvoDe(
+    MapOriginState origem,
+  ) => switch (origem) {
+    MapAguardandoLocalizacao() => null,
+    MapNoUsuario(:final origem) => (
+      centro: origem,
+      raioMetros: kRaioDemandasMetros,
+    ),
+    MapEmDemonstracao() => (
+      centro: regiaoDemonstracao.centro,
+      raioMetros: kRaioDemandasMetros,
+    ),
+  };
+
   Future<NearbyDemandsState> _fetch() async {
-    final region = ref.read(selectedRegionProvider);
     final repository = ref.read(reparaRepositoryProvider);
+    final alvo = _alvoDe(ref.read(mapOriginControllerProvider));
+    if (alvo == null) {
+      // Aguardando a localização: sem chamar o repositório.
+      return const NearbyDemandsLoading();
+    }
 
     try {
       final demands = await repository.demandasProximas(
-        centro: region.centro,
-        raioMetros: region.raioMetros,
+        centro: alvo.centro,
+        raioMetros: alvo.raioMetros,
       );
 
       return demands.isEmpty

@@ -4,6 +4,12 @@ import 'package:repara/features/report/data/location_service.dart';
 
 /// [LocationService] controlável pelo teste via [emitir].
 class FakeLocationService implements LocationService {
+  /// [inicial], se dado, é emitido logo depois de [LocationAdquirindo] em cada
+  /// [observar] (um aparelho com a localização já disponível, por exemplo).
+  FakeLocationService({this.inicial});
+
+  final LocationState? inicial;
+
   final StreamController<LocationState> _controller =
       StreamController<LocationState>.broadcast();
 
@@ -15,10 +21,42 @@ class FakeLocationService implements LocationService {
 
   Future<void> fechar() => _controller.close();
 
+  /// Se alguma assinatura de [observar] está ativa agora.
+  bool get temOuvinte => _controller.hasListener;
+
+  /// O argumento `pedirPermissao` de cada chamada a [observar], em ordem.
+  final List<bool> pedidosDePermissaoRecebidos = <bool>[];
+
+  /// Quantas assinaturas de [observar] estão vivas agora (começaram e ainda não
+  /// foram canceladas nem terminaram).
+  int get ouvintesAtivos => _ouvintesAtivos;
+  int _ouvintesAtivos = 0;
+
   @override
-  Stream<LocationState> observar() async* {
-    yield const LocationAdquirindo();
-    yield* _controller.stream;
+  Stream<LocationState> observar({bool pedirPermissao = true}) {
+    // `StreamController` (e não `async*`): `onCancel` roda na hora do cancel, e
+    // o contador de assinaturas vivas fica exato.
+    late final StreamController<LocationState> saida;
+    StreamSubscription<LocationState>? interna;
+    saida = StreamController<LocationState>(
+      onListen: () {
+        pedidosDePermissaoRecebidos.add(pedirPermissao);
+        _ouvintesAtivos++;
+        saida.add(const LocationAdquirindo());
+        final pronto = inicial;
+        if (pronto != null) saida.add(pronto);
+        interna = _controller.stream.listen(
+          saida.add,
+          onError: saida.addError,
+          onDone: saida.close,
+        );
+      },
+      onCancel: () {
+        _ouvintesAtivos--;
+        return interna?.cancel();
+      },
+    );
+    return saida.stream;
   }
 
   @override

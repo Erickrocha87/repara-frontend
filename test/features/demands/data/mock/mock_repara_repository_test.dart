@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
@@ -13,11 +14,22 @@ void main() {
       MockReparaRepository(scenario: scenario, defaultDelay: Duration.zero);
 
   group('MockReparaRepository — demandasProximas', () {
-    test('success → 12 demandas das fixtures', () async {
+    test('success → 12 demandas de demonstração ao redor do centro', () async {
       final demands = await makeRepo(MockScenario.success)
           .demandasProximas(centro: centro);
       expect(demands, hasLength(12));
-      expect(demands, equals(kFixturesDemandas));
+      expect(demands, equals(demandasDemonstracaoAoRedor(centro, 2000)));
+    });
+
+    test('success → segue o centro pedido e o raio', () async {
+      const outro = Coordenada(latitude: -23.55, longitude: -46.63);
+      final repo = makeRepo(MockScenario.success);
+      final a = await repo.demandasProximas(centro: centro);
+      final b = await repo.demandasProximas(centro: outro, raioMetros: 300);
+      expect(b, isNotEmpty);
+      expect(b.length, lessThan(a.length));
+      expect(b.every((d) => d.distanciaMetros <= 300), isTrue);
+      expect(b, equals(demandasDemonstracaoAoRedor(outro, 300)));
     });
 
     test('empty → lista vazia', () async {

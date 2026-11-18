@@ -3,6 +3,27 @@
 Short records of durable decisions, newest first. One entry per decision.
 Task history does not belong here.
 
+## ADR-005: Real map with flutter_map, OpenStreetMap demo tiles, INTERNET permission and single location read
+- Date: 2026-11-17
+- Status: accepted (explicit user approval for the packages, the permission and the OSM demo provider; OSM standard tiles are for development and demo only)
+- Context: screen 01 needs a navigable map with real tiles centered on the user (spec `2026-11-17-mapa-real-navegavel`, Q1 to Q3, AC-21). This is the first network access of the app and the first time tile requests can reveal the user's area to a third party.
+- Decision:
+  - Package: add `flutter_map` 8.3.2 and `latlong2` 0.10.1 (and transitives, listed with licenses in `docs/DEPENDENCIES.md`). Pure Dart rendering, no native map SDK, no API key, and widget-testable with an injected `TileProvider`. Rejected: `google_maps_flutter` (key in the binary, billing account, platform view) and `maplibre_gl` (native SDK, style provider).
+  - Tile provider: the standard OpenStreetMap tile server, for development and demo only, with no key. It must be configured in one place (`mapTileSourceProvider`). The visible attribution "© OpenStreetMap contributors" is mandatory and must never be covered by other UI. Requests must carry a `User-Agent` that identifies the app (`userAgentPackageName`, currently `com.example.repara`, a weak identifier until the `applicationId` changes, Q8). No prefetch or bulk download. The OSMF tile usage policy forbids heavy use without an agreement, so a keyed provider (or own server) is required before any public distribution; its key would be public in the binary (restrict it per app, pass it with `--dart-define`, never commit it).
+  - Privacy of tiles: every z/x/y request tells the tile server the area being viewed and the device IP. Nothing else is sent by the app. The user's coordinate is never logged, persisted or put in a URL beyond the tile grid. This is accepted for the demo and must be revisited for production (provider choice, privacy notice).
+  - Disk cache: `flutter_map` 8.3.2 caches tiles on disk by default on Android and iOS (`BuiltInMapCachingProvider`, `fm_cache` under the application cache directory). The cache directory is excluded from Android and iOS automatic backup, so the remaining risk is local presence of the data (forensics, root): cached tiles reveal visited areas. The tile provider must therefore be created with `cachingProvider: const DisabledMapCachingProvider()` (memory only). Verified by reading the package source (see `docs/DEPENDENCIES.md`).
+  - Tile errors are never logged: `flutter_map` calls `debugPrint` with the z/x/y tile URL on errors, also in release. Mitigation: `silenceExceptions` plus an own `errorTileCallback` that logs nothing (spec T5). The tile URL template must be `https` and must not use the `{s}` subdomain placeholder.
+  - Offline notice (note 2026-11-18, `http` declared as a direct dependency with explicit user approval): with `silenceExceptions` the `errorTileCallback` never fires for real network failures, so the "no internet" notice (AC-6) would never show. The real tile provider therefore gets an own `http.Client` wrapper that calls `onTileFailure` on a network exception or an HTTP status >= 400 (at most once until a successful request resets it) and rethrows an error without the URL. It logs nothing. The default `RetryClient` is no longer used: a failed tile is tried once.
+  - Android: add `android.permission.INTERNET` to the main manifest (until now only the Flutter debug and profile manifests had it). No other permission is added. This supersedes the ADR-002 consequence "release has no INTERNET".
+  - iOS: `NSLocationWhenInUseUsageDescription` now says the location is used, only while the app is open, to show the map and nearby demands and to mark the occurrence. Tiles are HTTPS, so no ATS exception and no new key.
+  - Location on the map: the map reads the location once per opening or user action (first `LocationPronto`), without prompting the OS dialog on open (`pedirPermissao: false`), and cancels the subscription on the first reading, when the report flow starts and on dispose. There is no continuous GPS with the map in the background. This complements the ADR-002 note about continuous GPS only while the capture screen is open.
+- Consequences:
+  - The app now makes network calls (tiles only). Offline, the map shows a neutral background and a notice, and pins and the user dot still render.
+  - Tests must never reach the network: they use a fake `TileProvider` (T5).
+  - The release APK must be rechecked for permissions (expected: previous set plus `INTERNET`).
+  - Major upgrades of `flutter_map` change camera, marker and projection APIs; pin to the `^8` major and anchor pin placement in tests (AC-16).
+  - Open items: provider with key and terms for production, `applicationId` change, an in-app attribution link (needs `url_launcher`, not approved).
+
 ## ADR-004: Protocolo de acompanhamento anônimo: requisitos para o backend e limites do protótipo
 - Date: 2026-11-17
 - Status: accepted (requisitos para o backend; nada disto existe hoje, o app roda em mock)
@@ -52,7 +73,7 @@ Task history does not belong here.
 - Consequences:
   - Permissões em tempo de execução são tratadas pelos próprios plugins, em contexto (T9); a UI precisa dos estados negado, negado permanente e serviço desligado.
   - O build iOS não pôde ser feito no ambiente Windows: o `Info.plist` e a compatibilidade de deployment target (15.0) só foram conferidos por leitura dos plugins. Verificação em aparelho físico (Android e iOS) é obrigatória antes de considerar o fluxo pronto.
-  - O release Android (`--dart-define=MOCK_MODE=true`) não tem `INTERNET` (só o manifest debug do Flutter a declara); ao integrar backend será preciso declará-la, com nova revisão.
+  - O release Android (`--dart-define=MOCK_MODE=true`) não tem `INTERNET` (só o manifest debug do Flutter a declara); ao integrar backend será preciso declará-la, com nova revisão. Superseded em parte pelo ADR-005 (INTERNET agora declarado para os tiles do mapa).
   - Cada pacote novo aumenta a superfície nativa e de atualização; upgrades de major exigem ler o changelog e nova revisão de permissões.
 - Nota (flash, AC-10): o `camera` 0.12.2 não informa se o aparelho tem flash, e uma sonda com `setFlashMode` mexe no hardware e dá falso positivo. A sessão real expõe sempre `[desligado, automatico, ligado]` em `CameraPronta.modosFlash`. O AC-10 ("o controle de flash só aparece se o aparelho tiver flash") fica como limitação conhecida, a validar em aparelho físico (aparelhos sem flash podem mostrar o controle sem efeito).
 - Nota (T9/T10, localização contínua): a T10 deve cancelar a assinatura de `LocationService.observar()` quando o rascunho fixar a coordenada e ao sair da tela de captura; o GPS contínuo só vale enquanto essa tela está aberta.

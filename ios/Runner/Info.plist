@@ -27,7 +27,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>O Repara usa a câmera para fotografar o problema que você quer reportar.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>O Repara usa sua localização, só enquanto o app está aberto, para marcar no mapa onde está a ocorrência.</string>
+	<string>O Repara usa sua localização, só enquanto o app está aberto, para mostrar o mapa e as demandas perto de você e marcar onde está a ocorrência.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>O Repara não usa o microfone; a câmera é aberta sem áudio.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

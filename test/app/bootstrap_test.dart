@@ -9,6 +9,8 @@ import 'package:repara/core/config/app_config.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 
+import '../helpers/map_overrides.dart';
+
 /// Pumps [widget] inside a [ProviderScope] that overrides
 /// [reparaRepositoryProvider] with `defaultDelay: Duration.zero`, so no
 /// simulated-latency timer stays pending after the widget tree is disposed.
@@ -20,6 +22,8 @@ Future<void> _pumpRootApp(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // Sem rede nem plugin de localização (AC-20): tiles e GPS falsos.
+        ...overridesDoMapa(),
         reparaRepositoryProvider.overrideWithValue(
           MockReparaRepository(
             scenario: MockScenario.success,

@@ -8,6 +8,7 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/widgets/app_empty_view.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
+import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
@@ -16,6 +17,7 @@ import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/map/presentation/widgets/demand_card.dart';
 import 'package:repara/features/map/presentation/widgets/nearby_demands_sheet.dart';
 
+import '../../../../helpers/map_overrides.dart';
 import '../../../../helpers/test_screen.dart';
 
 void main() {
@@ -28,6 +30,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.success,
@@ -57,6 +60,48 @@ void main() {
     expect(find.text('12 demandas por perto'), findsOneWidget);
   });
 
+  testWidgets('o cabeçalho tem o selo Demonstração (AC-15)', (
+    WidgetTester tester,
+  ) async {
+    useTestScreen(tester);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          origemDeTeste(),
+          reparaRepositoryProvider.overrideWithValue(
+            MockReparaRepository(
+              scenario: MockScenario.success,
+              defaultDelay: Duration.zero,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.light(),
+          home: Scaffold(
+            body: NearbyDemandsSheet(
+              isExpanded: false,
+              onToggleExpanded: () {},
+              onDemandTap: (_) {},
+              onRetry: () {},
+              onRegister: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(NearbyDemandsSheet),
+        matching: find.byType(DemoBadge),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Demonstração'), findsOneWidget);
+  });
+
   testWidgets(
     'loading com MockScenario.slow mostra skeleton antes do sucesso',
     (WidgetTester tester) async {
@@ -65,6 +110,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            origemDeTeste(),
             reparaRepositoryProvider.overrideWithValue(
               MockReparaRepository(
                 scenario: MockScenario.slow,
@@ -106,6 +152,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.success,
@@ -147,6 +194,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.empty,
@@ -183,6 +231,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.error,
@@ -230,6 +279,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.error,
@@ -268,6 +318,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.empty,
@@ -307,6 +358,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.success,
@@ -337,6 +389,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.success,
@@ -373,6 +426,7 @@ void main() {
       return tester.pumpWidget(
         ProviderScope(
           overrides: [
+            origemDeTeste(),
             reparaRepositoryProvider.overrideWithValue(
               MockReparaRepository(
                 scenario: MockScenario.success,
@@ -486,6 +540,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          origemDeTeste(),
           reparaRepositoryProvider.overrideWithValue(
             MockReparaRepository(
               scenario: MockScenario.success,

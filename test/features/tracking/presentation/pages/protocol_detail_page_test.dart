@@ -40,6 +40,7 @@ import 'package:repara/features/tracking/presentation/pages/protocol_detail_page
 import 'package:repara/features/tracking/presentation/widgets/protocol_summary_card.dart';
 import 'package:repara/features/tracking/presentation/widgets/protocol_timeline.dart';
 
+import '../../../../helpers/map_overrides.dart';
 import '../../../../helpers/test_screen.dart';
 
 const _codigo = 'REP-DEMO-000001';
@@ -156,6 +157,8 @@ Future<GoRouter> _open(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // Sem rede nem plugin de localização (AC-20): tiles e GPS falsos.
+        ...overridesDoMapa(),
         reparaRepositoryProvider.overrideWithValue(repo),
         meusProtocolosProvider.overrideWith(() => _Seeded(codigos)),
         ...extra,

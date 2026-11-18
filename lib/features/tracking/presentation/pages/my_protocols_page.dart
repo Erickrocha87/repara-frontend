@@ -9,6 +9,7 @@ import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/core/widgets/app_empty_view.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/surface_card.dart';
+import 'package:repara/features/map/application/map_origin_controller.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/tracking/application/tracking_providers.dart';
 
@@ -44,8 +45,11 @@ class MyProtocolsPage extends ConsumerWidget {
   static Key itemKey(String codigo) => ValueKey('protocol-item-$codigo');
 
   /// Começa um NOVO registro, como o "Registrar" do mapa: descarta rascunho e
-  /// envio velhos antes da captura.
+  /// envio velhos antes da captura. Suspende também a leitura do mapa: o `go`
+  /// ativa a aba do mapa por baixo do fluxo, que assina a sua localização
+  /// (AC-12).
   void _registrar(BuildContext context, WidgetRef ref) {
+    ref.read(mapOriginControllerProvider.notifier).suspenderParaRegistro();
     ref.read(reportDraftControllerProvider.notifier).descartar();
     ref.read(reportSubmissionControllerProvider.notifier).reiniciar();
     context.go(AppRoutes.reportCapture);

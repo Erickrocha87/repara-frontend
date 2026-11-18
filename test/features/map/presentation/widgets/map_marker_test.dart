@@ -130,7 +130,10 @@ void main() {
 
     // O número aparece uma única vez (em "4 relatos"), não também pelo badge.
     final label = tester.getSemantics(find.byType(MapMarker)).label;
-    expect(label, 'Buraco na via, ${pluralRelatos(4)}, Encaminhada');
+    expect(
+      label,
+      'Buraco na via, ${pluralRelatos(4)}, Encaminhada; Demonstração',
+    );
     expect('4'.allMatches(label), hasLength(1));
     handle.dispose();
   });

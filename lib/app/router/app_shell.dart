@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
+import 'package:repara/features/map/application/map_origin_controller.dart';
 
 /// Shell das abas principais: corpo do ramo atual + bottom nav.
 ///
@@ -10,13 +12,40 @@ import 'package:repara/app/theme/typography.dart';
 /// páginas das abas medem só a área útil acima dela. As rotas do fluxo de
 /// registro e do detalhe de protocolo usam o navigator raiz e cobrem este
 /// shell inteiro, sem a nav.
-class AppShell extends StatelessWidget {
+///
+/// O `StatefulShellRoute.indexedStack` mantém a página do mapa montada ao
+/// trocar de aba. Para não deixar o GPS ligado com o mapa fora de vista (AC-12),
+/// sair da aba do mapa para a leitura da localização e voltar a retoma.
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({required this.navigationShell, super.key});
+
+  /// Índice do ramo do mapa.
+  static const int abaMapa = 0;
 
   final StatefulNavigationShell navigationShell;
 
   @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  @override
+  void didUpdateWidget(AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final antes = oldWidget.navigationShell.currentIndex;
+    final agora = widget.navigationShell.currentIndex;
+    if (antes == agora) return;
+    final origem = ref.read(mapOriginControllerProvider.notifier);
+    if (agora == AppShell.abaMapa) {
+      origem.retomar();
+    } else {
+      origem.parar();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final navigationShell = widget.navigationShell;
     return Scaffold(
       body: navigationShell,
       bottomNavigationBar: ReparaBottomNav(

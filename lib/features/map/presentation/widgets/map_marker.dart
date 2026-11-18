@@ -54,7 +54,7 @@ class MapMarker extends StatelessWidget {
     return Semantics(
       label:
           '${demand.tituloExibicao}, ${pluralRelatos(demand.relatos)}, '
-          '${statusSemanticLabel(demand.status)}',
+          '${statusSemanticLabel(demand.status)}; Demonstração',
       hint: 'Toque para selecionar esta demanda',
       button: true,
       selected: selected,

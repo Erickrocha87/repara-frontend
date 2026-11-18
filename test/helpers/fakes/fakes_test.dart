@@ -38,6 +38,33 @@ void main() {
       expect(pronto.toString(), isNot(contains('1.2345')));
     });
 
+    test('ouvintesAtivos conta as assinaturas vivas', () async {
+      final fake = FakeLocationService();
+      addTearDown(fake.fechar);
+      expect(fake.ouvintesAtivos, 0);
+
+      final sub1 = fake.observar().listen((_) {});
+      final sub2 = fake.observar().listen((_) {});
+      addTearDown(sub2.cancel);
+      await Future<void>.delayed(Duration.zero);
+      expect(fake.ouvintesAtivos, 2);
+
+      await sub1.cancel();
+      expect(fake.ouvintesAtivos, 1);
+    });
+
+    test('observar registra o argumento pedirPermissao', () async {
+      final fake = FakeLocationService();
+      addTearDown(fake.fechar);
+      final sub1 = fake.observar().listen((_) {});
+      final sub2 = fake.observar(pedirPermissao: false).listen((_) {});
+      addTearDown(sub1.cancel);
+      addTearDown(sub2.cancel);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.pedidosDePermissaoRecebidos, [true, false]);
+    });
+
     test('abrirConfiguracoes é contado', () async {
       final fake = FakeLocationService();
       addTearDown(fake.fechar);

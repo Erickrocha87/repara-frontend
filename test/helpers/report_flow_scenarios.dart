@@ -25,6 +25,7 @@ import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
+import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/application/report_providers.dart';
@@ -47,6 +48,7 @@ import 'package:repara/features/tracking/presentation/widgets/protocol_summary_c
 import 'fakes/fake_camera_session.dart';
 import 'fakes/fake_gallery_picker.dart';
 import 'fakes/fake_location_service.dart';
+import 'fakes/fake_tile_provider.dart';
 import 'test_screen.dart';
 
 /// PNG 1x1 válido: a foto "tirada" pelo fake e escolhida na galeria.
@@ -195,6 +197,8 @@ Future<_Ambiente> _abrirApp(
         cameraSessionProvider.overrideWithValue(camera),
         locationServiceProvider.overrideWithValue(location),
         galleryPickerProvider.overrideWithValue(gallery),
+        // Sem rede nos testes (AC-20).
+        mapTileSourceProvider.overrideWithValue(fakeTileSource()),
       ],
       child: const ReparaApp(),
     ),

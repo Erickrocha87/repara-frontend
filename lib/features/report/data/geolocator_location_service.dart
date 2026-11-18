@@ -27,9 +27,10 @@ class GeolocatorLocationService implements LocationService {
   bool _servicoDesligado = false;
 
   @override
-  Stream<LocationState> observar() {
+  Stream<LocationState> observar({bool pedirPermissao = true}) {
     final sessao = _SessaoDeLocalizacao(
       gateway: _gateway,
+      pedirPermissao: pedirPermissao,
       timeoutPrimeiraLeitura: timeoutPrimeiraLeitura,
       aoEmitir: (estado) =>
           _servicoDesligado = estado is LocationServicoDesligado,
@@ -50,6 +51,7 @@ class GeolocatorLocationService implements LocationService {
 class _SessaoDeLocalizacao {
   _SessaoDeLocalizacao({
     required this.gateway,
+    required this.pedirPermissao,
     required this.timeoutPrimeiraLeitura,
     required this.aoEmitir,
   }) {
@@ -60,6 +62,9 @@ class _SessaoDeLocalizacao {
   }
 
   final GeolocatorGateway gateway;
+
+  /// `false`: nunca chama `pedirPermissao` (só checa), como no `resumed`.
+  final bool pedirPermissao;
   final Duration timeoutPrimeiraLeitura;
   final void Function(LocationState) aoEmitir;
 
@@ -89,7 +94,7 @@ class _SessaoDeLocalizacao {
         atual != AppLifecycleState.hidden &&
         atual != AppLifecycleState.paused;
     _ciclo = AppLifecycleListener(onStateChange: _aoMudarCicloDeVida);
-    unawaited(_iniciar());
+    unawaited(_iniciar(podePedir: pedirPermissao));
   }
 
   Future<void> _aoCancelar() async {

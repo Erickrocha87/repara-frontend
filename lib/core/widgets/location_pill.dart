@@ -9,6 +9,10 @@ import 'package:repara/app/theme/tokens.dart';
 /// provided, so there is never a dead button. The label uses an [Expanded]
 /// slot and the pill grows vertically at large text scales instead of
 /// overflowing horizontally.
+///
+/// With a [badge] (for example a `DemoBadge`) it sits at the end of the label
+/// row, and the trailing action, if any, goes below it (the row would be too
+/// crowded for label, badge and action side by side).
 class LocationPill extends StatelessWidget {
   const LocationPill({
     super.key,
@@ -16,10 +20,14 @@ class LocationPill extends StatelessWidget {
     this.onTrailingTap,
     this.trailingLabel = 'Trocar',
     this.icon = Icons.explore_outlined,
+    this.badge,
   });
 
   /// Location/region label.
   final String label;
+
+  /// Optional badge shown after the label.
+  final Widget? badge;
 
   /// Optional trailing action; null hides the trailing button.
   final VoidCallback? onTrailingTap;
@@ -33,13 +41,18 @@ class LocationPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trailingTap = onTrailingTap;
+    final badgeWidget = badge;
     final scheme = Theme.of(context).colorScheme;
     // Com texto muito grande o botão tomaria quase toda a largura e o rótulo
     // viraria uma coluna de letras: nesse caso o botão desce para baixo do
     // rótulo.
     final stackAction =
         trailingTap != null &&
-        MediaQuery.textScalerOf(context).scale(1) > _stackActionTextScale;
+        (badgeWidget != null ||
+            MediaQuery.textScalerOf(context).scale(1) > _stackActionTextScale);
+    // O selo (e a ação, se desceu) vão numa linha própria, abaixo do rótulo:
+    // lado a lado com o rótulo estourariam a largura com texto grande.
+    final footer = stackAction || badgeWidget != null;
 
     final labelRow = Row(
       children: [
@@ -52,7 +65,7 @@ class LocationPill extends StatelessWidget {
           // quebrar em até duas linhas.
           child: Text(
             label,
-            maxLines: stackAction ? 2 : 1,
+            maxLines: footer ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodyLarge,
           ),
@@ -75,7 +88,7 @@ class LocationPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(ReparaRadii.selector),
         border: Border.all(color: scheme.outline, width: ReparaSizes.hairline),
       ),
-      child: stackAction
+      child: footer
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -83,12 +96,20 @@ class LocationPill extends StatelessWidget {
                   padding: const EdgeInsets.only(top: ReparaSpacing.xs),
                   child: labelRow,
                 ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: trailingTap,
-                    child: Text(trailingLabel),
-                  ),
+                Wrap(
+                  alignment: badgeWidget != null
+                      ? WrapAlignment.spaceBetween
+                      : WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: ReparaSpacing.xxs,
+                  children: [
+                    ?badgeWidget,
+                    if (stackAction)
+                      TextButton(
+                        onPressed: trailingTap,
+                        child: Text(trailingLabel),
+                      ),
+                  ],
                 ),
               ],
             )

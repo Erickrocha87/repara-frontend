@@ -91,6 +91,105 @@ void main() {
     expect(estados, [isA<LocationAdquirindo>()]);
   });
 
+  caso('pedirPermissao false: nunca pede e emite permissaoNegada', (
+    tester,
+  ) async {
+    gateway.permissao = PermissaoLocalizacao.negada;
+    gateway.permissaoAposPedido = PermissaoLocalizacao.concedida;
+    assinatura = servico.observar(pedirPermissao: false).listen(estados.add);
+    await tester.pump();
+
+    expect(estados, [
+      isA<LocationAdquirindo>(),
+      isA<LocationPermissaoNegada>(),
+    ]);
+    expect(gateway.pedidosDePermissao, 0);
+    expect(gateway.escutas, 0);
+  });
+
+  caso('pedirPermissao false com permissão concedida: lê posição', (
+    tester,
+  ) async {
+    gateway.permissao = PermissaoLocalizacao.concedida;
+    assinatura = servico.observar(pedirPermissao: false).listen(estados.add);
+    await tester.pump();
+
+    expect(gateway.pedidosDePermissao, 0);
+    expect(gateway.escutas, 1);
+    expect(estados, [isA<LocationAdquirindo>()]);
+  });
+
+  caso('pedirPermissao true explícito pede a permissão', (tester) async {
+    gateway.permissao = PermissaoLocalizacao.negada;
+    assinatura = servico.observar(pedirPermissao: true).listen(estados.add);
+    await tester.pump();
+
+    expect(gateway.pedidosDePermissao, 1);
+  });
+
+  caso('o padrão de observar pede a permissão', (tester) async {
+    gateway.permissao = PermissaoLocalizacao.negada;
+    assinatura = servico.observar().listen(estados.add);
+    await tester.pump();
+
+    expect(gateway.pedidosDePermissao, 1);
+  });
+
+  caso('pedirPermissao false com negada permanente: emite o estado sem pedir', (
+    tester,
+  ) async {
+    gateway.permissao = PermissaoLocalizacao.negadaPermanente;
+    assinatura = servico.observar(pedirPermissao: false).listen(estados.add);
+    await tester.pump();
+
+    expect(estados, [
+      isA<LocationAdquirindo>(),
+      isA<LocationPermissaoNegadaPermanente>(),
+    ]);
+    expect(gateway.pedidosDePermissao, 0);
+    expect(gateway.escutas, 0);
+  });
+
+  caso('pedirPermissao false com serviço desligado: emite o estado sem pedir', (
+    tester,
+  ) async {
+    gateway.ligado = false;
+    assinatura = servico.observar(pedirPermissao: false).listen(estados.add);
+    await tester.pump();
+
+    expect(estados, [
+      isA<LocationAdquirindo>(),
+      isA<LocationServicoDesligado>(),
+    ]);
+    expect(gateway.pedidosDePermissao, 0);
+    expect(gateway.escutas, 0);
+  });
+
+  caso('pedirPermissao false: negada, resumed e depois concedida emite posição '
+      'sem diálogo', (tester) async {
+    gateway.permissao = PermissaoLocalizacao.negada;
+    assinatura = servico.observar(pedirPermissao: false).listen(estados.add);
+    await tester.pump();
+    expect(estados.last, isA<LocationPermissaoNegada>());
+
+    mudarCiclo(tester, AppLifecycleState.inactive);
+    mudarCiclo(tester, AppLifecycleState.resumed);
+    await tester.pump();
+    expect(estados.last, isA<LocationPermissaoNegada>());
+    expect(gateway.pedidosDePermissao, 0);
+
+    gateway.permissao = PermissaoLocalizacao.concedida;
+    mudarCiclo(tester, AppLifecycleState.inactive);
+    mudarCiclo(tester, AppLifecycleState.resumed);
+    await tester.pump();
+    expect(gateway.escutas, 1);
+    gateway.emitir(_posicao);
+    await tester.pump();
+
+    expect(estados.last, isA<LocationPronto>());
+    expect(gateway.pedidosDePermissao, 0);
+  });
+
   caso('negada permanentemente: não pede e emite o estado', (tester) async {
     gateway.permissao = PermissaoLocalizacao.negadaPermanente;
     observar();

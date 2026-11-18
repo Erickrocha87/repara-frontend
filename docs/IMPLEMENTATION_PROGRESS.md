@@ -8,7 +8,8 @@
 
 ## Restrições ativas
 
-- **Sem backend.** Nada de HTTP, DTOs de rede, endpoints, auth ou regras de backend.
+- **Sem backend.** Nada de cliente de API, DTOs de rede, endpoints, auth ou regras de backend. A
+  única chamada de rede é o tile do mapa (OSM, só demonstração, ADR-005).
 - **Git:** o repositório existe (branch `main`). Commits e pushes só com pedido explícito
   do usuário.
 - **Dados de negócio mockados**; câmera, galeria e GPS reais (ADR-002), fakes só em testes.
@@ -57,22 +58,26 @@ Detalhes em `docs/ARCHITECTURE.md` e `docs/IMPLEMENTATION_SPEC.md` §6.3.
 
 A regra da spec (Summary) é que todo elemento sem fonte real leve o selo "Demonstração"
 (`DemoBadge`). Os elementos mock previstos são: confiança da categoria sugerida, semelhança e
-distância das duplicidades, fila, órgão e etapas do acompanhamento. O código de protocolo é `REP-DEMO-NNNNNN`, fictício. Regras reais de
+distância das duplicidades, fila, órgão e etapas do acompanhamento. As demandas do mapa são
+geradas ao redor da origem (posição do usuário ou região de demonstração) e levam o selo
+"Demonstração" no sheet e nos pinos. O código de protocolo é `REP-DEMO-NNNNNN`, fictício. Regras reais de
 semelhança, formato oficial do protocolo e opt-in de e-mail seguem UNKNOWN.
 
 ### Pendências
 
 - **Aparelho físico:** todo o `docs/DEVICE_CHECKLIST.md` está NÃO EXECUTADO: pedido e negação
   de permissão, "Abrir configurações", GPS desligado, flash, galeria, background e volta,
-  apagamento de temporários, TalkBack, e o iOS "Durante o uso".
+  apagamento de temporários, TalkBack, e o iOS "Durante o uso". Inclui a seção 11 (mapa real:
+  tiles no release, User-Agent, modo avião, localização do mapa, gestos e layout).
 - **iOS:** build não feito no Windows. Release precisa de `BYPASS_PERMISSION_LOCATION_ALWAYS=1
   flutter build ipa` (ADR-002). TestFlight sem ITMS-90683 ainda a conferir.
 - **Release Android:** `applicationId` ainda `com.example.repara`; `android:allowBackup` no
   default (true) (ADR-002).
 - **AC-10 (flash):** o controle sempre aparece (3 modos); "só se houver flash" é limitação a
   validar em aparelho (ADR-002).
-- **R-10:** pinos sobrepostos no mapa. Só o pino do topo da pilha é tocável; a lista continua
-  acessível. Tratamento previsto: escala ajustada à extensão das demandas.
+- **R-10:** pinos sobrepostos. O layout de demonstração é espaçado para zoom >= 16 (AC-17, teste
+  puro, fator 1,25 em `demo_layout.dart`); falta verificar em aparelho. Demandas reais futuras
+  seguem sem tratamento de cluster.
 - **R-11:** sheet do mapa em paisagem ou em faixa quase nula pode colapsar a zero; sem teste de
   paisagem.
 - **R-12:** se a localização for negada, desligada ou indisponível, obturador e galeria não
@@ -80,6 +85,32 @@ semelhança, formato oficial do protocolo e opt-in de e-mail seguem UNKNOWN.
 - **Testes:** `flutter test integration_test/report_flow_test.dart -d <dispositivo>` NOT RUN.
 - **Backend:** `docs/API_CONTRACT.md` segue sem endpoints. Os requisitos para o protocolo estão
   em ADR-004.
+
+## Iniciativa: mapa real navegável (tela 01)
+
+Fonte: `docs/specs/2026-11-17-mapa-real-navegavel.md` (ACs, Test plan, Progress e status da spec,
+que não mudam aqui). Aprovada pelo usuário (Q1 a Q8) em 2026-11-17.
+
+| Tarefas | Estado | Observação |
+|---|---|---|
+| T1 (pacotes, `INTERNET`, texto do iOS, ADR-005) | Concluído | `flutter_map` 8.3.2, `latlong2` 0.10.1; permissões do APK de release conferidas com `aapt2` |
+| T2 (`observar(pedirPermissao:)`) | Concluído | Mapa abre sem diálogo; captura sem mudança |
+| T3 (demandas de demonstração ao redor da origem) | Concluído | `demandasDemonstracaoAoRedor` em `demo_layout.dart`; AC-17 por teste puro |
+| T4 (`MapOriginController`) | Concluído | Estados selados; leitura única; `toString` sem coordenada |
+| T5 (fonte de tiles, `http` 1.6.0 direto) | Concluído | Cache em disco desligado; aviso de falha real; `http` aprovado em 2026-11-18 |
+| T6 (`ReparaMapView`) | Concluído | Atribuição, controles, aviso de tiles, pinos na coordenada |
+| T7 (integração na `MapPage`, seletor removido) | Concluído | `selectedRegionProvider`, `mockRegions` e `LocationPickerSheet` removidos |
+| T8 (docs e checklist de aparelho) | Concluído nesta atualização | Checklist seção 11 NÃO EXECUTADO |
+
+Pendências:
+- Revisão final (`reviewer` e `security-reviewer`) e verificação em aparelho antes de `done` (spec,
+  Rollout). A re-revisão da rodada de correções de T6/T7 segue pendente (spec, Progress).
+- Gates com build e conferência de permissões do APK (AC-21): repetir na rodada final.
+- Tiles OSM só para demonstração. Provedor com chave para o release (Q2) e troca do
+  `applicationId` (Q8) seguem em aberto.
+- Decisão de produto: CTA "Registrar" oculto com o sheet expandido em telas apertadas (confirmar).
+- Limitação conhecida (ADR-005): com `silenceExceptions`, o `errorTileCallback` do flutter_map não
+  dispara para falhas de rede reais; o aviso de tiles vem do cliente HTTP embrulhado.
 
 ## Fase 0 — o que foi feito
 

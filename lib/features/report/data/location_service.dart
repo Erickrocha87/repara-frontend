@@ -88,7 +88,12 @@ abstract interface class LocationService {
   /// (T10) deve cancelar a assinatura quando o rascunho fixar a coordenada e
   /// ao sair da tela. Alvos: Android e iOS; web e desktop não são alvos da
   /// captura (sem localização/câmera utilizáveis ali).
-  Stream<LocationState> observar();
+  ///
+  /// Com [pedirPermissao] `false` nunca abre o diálogo de permissão do SO:
+  /// sem permissão concedida emite [LocationPermissaoNegada] (ou
+  /// [LocationPermissaoNegadaPermanente]); com permissão já concedida segue
+  /// normalmente.
+  Stream<LocationState> observar({bool pedirPermissao = true});
 
   /// Abre as configurações do sistema (permissão ou serviço de localização).
   Future<void> abrirConfiguracoes();

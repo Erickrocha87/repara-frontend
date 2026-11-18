@@ -17,6 +17,7 @@ import 'package:repara/features/tracking/application/tracking_providers.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 
+import '../../../../helpers/map_overrides.dart';
 import '../../../../helpers/test_screen.dart';
 
 const _novo = 'REP-DEMO-000002';
@@ -41,6 +42,8 @@ Future<ProviderContainer> _open(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // Sem rede nem plugin de localização (AC-20): tiles e GPS falsos.
+        ...overridesDoMapa(),
         reparaRepositoryProvider.overrideWithValue(
           MockReparaRepository(defaultDelay: Duration.zero),
         ),

@@ -1,3 +1,4 @@
+import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/data/mock/registro_mock.dart';
@@ -55,10 +56,10 @@ final class MockReparaRepository implements ReparaRepository {
     switch (scenario) {
       case MockScenario.success:
         if (defaultDelay == Duration.zero) {
-          return List.unmodifiable(kFixturesDemandas);
+          return demandasDemonstracaoAoRedor(centro, raioMetros);
         }
         await Future<void>.delayed(defaultDelay);
-        return List.unmodifiable(kFixturesDemandas);
+        return demandasDemonstracaoAoRedor(centro, raioMetros);
 
       case MockScenario.empty:
         if (defaultDelay == Duration.zero) {
@@ -84,7 +85,7 @@ final class MockReparaRepository implements ReparaRepository {
 
       case MockScenario.slow:
         await Future<void>.delayed(const Duration(seconds: 2));
-        return List.unmodifiable(kFixturesDemandas);
+        return demandasDemonstracaoAoRedor(centro, raioMetros);
     }
   }
 

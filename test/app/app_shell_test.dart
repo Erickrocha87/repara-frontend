@@ -3,26 +3,36 @@
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/tokens.dart';
+import 'package:repara/core/widgets/location_pill.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
+import 'package:repara/features/map/application/map_origin_controller.dart';
+import 'package:repara/features/map/application/map_origin_state.dart';
+import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/map/presentation/widgets/demand_card.dart';
 import 'package:repara/features/map/presentation/widgets/map_marker.dart';
 import 'package:repara/features/map/presentation/widgets/nearby_demands_sheet.dart';
 import 'package:repara/features/report/application/report_providers.dart';
+import 'package:repara/features/report/data/location_service.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 
+import '../helpers/fakes/fake_location_service.dart';
+import '../helpers/fakes/fake_tile_provider.dart';
+import '../helpers/map_overrides.dart';
 import '../helpers/test_screen.dart';
 
 Future<void> _pump(
@@ -31,11 +41,20 @@ Future<void> _pump(
   Size screen = kPhoneScreen,
   double textScale = 1.0,
   List<Override> overrides = const <Override>[],
+  FakeLocationService? location,
+  LocationState? leitura = kLeituraDeTeste,
+  MapTileSource? tileSource,
 }) async {
   useTestScreen(tester, size: screen, textScale: textScale);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // Sem rede nem plugin de localização (AC-20): tiles e GPS falsos.
+        ...overridesDoMapa(
+          leitura: leitura,
+          location: location,
+          tileSource: tileSource,
+        ),
         ...overrides,
         reparaRepositoryProvider.overrideWithValue(
           MockReparaRepository(
@@ -56,6 +75,42 @@ Future<void> _pump(
 bool _isSelected(WidgetTester tester, Finder tab) =>
     tester.getSemantics(tab).getSemanticsData().flagsCollection.isSelected ==
     Tristate.isTrue;
+
+/// Toca num pino que está inteiro na faixa livre do mapa (abaixo do pill,
+/// acima do CTA e do sheet, fora da coluna de controles) e devolve o id da
+/// demanda. O mapa só desenha os pinos que cabem na tela, então nem todos
+/// existem na árvore.
+Future<String> _selecionarUmPino(WidgetTester tester) async {
+  final pillBottom = tester.getRect(find.byType(LocationPill)).bottom;
+  final sheetTop = tester
+      .getRect(
+        find.ancestor(
+          of: find.byType(NearbyDemandsSheet),
+          matching: find.byType(AnimatedContainer),
+        ),
+      )
+      .top;
+  final cta = tester.getRect(find.byKey(MapPage.registerCtaKey));
+  final screenWidth = tester.view.physicalSize.width;
+  final livres = tester.widgetList<MapMarker>(find.byType(MapMarker)).where((
+    m,
+  ) {
+    final r = tester.getRect(find.byWidget(m));
+    return r.top >= pillBottom &&
+        r.bottom <= sheetTop &&
+        r.right <= screenWidth - 72 &&
+        !r.overlaps(cta);
+  });
+  expect(livres, isNotEmpty);
+  final marker = livres.first;
+  await tester.tapAt(tester.getRect(find.byWidget(marker)).center);
+  await tester.pumpAndSettle();
+  return marker.demand.id;
+}
+
+/// Câmera do mapa da tela.
+MapCamera _camera(WidgetTester tester) =>
+    tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera;
 
 final _nav = find.byType(NavigationBar);
 final _mapTab = find.widgetWithText(NavigationDestination, 'Mapa');
@@ -105,29 +160,30 @@ void main() {
     }
   });
 
-  testWidgets('trocar de aba e voltar preserva a região e a seleção do mapa', (
+  testWidgets('trocar de aba e voltar preserva a origem e a seleção do mapa', (
     WidgetTester tester,
   ) async {
     await _pump(tester);
+    // Com a posição do usuário o pill mostra "Perto de você".
+    expect(find.text(MapPage.pillUsuario), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MapPage)),
+    );
+    final origemAntes = container.read(mapOriginControllerProvider);
+    expect(origemAntes, isA<MapNoUsuario>());
+    expect((origemAntes as MapNoUsuario).origem, kLeituraDeTeste.coordenada);
 
-    // Região diferente da padrão.
-    await tester.tap(find.text('Trocar'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Porto Alegre · Bela Vista'));
-    await tester.pumpAndSettle();
-
-    // Seleciona o pino do topo da pilha (o último, sempre tocável).
-    final marker = tester.widgetList<MapMarker>(find.byType(MapMarker)).last;
-    final id = marker.demand.id;
-    final rect = tester.getRect(find.byWidget(marker));
-    await tester.tapAt(rect.topLeft + const Offset(24, 21));
-    await tester.pumpAndSettle();
+    final id = await _selecionarUmPino(tester);
     bool isSelected() => tester
         .widget<MapMarker>(
-          find.byWidgetPredicate((w) => w is MapMarker && w.demand.id == id),
+          find.byWidgetPredicate(
+            (w) => w is MapMarker && w.demand.id == id,
+            skipOffstage: false,
+          ),
         )
         .selected;
     expect(isSelected(), isTrue);
+    final cameraAntes = _camera(tester);
 
     await tester.tap(_protocolsTab);
     await tester.pumpAndSettle();
@@ -136,29 +192,337 @@ void main() {
     await tester.tap(_mapTab);
     await tester.pumpAndSettle();
 
-    expect(find.text('Porto Alegre · Bela Vista'), findsOneWidget);
-    expect(find.text('Porto Alegre · Centro Histórico'), findsNothing);
+    // A origem é a mesma (não voltou a "aguardando" nem foi relida) e a
+    // câmera ficou onde estava.
+    expect(container.read(mapOriginControllerProvider), origemAntes);
+    expect(_camera(tester).center, cameraAntes.center);
+    expect(_camera(tester).zoom, cameraAntes.zoom);
+    expect(find.text(MapPage.pillUsuario), findsOneWidget);
     expect(isSelected(), isTrue);
   });
 
-  testWidgets('tocar na aba atual mantém a região e a seleção do mapa', (
+  group('leitura da localização ao trocar de aba (Security M1)', () {
+    testWidgets('sair da aba do mapa para a leitura e voltar a retoma', (
+      WidgetTester tester,
+    ) async {
+      final location = FakeLocationService();
+      addTearDown(location.fechar);
+      await _pump(tester, location: location, leitura: null);
+      expect(location.ouvintesAtivos, 1);
+
+      await tester.tap(_protocolsTab);
+      await tester.pumpAndSettle();
+      expect(find.byType(MyProtocolsPage), findsOneWidget);
+      // A MapPage segue montada (indexedStack), mas sem GPS.
+      expect(find.byType(MapPage, skipOffstage: false), findsOneWidget);
+      expect(location.ouvintesAtivos, 0);
+
+      await tester.tap(_mapTab);
+      await tester.pumpAndSettle();
+      expect(location.ouvintesAtivos, 1);
+      expect(location.pedidosDePermissaoRecebidos, [false, false]);
+
+      // A posição que chega depois da volta tira o mapa do aguardo.
+      location.emitir(kLeituraDeTeste);
+      await tester.pumpAndSettle();
+      expect(find.text(MapPage.pillUsuario), findsOneWidget);
+    });
+
+    testWidgets('com o usuário posicionado a volta não assina de novo', (
+      WidgetTester tester,
+    ) async {
+      final location = FakeLocationService(inicial: kLeituraDeTeste);
+      addTearDown(location.fechar);
+      await _pump(tester, location: location);
+      expect(location.ouvintesAtivos, 0);
+
+      await tester.tap(_protocolsTab);
+      await tester.pumpAndSettle();
+      await tester.tap(_mapTab);
+      await tester.pumpAndSettle();
+
+      expect(location.ouvintesAtivos, 0);
+      expect(location.pedidosDePermissaoRecebidos, [false]);
+    });
+
+    testWidgets('quem disse "Agora não" continua sem leitura na volta', (
+      WidgetTester tester,
+    ) async {
+      final location = FakeLocationService(
+        inicial: const LocationPermissaoNegada(),
+      );
+      addTearDown(location.fechar);
+      await _pump(tester, location: location);
+      // O cartão rola quando a faixa livre é curta: leva o botão à vista.
+      await tester.ensureVisible(find.text('Agora não'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Agora não'));
+      await tester.pumpAndSettle();
+      expect(location.ouvintesAtivos, 0);
+
+      await tester.tap(_protocolsTab);
+      await tester.pumpAndSettle();
+      await tester.tap(_mapTab);
+      await tester.pumpAndSettle();
+
+      expect(location.ouvintesAtivos, 0);
+      expect(location.pedidosDePermissaoRecebidos, [false]);
+    });
+
+    testWidgets('"Registrar ocorrência" em Meus protocolos mantém o mapa sem '
+        'leitura por baixo do fluxo e a volta ao mapa retoma (Security M-1)', (
+      WidgetTester tester,
+    ) async {
+      final location = FakeLocationService();
+      addTearDown(location.fechar);
+      await _pump(tester, location: location, leitura: null);
+      await tester.tap(_protocolsTab);
+      await tester.pumpAndSettle();
+      expect(location.ouvintesAtivos, 0);
+
+      await tester.tap(find.byKey(MyProtocolsPage.registerKey));
+      await tester.pumpAndSettle();
+
+      // A aba do mapa voltou a ser a ativa por baixo do fluxo, sem GPS.
+      expect(find.byType(CapturePage), findsOneWidget);
+      expect(location.ouvintesAtivos, 0);
+      expect(location.pedidosDePermissaoRecebidos, [false]);
+
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MapPage), findsOneWidget);
+      expect(location.ouvintesAtivos, 1);
+      expect(location.pedidosDePermissaoRecebidos, [false, false]);
+    });
+
+    testWidgets('registro, depois /protocolos e a aba Mapa: retoma uma vez só '
+        '(L-1)', (WidgetTester tester) async {
+      final location = FakeLocationService();
+      addTearDown(location.fechar);
+      await _pump(tester, location: location, leitura: null);
+
+      await tester.tap(find.byKey(MapPage.registerCtaKey));
+      await tester.pumpAndSettle();
+      expect(location.ouvintesAtivos, 0);
+
+      GoRouter.of(tester.element(find.byType(CapturePage)))
+          .go(AppRoutes.protocolos);
+      await tester.pumpAndSettle();
+      expect(find.byType(MyProtocolsPage), findsOneWidget);
+      expect(location.ouvintesAtivos, 0);
+
+      await tester.tap(_mapTab);
+      await tester.pumpAndSettle();
+
+      expect(location.ouvintesAtivos, 1);
+      expect(location.pedidosDePermissaoRecebidos, [false, false]);
+    });
+
+    testWidgets(
+      'app em /protocolos: "Registrar" antes de o ramo do mapa existir '
+      'mantém a leitura desligada e a volta retoma (M-1)',
+      (WidgetTester tester) async {
+        final location = FakeLocationService();
+        addTearDown(location.fechar);
+        await _pump(
+          tester,
+          initialLocation: AppRoutes.protocolos,
+          location: location,
+          leitura: null,
+        );
+        expect(location.ouvintesAtivos, 0);
+
+        await tester.tap(find.byKey(MyProtocolsPage.registerKey));
+        await tester.pumpAndSettle();
+
+        // O ramo do mapa nasce por baixo da captura, mas não liga o GPS.
+        expect(find.byType(CapturePage), findsOneWidget);
+        expect(location.ouvintesAtivos, 0);
+
+        await tester.tap(find.text('Cancelar'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MapPage), findsOneWidget);
+        expect(location.ouvintesAtivos, 1);
+      },
+    );
+
+    testWidgets('cold start em /report/capture: o mapa não liga o GPS por '
+        'baixo da captura e a saída do fluxo retoma (L1)', (
+      WidgetTester tester,
+    ) async {
+      final location = FakeLocationService();
+      addTearDown(location.fechar);
+      await _pump(
+        tester,
+        initialLocation: AppRoutes.reportCapture,
+        location: location,
+        leitura: null,
+      );
+
+      expect(find.byType(CapturePage), findsOneWidget);
+      expect(location.ouvintesAtivos, 0);
+
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MapPage), findsOneWidget);
+      expect(location.ouvintesAtivos, 1);
+    });
+
+    testWidgets('flag presa: suspender sem navegar ao fluxo e mudar de rota '
+        'libera a retomada (L2)', (WidgetTester tester) async {
+      final location = FakeLocationService();
+      addTearDown(location.fechar);
+      await _pump(tester, location: location, leitura: null);
+      expect(location.ouvintesAtivos, 1);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MapPage)),
+      );
+      final origem = container.read(mapOriginControllerProvider.notifier);
+
+      origem.suspenderParaRegistro();
+      expect(origem.emRegistro, isTrue);
+      expect(location.ouvintesAtivos, 0);
+
+      GoRouter.of(tester.element(find.byType(MapPage)))
+          .go(AppRoutes.protocolos);
+      await tester.pumpAndSettle();
+      expect(origem.emRegistro, isFalse);
+
+      await tester.tap(_mapTab);
+      await tester.pumpAndSettle();
+      expect(location.ouvintesAtivos, 1);
+    });
+
+    testWidgets(
+      'flag presa: "Tentar de novo" com o mapa à vista limpa a flag e '
+      'volta a ler (L2)',
+      (WidgetTester tester) async {
+        final location = FakeLocationService(
+          inicial: const LocationIndisponivel(),
+        );
+        addTearDown(location.fechar);
+        await _pump(tester, location: location, leitura: null);
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(MapPage)),
+        );
+        final origem = container.read(mapOriginControllerProvider.notifier);
+        origem.suspenderParaRegistro();
+        expect(origem.emRegistro, isTrue);
+
+        final tentar = find.text('Tentar de novo');
+        await tester.ensureVisible(tentar);
+        await tester.pumpAndSettle();
+        await tester.tap(tentar);
+        await tester.pump();
+
+        expect(origem.emRegistro, isFalse);
+        // A leitura recomeçou (o fake devolve "indisponível" na hora).
+        expect(location.pedidosDePermissaoRecebidos, [false, false]);
+      },
+    );
+
+    testWidgets('tocar na aba atual não mexe na leitura', (
+      WidgetTester tester,
+    ) async {
+      final location = FakeLocationService();
+      addTearDown(location.fechar);
+      await _pump(tester, location: location, leitura: null);
+      expect(location.ouvintesAtivos, 1);
+
+      await tester.tap(_mapTab);
+      await tester.pumpAndSettle();
+
+      expect(location.ouvintesAtivos, 1);
+      expect(location.pedidosDePermissaoRecebidos, [false]);
+    });
+  });
+
+  testWidgets('com a aba do mapa oculta, girar a tela não pede tiles (Security '
+      'L-3)', (WidgetTester tester) async {
+    final provedores = <FakeTileProvider>[];
+    int pedidos() => provedores.fold(0, (soma, p) => soma + p.pedidos);
+    await _pump(
+      tester,
+      tileSource: fakeTileSource(
+        criarTileProvider: () {
+          final provider = FakeTileProvider();
+          provedores.add(provider);
+          return provider;
+        },
+      ),
+    );
+    expect(pedidos(), greaterThan(0));
+
+    await tester.tap(_protocolsTab);
+    await tester.pumpAndSettle();
+    final antes = pedidos();
+
+    // Rotação com o mapa oculto (indexedStack).
+    useTestScreen(tester, size: Size(kPhoneScreen.height, kPhoneScreen.width));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MyProtocolsPage), findsOneWidget);
+    expect(pedidos(), antes);
+  });
+
+  testWidgets('voltar à aba do mapa depois de girar a tela: sem overflow e o '
+      'mapa no novo tamanho', (WidgetTester tester) async {
+    await _pump(tester);
+    await tester.tap(_protocolsTab);
+    await tester.pumpAndSettle();
+
+    final paisagem = Size(kPhoneScreen.height, kPhoneScreen.width);
+    useTestScreen(tester, size: paisagem);
+    await tester.pumpAndSettle();
+
+    await tester.tap(_mapTab);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(FlutterMap)).width, paisagem.width);
+  });
+
+  testWidgets('com o registro aberto por cima, girar a tela não pede tiles ao '
+      'mapa congelado', (WidgetTester tester) async {
+    final provedores = <FakeTileProvider>[];
+    int pedidos() => provedores.fold(0, (soma, p) => soma + p.pedidos);
+    await _pump(
+      tester,
+      tileSource: fakeTileSource(
+        criarTileProvider: () {
+          final provider = FakeTileProvider();
+          provedores.add(provider);
+          return provider;
+        },
+      ),
+    );
+    await tester.tap(find.byKey(MapPage.registerCtaKey));
+    await tester.pumpAndSettle();
+    expect(find.byType(CapturePage), findsOneWidget);
+    final antes = pedidos();
+
+    useTestScreen(tester, size: Size(kPhoneScreen.height, kPhoneScreen.width));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CapturePage), findsOneWidget);
+    expect(pedidos(), antes);
+  });
+
+  testWidgets('tocar na aba atual mantém a origem e a seleção do mapa', (
     WidgetTester tester,
   ) async {
     await _pump(tester);
 
-    await tester.tap(find.text('Trocar'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Porto Alegre · Bela Vista'));
-    await tester.pumpAndSettle();
-
-    final marker = tester.widgetList<MapMarker>(find.byType(MapMarker)).last;
-    final id = marker.demand.id;
-    final rect = tester.getRect(find.byWidget(marker));
-    await tester.tapAt(rect.topLeft + const Offset(24, 21));
-    await tester.pumpAndSettle();
+    final id = await _selecionarUmPino(tester);
     bool isSelected() => tester
         .widget<MapMarker>(
-          find.byWidgetPredicate((w) => w is MapMarker && w.demand.id == id),
+          find.byWidgetPredicate(
+            (w) => w is MapMarker && w.demand.id == id,
+            skipOffstage: false,
+          ),
         )
         .selected;
     expect(isSelected(), isTrue);
@@ -168,8 +532,7 @@ void main() {
 
     expect(find.byType(MapPage), findsOneWidget);
     expect(_isSelected(tester, _mapTab), isTrue);
-    expect(find.text('Porto Alegre · Bela Vista'), findsOneWidget);
-    expect(find.text('Porto Alegre · Centro Histórico'), findsNothing);
+    expect(find.text(MapPage.pillUsuario), findsOneWidget);
     expect(isSelected(), isTrue);
   });
 

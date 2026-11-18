@@ -5,8 +5,6 @@ import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
-import 'package:repara/features/map/domain/map_region.dart';
-import 'package:repara/features/map/domain/mock_regions.dart';
 
 /// Provider que expõe o [MockScenario] derivado do [AppConfig] compilado.
 ///
@@ -36,28 +34,6 @@ final reparaRepositoryProvider = Provider<ReparaRepository>((ref) {
 final categoriasProvider = FutureProvider.autoDispose<List<Categoria>>((ref) {
   return ref.watch(reparaRepositoryProvider).categorias();
 }, retry: (_, _) => null);
-
-/// Provider da região do mapa selecionada pelo usuário.
-///
-/// Valor inicial: [mockRegions.first] (Porto Alegre · Centro Histórico).
-/// Usa [NotifierProvider] porque [StateProvider] não está no barrel público
-/// do flutter_riverpod 3.5 (está em riverpod/legacy.dart).
-final selectedRegionProvider =
-    NotifierProvider<_SelectedRegionNotifier, MapRegion>(
-      _SelectedRegionNotifier.new,
-    );
-
-class _SelectedRegionNotifier extends Notifier<MapRegion> {
-  @override
-  MapRegion build() => mockRegions.first;
-
-  /// Seleciona [region]; escolher a região já ativa não notifica ninguém (e
-  /// portanto não recarrega as demandas).
-  void select(MapRegion region) {
-    if (region == state) return;
-    state = region;
-  }
-}
 
 /// Provider do controller de demandas próximas.
 final nearbyDemandsControllerProvider =
