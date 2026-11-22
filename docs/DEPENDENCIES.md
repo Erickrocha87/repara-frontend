@@ -29,10 +29,15 @@ from `pubspec.lock`, not only `pubspec.yaml` constraints.
 | `mocktail` | 1.0.5 | dev | Approved deviation, see below. |
 | `integration_test` | SDK | dev | Registered for later phases; no integration tests yet. |
 
-Assets, not packages: `assets/fonts/Sora.ttf` (SIL OFL) is registered as the `Sora`
-font family in the `pubspec.yaml` `fonts:` section and selected with `fontVariations`
-in `lib/app/theme/typography.dart` (variable font weight), not installed as a font
-package.
+Assets, not packages: `assets/fonts/Figtree-Variable.ttf` (SIL OFL 1.1) is registered as the
+`Figtree` font family in the `pubspec.yaml` `fonts:` section (weights 400, 500, 600, 700, 800,
+all pointing to the same variable file) and selected with `fontVariations` in
+`lib/app/theme/typography.dart` (variable font weight), not installed as a font package.
+The license text is in `assets/fonts/OFL-Figtree.txt` (copyright: The Figtree Project Authors,
+https://github.com/erikdkennedy/figtree). Source: `ofl/figtree/Figtree[wght].ttf` in
+google/fonts (`main`, downloaded 2026-11-19; the static per-weight files are not published
+there). Sora was replaced by Figtree on 2026-11-19 (spec `2026-11-18-redesign-cidadao-mapa`,
+Q3, approved by the user); `assets/fonts/Sora.ttf` was removed.
 
 Deliberately not added: `dio`/`http` (no backend; no speculative endpoints),
 `json_serializable`/`freezed` (no network serialization yet), `flutter_secure_storage`
@@ -155,3 +160,36 @@ Explicitly approved by the user (2026-11-18). `flutter pub add http` only promot
 | `http` | 1.6.0 (`^1.6.0`) | direct, runtime (tests also use `package:http/testing.dart`) | `flutter_map`'s `NetworkTileProvider` accepts an `http.Client`; the app wraps it (`map_tile_source.dart`) to detect real tile failures, because `silenceExceptions` hides them from `errorTileCallback`. Already pulled in by `flutter_map`, so no new transitive weight. Alternative: not silencing errors, rejected because `flutter_map` then calls `debugPrint` with the tile URL. | BSD-3-Clause (Dart project authors; `LICENSE` of `http-1.6.0` in the pub cache) |
 
 This is the first HTTP client import in the app code, used for map tiles only (no backend, no API calls).
+
+## Added 2026-11-19 (spec `2026-11-18-redesign-cidadao-mapa` T14, AC-17): external service MapTiler (no new package)
+
+Approved by the user (Q1, 2026-11-19). No `pubspec.yaml` change: the same `flutter_map` + `http` stack requests raster tiles from MapTiler when `--dart-define=MAP_TILE_KEY=<key>` is set; without it the app falls back to the OSM demo tiles.
+
+| Item | Detail |
+|---|---|
+| Purpose | Raster map tiles, style "Streets v2" (`streets-v2`; trocado de Pastel para Streets v2 por decisao do usuario em 2026-11-19 (pastel ficou sem vida)); the same key is planned for geocoding (T17). |
+| URL (verified in docs.maptiler.com/cloud/api/maps/) | `https://api.maptiler.com/maps/{mapId}/{tileSize}/{z}/{x}/{y}{scale}.{format}?key=KEY`; documented `tileSize` is `256`, `scale` is optional `@2x`. The app uses `.../streets-v2/256/{z}/{x}/{y}{r}.png?key=...` (`{r}` becomes `@2x` when the screen pixel ratio is >= 2). The page's examples use `streets-v4`; the id `streets-v2` is NOT mentioned on that page (UNKNOWN until a real request with the key succeeds: device/manual check; the Pastel id was verified with a real request on 2026-11-19, but the new style has NOT been). |
+| Max zoom | UNKNOWN for raster; the app keeps 19 (same as OSM). |
+| Data sent to MapTiler | MapTiler receives, per tile request: z/x/y (at street-level zoom this reveals the user's approximate location as soon as the map opens), the device IP, the `User-Agent` and the API key. Nothing else (no user id, no demand data). Disk cache is off. The release privacy notice MUST say so. |
+| Key | Compile-time `--dart-define`; the key is PUBLIC: it is extractable from the APK. Restricting it by origin or app does NOT protect it on native clients (Dart `HttpClient` sends no `Origin`/`Referer`; `User-Agent` is spoofable), so do not rely on that. Mitigations: a dedicated key per app and per environment, limited to the services needed; hard quota cap plus usage alerts; a documented rotation procedure (new key per release, revoke the old one); a SEPARATE key for geocoding (T17); and for production, proxy tiles and geocoding through the backend so no key ships in the app. Never committed, logged, or in `toString`/errors. `MapTileSource` also keeps `silenceExceptions` true and `fallbackUrl` null, and refuses redirects, so the key URL never reaches `flutter_map` logs or another host. |
+| Fallback (L5, product decision to revisit) | Without `MAP_TILE_KEY` the app ships OSM demo tiles. A release build without the key therefore conflicts with the OSMF tile policy: release builds MUST pass the key. |
+| Attribution (docs.maptiler.com/guides/map-design/attribution/add-attribution/) | Text on every map: "© MapTiler" (link `https://www.maptiler.com/copyright/`) and "© OpenStreetMap contributors" (link `https://www.openstreetmap.org/copyright`). Free accounts also need the MapTiler logo (`https://api.maptiler.com/resources/logo.svg`, link `https://www.maptiler.com`). The app shows the text but the links are NOT tappable and the logo is NOT shown yet: the app has no link-opening package and adding one needs approval. Which plan the account uses is UNKNOWN. |
+| Terms to review | MapTiler Cloud terms (maptiler.com/terms/cloud/): quotas, caching, commercial use, privacy notice before release. |
+| Alternatives considered | OSM standard tiles (demo only, ADR-005), Stadia, CARTO, Mapbox: not chosen by the user. |
+
+## Added 2026-11-19 (spec `2026-11-18-redesign-cidadao-mapa` T17, AC-22): MapTiler geocoding (no new package)
+
+Approved by the user (Q2). No `pubspec.yaml` change: `MapTilerGeocodingSource` (`lib/features/map/data/maptiler_geocoding_source.dart`) uses the existing `http` package. It is the only place that knows the URL and the key.
+
+| Item | Detail |
+|---|---|
+| Purpose | Address / neighborhood search on the map (design m02 "Buscar endereço ou bairro"). |
+| Endpoint (verified in docs.maptiler.com/cloud/api/geocoding/, 2026-11-19) | `GET https://api.maptiler.com/geocoding/{query}.json?key=KEY`. Query params used: `language=pt`, `country=br`, `limit=5`, `autocomplete=true`, `proximity=lon,lat` (only when the map camera is ready). Documented but unused: `bbox`, `types`, `excludeTypes`, `fuzzyMatch`, `worldview`. The page also lists an EU endpoint (not used). |
+| Response (verified) | GeoJSON `FeatureCollection` with `features[]` carrying `text`, `place_name`, `center`, `bbox`, `geometry`, `place_type`, `relevance`, `context`, plus top-level `attribution` (HTML links to MapTiler and OSM). The app reads only `text`, `place_name`, `center`, `bbox`; unknown fields are ignored; features without a valid `center` are dropped. |
+| Status codes | Documented: 200, 400 (query too long or invalid params), 403 (key missing, invalid or restricted). 429 is NOT mentioned on that page; the app maps 429 to "limit exceeded" defensively. Any other non-200 (including 3xx, never followed) becomes "unavailable"; network errors and timeouts (8 s) become "no connection". |
+| UNKNOWN (not stated on the page) | Exact order and meaning of `center` (`[lon, lat]` inferred from the example and from `proximity`) and of `bbox` (assumed GeoJSON `[west, south, east, north]`; invalid or inverted boxes are discarded); whether `pt` is an accepted `language` value (list truncated); accepted format of `country` (lowercase `br` assumed); maximum query length; rate limits; per-request billing and quota of the plan; whether storing or caching results is restricted (only note: feature ids are not stable across re-indexing, and the app stores nothing). Terms: maptiler.com/terms/cloud/ (not reviewed). |
+| Data sent to MapTiler per search | The typed text (the person's own query, possibly an address), `proximity` (the centre of the map area already shown, rounded to 3 decimals, about 100 m; never the raw GPS reading unless it is the camera centre), the device IP, the `User-Agent` and the API key. Nothing else. The release privacy notice MUST say so. |
+| Privacy controls | Minimum 3 characters, 450 ms debounce, one request in flight, stale responses discarded (generation token). The text is never logged, stored, cached or kept as history; keyboard suggestions and autocorrect are off in the field. Failures carry no URL, key, text or coordinate. No redirect is followed (the URL carries the key). |
+| Key | `GEOCODING_KEY` (`--dart-define`), optional and validated like `MAP_TILE_KEY`; without it the app falls back to `MAP_TILE_KEY`; with neither, the search field is HIDDEN (no fake or disabled field). The key is public in the binary (see the tiles table above): use a SEPARATE key limited to geocoding in production, and proxy through the backend before a public release. |
+| Attribution | Each response includes an `attribution` field (MapTiler and OSM). The app shows "© MapTiler © OpenStreetMap contributors" at the bottom of the results list. The links are not tappable (no link-opening package, see tiles). |
+| How to run | `flutter run --dart-define=MAP_TILE_KEY=<key>` (the same key also feeds the search) or, with a separate key, add `--dart-define=GEOCODING_KEY=<key>`. Never commit the key. |

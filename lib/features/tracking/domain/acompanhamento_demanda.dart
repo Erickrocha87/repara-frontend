@@ -23,8 +23,8 @@ enum EtapaAcompanhamento { aberta, confirmada, encaminhada, resolvida }
 
 /// Um passo da timeline.
 ///
-/// DEMONSTRAÇÃO: [data] e [orgao] são inventados pelo mock; a UI deve rotular
-/// [orgao] (e a etapa Confirmada) com o selo "Demonstração". Um passo ainda não
+/// DEMONSTRAÇÃO: [data] e [orgao] são inventados pelo mock (sem selo visual na
+/// UI). Um passo ainda não
 /// alcançado ([alcancada] falso) não tem data nem órgão.
 final class PassoAcompanhamento {
   const PassoAcompanhamento({
@@ -50,8 +50,8 @@ final class PassoAcompanhamento {
 /// Sem coordenadas, foto nem descrição: só o que a tela de acompanhamento
 /// mostra (privacidade, ADR-004).
 ///
-/// Campos de DEMONSTRAÇÃO, que a UI rotula com o selo "Demonstração" (o
-/// backend não existe e nada disto é contrato): [posicaoNaFila], a etapa
+/// Campos de DEMONSTRAÇÃO, sem selo visual na UI (o backend não existe e nada
+/// disto é contrato): [posicaoNaFila], a etapa
 /// [EtapaAcompanhamento.confirmada], o `orgao` e as datas dos [timeline].
 /// [codigo], [categoria], [status], [relatos] e [diasEmAberto] seguem a
 /// demanda ligada ao protocolo (inclusive a existente, quando o relato foi

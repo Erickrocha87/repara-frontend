@@ -1,7 +1,7 @@
 /// Grau de semelhança entre o rascunho e uma demanda já existente.
 ///
 /// UNKNOWN do backend: a regra que define "alta" e "média" não é conhecida.
-/// Os valores gerados pelo mock são de demonstração (a UI mostra `DemoBadge`).
+/// Os valores gerados pelo mock são de demonstração (sem selo visual na UI).
 enum Semelhanca { alta, media }
 
 /// Demanda ativa já registrada que pode ser o mesmo problema do rascunho.

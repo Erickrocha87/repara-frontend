@@ -11,7 +11,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/tokens.dart';
-import 'package:repara/core/widgets/location_pill.dart';
+import 'package:repara/features/account/presentation/pages/account_page.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
@@ -19,9 +19,9 @@ import 'package:repara/features/map/application/map_origin_controller.dart';
 import 'package:repara/features/map/application/map_origin_state.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
-import 'package:repara/features/map/presentation/widgets/demand_card.dart';
-import 'package:repara/features/map/presentation/widgets/map_marker.dart';
-import 'package:repara/features/map/presentation/widgets/nearby_demands_sheet.dart';
+import 'package:repara/features/map/presentation/widgets/category_filter_chips.dart';
+import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
+import 'package:repara/features/map/presentation/widgets/repara_map_view.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/data/location_service.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
@@ -30,9 +30,11 @@ import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 
+import '../helpers/acesso_overrides.dart';
 import '../helpers/fakes/fake_location_service.dart';
 import '../helpers/fakes/fake_tile_provider.dart';
 import '../helpers/map_overrides.dart';
+import '../helpers/map_pins.dart';
 import '../helpers/test_screen.dart';
 
 Future<void> _pump(
@@ -81,31 +83,21 @@ bool _isSelected(WidgetTester tester, Finder tab) =>
 /// demanda. O mapa só desenha os pinos que cabem na tela, então nem todos
 /// existem na árvore.
 Future<String> _selecionarUmPino(WidgetTester tester) async {
-  final pillBottom = tester.getRect(find.byType(LocationPill)).bottom;
-  final sheetTop = tester
-      .getRect(
-        find.ancestor(
-          of: find.byType(NearbyDemandsSheet),
-          matching: find.byType(AnimatedContainer),
-        ),
-      )
-      .top;
+  final topoBottom = tester.getRect(find.byType(CategoryFilterChips)).bottom;
   final cta = tester.getRect(find.byKey(MapPage.registerCtaKey));
   final screenWidth = tester.view.physicalSize.width;
-  final livres = tester.widgetList<MapMarker>(find.byType(MapMarker)).where((
-    m,
-  ) {
-    final r = tester.getRect(find.byWidget(m));
-    return r.top >= pillBottom &&
-        r.bottom <= sheetTop &&
+  final livres = pinosNoMapa(tester).where((m) {
+    final r = tester.getRect(m.finder);
+    return r.top >= topoBottom &&
+        r.bottom <= cta.top &&
         r.right <= screenWidth - 72 &&
         !r.overlaps(cta);
   });
   expect(livres, isNotEmpty);
   final marker = livres.first;
-  await tester.tapAt(tester.getRect(find.byWidget(marker)).center);
+  await tester.tapAt(tester.getRect(marker.finder).center);
   await tester.pumpAndSettle();
-  return marker.demand.id;
+  return marker.id;
 }
 
 /// Câmera do mapa da tela.
@@ -118,6 +110,7 @@ final _protocolsTab = find.widgetWithText(
   NavigationDestination,
   'Meus protocolos',
 );
+final _contaTab = find.widgetWithText(NavigationDestination, 'Conta');
 
 void main() {
   testWidgets('abre no mapa com a bottom nav e a aba Mapa selecionada', (
@@ -153,19 +146,50 @@ void main() {
   ) async {
     await _pump(tester);
 
-    for (final tab in [_mapTab, _protocolsTab]) {
+    for (final tab in [_mapTab, _protocolsTab, _contaTab]) {
       final size = tester.getSize(tab);
       expect(size.width, greaterThanOrEqualTo(ReparaSizes.minTouchTarget));
       expect(size.height, greaterThanOrEqualTo(ReparaSizes.minTouchTarget));
     }
   });
 
+  testWidgets('a bottom nav tem 3 abas: Mapa, Meus protocolos e Conta', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester);
+
+    expect(find.byType(NavigationDestination), findsNWidgets(3));
+    expect(_contaTab, findsOneWidget);
+    expect(_isSelected(tester, _contaTab), isFalse);
+  });
+
+  testWidgets('trocar para Conta seleciona a aba e mostra o estado anônimo', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, overrides: [acessoOverride()]);
+
+    await tester.tap(_contaTab);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AccountPage), findsOneWidget);
+    expect(find.text('Você está sem conta'), findsOneWidget);
+    expect(_nav, findsOneWidget);
+    expect(_isSelected(tester, _contaTab), isTrue);
+    expect(_isSelected(tester, _mapTab), isFalse);
+
+    // Voltar ao mapa retoma a aba do mapa.
+    await tester.tap(_mapTab);
+    await tester.pumpAndSettle();
+    expect(find.byType(MapPage), findsOneWidget);
+    expect(_isSelected(tester, _mapTab), isTrue);
+  });
+
   testWidgets('trocar de aba e voltar preserva a origem e a seleção do mapa', (
     WidgetTester tester,
   ) async {
     await _pump(tester);
-    // Com a posição do usuário o pill mostra "Perto de você".
-    expect(find.text(MapPage.pillUsuario), findsOneWidget);
+    // Com a posição do usuário o mapa é montado (sem ela, só o aguardo).
+    expect(find.byType(ReparaMapView), findsOneWidget);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(MapPage)),
     );
@@ -175,12 +199,7 @@ void main() {
 
     final id = await _selecionarUmPino(tester);
     bool isSelected() => tester
-        .widget<MapMarker>(
-          find.byWidgetPredicate(
-            (w) => w is MapMarker && w.demand.id == id,
-            skipOffstage: false,
-          ),
-        )
+        .widget<DemandMarker>(pinoDaDemanda(id, skipOffstage: false))
         .selected;
     expect(isSelected(), isTrue);
     final cameraAntes = _camera(tester);
@@ -197,7 +216,7 @@ void main() {
     expect(container.read(mapOriginControllerProvider), origemAntes);
     expect(_camera(tester).center, cameraAntes.center);
     expect(_camera(tester).zoom, cameraAntes.zoom);
-    expect(find.text(MapPage.pillUsuario), findsOneWidget);
+    expect(find.byType(ReparaMapView), findsOneWidget);
     expect(isSelected(), isTrue);
   });
 
@@ -225,7 +244,7 @@ void main() {
       // A posição que chega depois da volta tira o mapa do aguardo.
       location.emitir(kLeituraDeTeste);
       await tester.pumpAndSettle();
-      expect(find.text(MapPage.pillUsuario), findsOneWidget);
+      expect(find.byType(ReparaMapView), findsOneWidget);
     });
 
     testWidgets('com o usuário posicionado a volta não assina de novo', (
@@ -518,12 +537,7 @@ void main() {
 
     final id = await _selecionarUmPino(tester);
     bool isSelected() => tester
-        .widget<MapMarker>(
-          find.byWidgetPredicate(
-            (w) => w is MapMarker && w.demand.id == id,
-            skipOffstage: false,
-          ),
-        )
+        .widget<DemandMarker>(pinoDaDemanda(id, skipOffstage: false))
         .selected;
     expect(isSelected(), isTrue);
 
@@ -532,7 +546,7 @@ void main() {
 
     expect(find.byType(MapPage), findsOneWidget);
     expect(_isSelected(tester, _mapTab), isTrue);
-    expect(find.text(MapPage.pillUsuario), findsOneWidget);
+    expect(find.byType(ReparaMapView), findsOneWidget);
     expect(isSelected(), isTrue);
   });
 
@@ -633,22 +647,25 @@ void main() {
   });
 
   group('360x640, textScale 1.0', () {
-    testWidgets('mapa com a nav: cabeçalho e o primeiro card inteiro no sheet '
-        'colapsado', (WidgetTester tester) async {
+    testWidgets('mapa com a nav: chips e CTA inteiros acima da nav', (
+      WidgetTester tester,
+    ) async {
       await _pump(tester, screen: kSmallPhoneScreen);
 
       expect(tester.takeException(), isNull);
-      final list = tester.getRect(find.byType(ListView));
-      final card = tester.getRect(find.byType(DemandCard).first);
-      expect(card.top, greaterThanOrEqualTo(list.top));
-      expect(card.bottom, lessThanOrEqualTo(list.bottom));
-      expect(find.text('12 demandas por perto'), findsOneWidget);
-      expect(find.text('Ver lista'), findsOneWidget);
+      final nav = tester.getRect(_nav);
+      final cta = tester.getRect(find.byKey(MapPage.registerCtaKey));
+      expect(cta.bottom, lessThanOrEqualTo(nav.top));
+      expect(find.byType(CategoryFilterChips), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(CategoryFilterChips)).bottom,
+        lessThanOrEqualTo(cta.top),
+      );
     });
   });
 
   group('360x640, textScale 1.3', () {
-    testWidgets('mapa: sem overflow e sheet acima da nav', (
+    testWidgets('mapa: sem overflow e CTA acima da nav', (
       WidgetTester tester,
     ) async {
       await _pump(tester, screen: kSmallPhoneScreen, textScale: 1.3);
@@ -658,14 +675,11 @@ void main() {
       expect(nav.bottom, kSmallPhoneScreen.height);
       expect(nav.height, ReparaSizes.bottomNavHeight);
 
-      // Sem dupla subtração nem sheet escondido atrás da nav: o sheet termina
-      // exatamente no topo da nav.
-      final sheet = tester.getRect(find.byType(NearbyDemandsSheet));
-      expect(sheet.bottom, closeTo(nav.top, 0.5));
-      expect(
-        tester.getRect(find.byKey(MapPage.registerCtaKey)).bottom,
-        lessThanOrEqualTo(sheet.top),
-      );
+      // Sem dupla subtração nem CTA escondido atrás da nav: o CTA fica acima
+      // dela, com a folga da base.
+      final cta = tester.getRect(find.byKey(MapPage.registerCtaKey));
+      expect(cta.bottom, lessThanOrEqualTo(nav.top));
+      expect(nav.top - cta.bottom, lessThan(ReparaSpacing.xl));
     });
 
     testWidgets('Meus protocolos: sem overflow', (WidgetTester tester) async {
@@ -679,5 +693,63 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Nenhum protocolo ainda'), findsOneWidget);
     });
+  });
+
+  group('barra de abas (T12, AC-20)', () {
+    testWidgets(
+      '360x640 com escala 2.0: sem overflow e abas com alvo de 48 dp',
+      (WidgetTester tester) async {
+        await _pump(tester, screen: kSmallPhoneScreen, textScale: 2.0);
+
+        expect(tester.takeException(), isNull);
+        final nav = tester.getRect(_nav);
+        expect(nav.width, kSmallPhoneScreen.width);
+        for (final tab in [_mapTab, _protocolsTab, _contaTab]) {
+          final size = tester.getSize(tab);
+          expect(size.width, greaterThanOrEqualTo(ReparaSizes.minTouchTarget));
+          expect(size.height, greaterThanOrEqualTo(ReparaSizes.minTouchTarget));
+        }
+      },
+    );
+
+    testWidgets('área segura inferior: a barra cresce por baixo e o conteúdo '
+        'fica acima do indicador da casa', (WidgetTester tester) async {
+      await _pump(tester);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+      tester.view.padding = const FakeViewPadding(bottom: 34);
+      addTearDown(tester.view.resetPadding);
+      await tester.pumpAndSettle();
+
+      // A barra (64 dp) fica acima da área segura; a superfície branca desce
+      // até a borda da tela, por baixo do indicador da casa.
+      final nav = tester.getRect(_nav);
+      expect(nav.height, ReparaSizes.bottomNavHeight);
+      expect(nav.bottom, kPhoneScreen.height - 34);
+      final superficie = tester.getRect(
+        find.ancestor(of: _nav, matching: find.byType(SafeArea)),
+      );
+      expect(superficie.bottom, kPhoneScreen.height);
+      final rotulo = tester.getRect(find.text('Mapa'));
+      expect(rotulo.bottom, lessThanOrEqualTo(nav.bottom));
+    });
+
+    testWidgets(
+      'aba ativa usa o token de marca; a inativa usa o token de texto '
+      'secundário',
+      (WidgetTester tester) async {
+        await _pump(tester);
+
+        Color? corDoRotulo(Finder aba, String texto) => tester
+            .widget<Text>(find.descendant(of: aba, matching: find.text(texto)))
+            .style
+            ?.color;
+
+        expect(corDoRotulo(_mapTab, 'Mapa'), ReparaColors.brandInk);
+        expect(
+          corDoRotulo(_protocolsTab, 'Meus protocolos'),
+          ReparaColors.inkFaint,
+        );
+      },
+    );
   });
 }

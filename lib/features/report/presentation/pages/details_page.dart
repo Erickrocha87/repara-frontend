@@ -27,7 +27,7 @@ import 'package:repara/features/report/presentation/widgets/details_section_labe
 ///   categoria e descrição ficam no rascunho. Já o "voltar" preserva tudo,
 ///   inclusive a localização (AC-15).
 /// - Categoria: a sugestão é MOCK rotulado (a primeira de `categorias()` com
-///   "confiança 87%" e `DemoBadge`; não existe classificador). "Alterar" abre a
+///   "confiança 87%"; não existe classificador). "Alterar" abre a
 ///   lista. Sem aviso de borrar rostos/placas (R-1 descartado).
 /// - Descrição obrigatória (sem limite: o domínio não define um) e local com
 ///   coordenadas formatadas (A-6). O card de local vem antes da descrição para

@@ -1,7 +1,8 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:repara/core/config/app_config.dart';
 
 /// Id do app usado no User-Agent dos tiles (política de tiles da OSMF).
 ///
@@ -19,10 +20,38 @@ const String kOsmTileUrlTemplate =
 /// Atribuição exigida pela licença dos dados do OpenStreetMap (AC-5).
 const String kOsmAttribution = '© OpenStreetMap contributors';
 
+/// Template dos tiles raster do MapTiler, estilo "Streets v2" (T14; trocado de
+/// Pastel por decisão do usuário em 2026-11-19).
+///
+/// `256` é o tamanho lógico do tile (forma documentada em
+/// docs.maptiler.com/cloud/api/maps/); `{r}` vira `@2x` só em telas densas;
+/// `{key}` é preenchido por [MapTileSource.criarTileLayer] com a chave privada.
+/// O template NÃO contém a chave e pode ser impresso.
+const String kMapTilerTileUrlTemplate =
+    'https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}{r}.png'
+    '?key={key}';
+
+/// Atribuição de texto exigida pelo MapTiler (docs.maptiler.com, guia de
+/// atribuição): `© MapTiler` e `© OpenStreetMap contributors`, ambos com link.
+const String kMapTilerAttribution = '© MapTiler © OpenStreetMap contributors';
+
+/// Destinos dos links da atribuição do MapTiler. Ainda sem toque: o app não tem
+/// pacote para abrir links (pendência registrada em docs/DEPENDENCIES.md).
+const String kMapTilerCopyrightUrl = 'https://www.maptiler.com/copyright/';
+const String kOsmCopyrightUrl = 'https://www.openstreetmap.org/copyright';
+
+/// Id de app dos pedidos ao MapTiler (mesmo risco do Q8: provisório).
+const String kMapTilerUserAgentPackageName = kMapUserAgentPackageName;
+
+/// Densidade mínima (pixels por pixel lógico) para pedir tiles @2x.
+const double kLimiarRetina = 2.0;
+
 /// Fonte única dos tiles do mapa: template, identificação do app, atribuição,
 /// limites de zoom e o [TileProvider] (ADR-005).
 ///
-/// É o ÚNICO ponto que cria o [TileLayer] ([criarTileLayer]).
+/// É o ÚNICO ponto que cria o [TileLayer] ([criarTileLayer]) e o único que
+/// conhece a chave do provedor (T14): ela fica num campo privado, fora do
+/// [urlTemplate], de [toString] e de qualquer mensagem de erro.
 ///
 /// Privacidade: cada pedido z/x/y revela ao provedor a área vista e o IP. Erros
 /// de tile nunca vão ao log: a fonte real usa `silenceExceptions` e o
@@ -46,7 +75,51 @@ class MapTileSource {
     this.maxZoom = 19,
     this.maxNativeZoom = 19,
     this.tileDisplay = const TileDisplay.fadeIn(),
+    this.retina = false,
+    this.tileFilter,
+    this.panBuffer = 0,
+    this.keepBuffer = 2,
+    this._chave,
   });
+
+  /// Tiles raster do MapTiler (Streets v2), com [chave] da conta.
+  ///
+  /// Sem filtro de cor, com @2x em telas densas ([retina]), sem pré-carga
+  /// (`panBuffer` 0) e sem cache em disco. [httpClient] só para testes; o
+  /// cliente passado não é fechado pela fonte. A chave NUNCA aparece em
+  /// [toString], nos logs, nas exceções nem no aviso de falha.
+  factory MapTileSource.maptiler(String chave, {http.Client? httpClient}) {
+    return MapTileSource(
+      urlTemplate: kMapTilerTileUrlTemplate,
+      userAgentPackageName: kMapTilerUserAgentPackageName,
+      attribution: kMapTilerAttribution,
+      chave: chave,
+      retina: true,
+      criarTileProvider: httpClient == null
+          ? _criarProvedorDeRede
+          : (onTileFailure) => _ProvedorDeTilesDeRede(
+              onTileFailure: onTileFailure,
+              httpClient: httpClient,
+            ),
+    );
+  }
+
+  /// Fonte para a [chave] opcional de `MAP_TILE_KEY`: MapTiler quando há chave
+  /// (não vazia), senão o OpenStreetMap de demonstração.
+  factory MapTileSource.paraChave(String? chave) =>
+      chave == null || chave.isEmpty
+      ? openStreetMap
+      : MapTileSource.maptiler(chave);
+
+  final String? _chave;
+
+  /// Se tiles @2x devem ser pedidos nesta densidade de tela: só quando a fonte
+  /// serve @2x ([retina]) e [pixelRatio] chega a [kLimiarRetina]. Telas de baixa
+  /// densidade ficam em 1x (menos dados e sem retina simulada).
+  bool usaRetinaEm(double pixelRatio) => retina && pixelRatio >= kLimiarRetina;
+
+  @override
+  String toString() => 'MapTileSource($attribution)';
 
   /// Tiles padrão do OpenStreetMap (só demonstração, ADR-005).
   ///
@@ -59,6 +132,7 @@ class MapTileSource {
     userAgentPackageName: kMapUserAgentPackageName,
     attribution: kOsmAttribution,
     criarTileProvider: _criarProvedorDeRede,
+    tileFilter: kFiltroTilesOsm,
   );
 
   /// Mesma fonte do OpenStreetMap, mas com [httpClient] injetado (testes sem
@@ -68,6 +142,7 @@ class MapTileSource {
       urlTemplate: kOsmTileUrlTemplate,
       userAgentPackageName: kMapUserAgentPackageName,
       attribution: kOsmAttribution,
+      tileFilter: kFiltroTilesOsm,
       criarTileProvider: (onTileFailure) => _ProvedorDeTilesDeRede(
         onTileFailure: onTileFailure,
         httpClient: httpClient,
@@ -94,6 +169,23 @@ class MapTileSource {
   /// Como os tiles aparecem (fade-in no real, instantâneo nos testes).
   final TileDisplay tileDisplay;
 
+  /// Tiles @2x do servidor. Só funciona com `{r}` no [urlTemplate]: sem ele o
+  /// `flutter_map` SIMULARIA retina (4 pedidos por tile, zoom máximo -1), o que
+  /// o ADR-005 não permite. Por isso o OSM fica em `false`; o MapTiler usa
+  /// `true` e [usaRetinaEm] decide pela densidade da tela.
+  final bool retina;
+
+  /// Filtro de cor aplicado a cada tile por `tileBuilder`, sem alterar o pedido
+  /// (a imagem baixada é a mesma). `null` = tiles sem filtro.
+  final ColorFilter? tileFilter;
+
+  /// Tiles pré-carregados além da tela ao arrastar: 0 = nenhum pedido extra
+  /// (ADR-005, uso leve do servidor da OSMF).
+  final int panBuffer;
+
+  /// Tiles já carregados mantidos em memória além da tela (não gera pedidos).
+  final int keepBuffer;
+
   /// Cria um [TileProvider] novo. O `TileLayer` chama `dispose` no provedor ao
   /// ser desmontado, então cada camada precisa do seu. O argumento é o aviso de
   /// falha de tile: o provedor real o dispara nas falhas de rede, que o
@@ -109,17 +201,52 @@ class MapTileSource {
   /// (fechado quando o `TileLayer` é desmontado). A T6 deve criar a camada uma
   /// vez, num `State` (ex.: `initState`), e nunca dentro de `build`, para não
   /// abrir um cliente a cada reconstrução.
-  TileLayer criarTileLayer({required VoidCallback onTileFailure}) {
+  ///
+  /// [reduzirAnimacoes] (ex.: `MediaQuery.disableAnimationsOf`) troca o fade-in
+  /// por exibição instantânea. O `TileLayer` não lê o contexto sozinho, então
+  /// quem cria a camada decide (T9).
+  ///
+  /// [pixelRatio] (ex.: `MediaQuery.devicePixelRatioOf`) escolhe 1x ou @2x
+  /// ([usaRetinaEm]); o padrão 1,0 nunca pede @2x.
+  TileLayer criarTileLayer({
+    required VoidCallback onTileFailure,
+    bool reduzirAnimacoes = false,
+    double pixelRatio = 1.0,
+  }) {
+    final filtro = tileFilter;
+    final chave = _chave;
     return TileLayer(
       urlTemplate: urlTemplate,
+      additionalOptions: chave == null
+          ? const <String, String>{}
+          : <String, String>{'key': Uri.encodeQueryComponent(chave)},
       userAgentPackageName: userAgentPackageName,
       maxNativeZoom: maxNativeZoom,
       tileProvider: criarTileProvider(onTileFailure),
-      tileDisplay: tileDisplay,
+      tileDisplay: reduzirAnimacoes
+          ? const TileDisplay.instantaneous()
+          : tileDisplay,
+      retinaMode: usaRetinaEm(pixelRatio),
+      panBuffer: panBuffer,
+      keepBuffer: keepBuffer,
+      tileBuilder: filtro == null
+          ? null
+          : (context, tileWidget, tile) =>
+                ColorFiltered(colorFilter: filtro, child: tileWidget),
       errorTileCallback: (tile, error, stackTrace) => onTileFailure(),
     );
   }
 }
+
+/// Dessaturação leve (cerca de 80% da cor) dos tiles do OSM demo: acalma o mapa
+/// para os pins e o texto se destacarem. Matriz de saturação padrão com
+/// pesos de luminância Rec. 709.
+const ColorFilter kFiltroTilesOsm = ColorFilter.matrix(<double>[
+  0.8 * 0.2126 + 0.2, 0.8 * 0.7152, 0.8 * 0.0722, 0, 0, //
+  0.8 * 0.2126, 0.8 * 0.7152 + 0.2, 0.8 * 0.0722, 0, 0, //
+  0.8 * 0.2126, 0.8 * 0.7152, 0.8 * 0.0722 + 0.2, 0, 0, //
+  0, 0, 0, 1, 0, //
+]);
 
 TileProvider _criarProvedorDeRede(VoidCallback onTileFailure) =>
     _ProvedorDeTilesDeRede(onTileFailure: onTileFailure);
@@ -148,6 +275,9 @@ class _ProvedorDeTilesDeRede extends NetworkTileProvider {
       super(
         httpClient: cliente,
         cachingProvider: const DisabledMapCachingProvider(),
+        // `silenceExceptions` true e `fallbackUrl` nulo (no `TileLayer`) DEVEM
+        // continuar assim: o `NetworkImageLoadException` do flutter_map leva a
+        // URL do tile (com a chave) e o `TileLayer` o imprime com `debugPrint`.
         silenceExceptions: true,
       );
 
@@ -172,8 +302,8 @@ http.Client criarClienteDeTilesParaTeste(
 }) => _ClienteDeTiles(interno, onTileFailure, fechaOInterno: fechaOInterno);
 
 /// Cliente HTTP dos tiles: repassa tudo ao cliente interno e avisa
-/// [onTileFailure] quando um pedido falha de verdade (exceção de rede ou status
-/// HTTP >= 400). Com `silenceExceptions` o flutter_map engole o erro e o
+/// [onTileFailure] quando um pedido falha de verdade (exceção de rede, status
+/// HTTP >= 400 ou qualquer redirecionamento 3xx, que nunca é seguido). Com `silenceExceptions` o flutter_map engole o erro e o
 /// `errorTileCallback` nunca dispara; é aqui que o aviso "sem internet" nasce.
 ///
 /// Debounce: avisa no máximo uma vez até um pedido bem-sucedido reiniciar o
@@ -197,6 +327,9 @@ class _ClienteDeTiles extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final http.StreamedResponse resposta;
+    // Nunca seguir redirecionamentos: a URL do tile carrega a chave e não pode
+    // ser reenviada a outro host. Qualquer 3xx vira falha (abaixo).
+    if (!request.finalized) request.followRedirects = false;
     try {
       resposta = await _interno.send(request);
     } on http.RequestAbortedException {
@@ -211,7 +344,7 @@ class _ClienteDeTiles extends http.BaseClient {
         stackTrace,
       );
     }
-    if (resposta.statusCode >= 400) {
+    if (resposta.statusCode >= 300) {
       _registrarFalha();
     } else {
       _avisou = false;
@@ -237,7 +370,9 @@ class _ClienteDeTiles extends http.BaseClient {
   }
 }
 
-/// Fonte dos tiles do mapa. Testes sobrescrevem com um fake (AC-20).
+/// Fonte dos tiles do mapa: MapTiler quando `--dart-define=MAP_TILE_KEY` está
+/// definido, senão o OSM de demonstração (AC-17). Testes sobrescrevem com um
+/// fake (AC-20).
 final Provider<MapTileSource> mapTileSourceProvider = Provider<MapTileSource>(
-  (ref) => MapTileSource.openStreetMap,
+  (ref) => MapTileSource.paraChave(AppConfig.fromEnvironment().mapTileKey),
 );

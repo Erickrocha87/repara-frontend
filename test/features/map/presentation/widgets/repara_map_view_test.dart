@@ -6,9 +6,12 @@ import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
+import 'package:repara/features/map/domain/agrupamento.dart';
 import 'package:repara/features/map/presentation/latlng.dart';
-import 'package:repara/features/map/presentation/widgets/map_marker.dart';
+import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
+import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
 import 'package:repara/features/map/presentation/widgets/repara_map_view.dart';
+import 'package:repara/features/map/presentation/widgets/user_location_puck.dart';
 
 import '../../../../helpers/fakes/fake_tile_provider.dart';
 import '../../../../helpers/test_screen.dart';
@@ -32,14 +35,16 @@ DemandaProxima _demanda(String id, {double dLat = 0, double dLng = 0}) {
       latitude: _origem.latitude + dLat,
       longitude: _origem.longitude + dLng,
     ),
+    criadoEm: base.criadoEm,
+    historico: base.historico,
   );
 }
 
 /// Três pinos espalhados em torno da origem, dentro da tela em zoom 16.
 List<DemandaProxima> _tresDemandas() => [
-  _demanda('a', dLat: 0.0005, dLng: -0.0012),
+  _demanda('a', dLat: 0.0005, dLng: -0.0016),
   _demanda('b'),
-  _demanda('c', dLat: -0.0006, dLng: 0.0015),
+  _demanda('c', dLat: -0.0006, dLng: 0.0018),
 ];
 
 class _Harness {
@@ -57,7 +62,10 @@ class _Harness {
   construir;
   int centralizar = 0;
   int prontos = 0;
+  int agrupamentos = 0;
+  final List<int> pontosAgrupados = [];
   final List<String> toques = [];
+  final List<({List<String> ids, bool zoomMaximo})> clusters = [];
 }
 
 Future<_Harness> _pump(
@@ -70,8 +78,14 @@ Future<_Harness> _pump(
   Coordenada origem = _origem,
   double textScale = 1.0,
   EdgeInsets ocupado = _ocupado,
+  bool disableAnimations = false,
 }) async {
   useTestScreen(tester, size: kSmallPhoneScreen, textScale: textScale);
+  if (disableAnimations) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
   final controller = ReparaMapController();
   addTearDown(controller.dispose);
   final harness = _Harness(controller);
@@ -99,7 +113,14 @@ Future<_Harness> _pump(
                 ocupado: faixa,
                 baseCoberta: baseCoberta,
                 controller: controller,
-                onMarkerTap: harness.toques.add,
+                onDemandTap: harness.toques.add,
+                onClusterTap: (ids, {required zoomMaximo}) =>
+                    harness.clusters.add((ids: ids, zoomMaximo: zoomMaximo)),
+                agrupador: (pontos, {config = const ConfigAgrupamento()}) {
+                  harness.agrupamentos++;
+                  harness.pontosAgrupados.add(pontos.length);
+                  return agruparPinos(pontos, config: config);
+                },
                 onCentralizar: () => harness.centralizar++,
                 onPronto: () => harness.prontos++,
               ),
@@ -138,8 +159,31 @@ Offset _pontaEsperada(WidgetTester tester, _Harness h, Coordenada c) =>
     _origemDoMapa(tester) +
     h.controller.camera.latLngToScreenOffset(c.toLatLng());
 
-Finder _pino(String id) =>
-    find.byWidgetPredicate((w) => w is MapMarker && w.demand.id == id);
+Finder _pino(String id) => find.descendant(
+  of: find.byKey(ValueKey('pino-$id')),
+  matching: find.byType(DemandMarker),
+);
+
+/// Câmera com a qual os membros foram enquadrados: os pontos, em pixels de
+/// tela, de cada demanda.
+Offset _ponta(_Harness h, DemandaProxima d) =>
+    h.controller.camera.latLngToScreenOffset(d.posicaoMapa.toLatLng());
+
+/// Caixa visual (sem os 4 dp extras de toque no topo) de um pino.
+Rect _caixaVisual(WidgetTester tester, Finder f) {
+  final r = tester.getRect(f);
+  return Rect.fromLTRB(
+    r.left,
+    r.bottom - DemandMarker.visualSize.height,
+    r.right,
+    r.bottom,
+  );
+}
+
+Future<void> _afastar(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Afastar'));
+  await tester.pumpAndSettle();
+}
 
 void _esperaPontaNaCoordenada(
   WidgetTester tester,
@@ -267,7 +311,11 @@ void main() {
     ) async {
       await _pump(tester);
 
-      for (final dica in ['Aproximar', 'Afastar', 'Centralizar no meu local']) {
+      for (final dica in [
+        'Aproximar',
+        'Afastar',
+        'Centralizar na minha localização',
+      ]) {
         final botao = find.byTooltip(dica);
         expect(botao, findsOneWidget, reason: dica);
         final tamanho = tester.getSize(botao);
@@ -282,7 +330,10 @@ void main() {
 
       expect(find.bySemanticsLabel('Aproximar'), findsOneWidget);
       expect(find.bySemanticsLabel('Afastar'), findsOneWidget);
-      expect(find.bySemanticsLabel('Centralizar no meu local'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Centralizar na minha localização'),
+        findsOneWidget,
+      );
       handle.dispose();
     });
 
@@ -318,7 +369,7 @@ void main() {
       final h = await _pump(tester);
       final antes = h.controller.camera.center;
 
-      await tester.tap(find.byTooltip('Centralizar no meu local'));
+      await tester.tap(find.byTooltip('Centralizar na minha localização'));
       await tester.pumpAndSettle();
 
       expect(h.centralizar, 1);
@@ -332,7 +383,8 @@ void main() {
     ) async {
       final demandas = _tresDemandas();
       final h = await _pump(tester, demandas: demandas);
-      expect(find.byType(MapMarker), findsNWidgets(3));
+      expect(find.byType(DemandMarker), findsNWidgets(3));
+      expect(find.byType(ClusterMarker), findsNothing);
       for (final d in demandas) {
         _esperaPontaNaCoordenada(tester, h, d);
       }
@@ -342,35 +394,53 @@ void main() {
       await tester.dragFrom(const Offset(40, 330), const Offset(30, -20));
       await tester.pumpAndSettle();
       expect(h.controller.camera.center, isNot(centroAntes));
-      expect(find.byType(MapMarker), findsNWidgets(3));
+      expect(find.byType(DemandMarker), findsNWidgets(3));
       for (final d in demandas) {
         _esperaPontaNaCoordenada(tester, h, d);
       }
 
-      // Zoom.
-      await tester.tap(find.byTooltip('Afastar'));
+      // Zoom: em 17 os pinos seguem isolados e ancorados (os que cabem na
+      // tela; o resto sai do mapa).
+      await tester.tap(find.byTooltip('Aproximar'));
       await tester.pumpAndSettle();
-      expect(h.controller.camera.zoom, 15);
-      expect(find.byType(MapMarker), findsNWidgets(3));
-      for (final d in demandas) {
+      expect(h.controller.camera.zoom, 17);
+      expect(find.byType(ClusterMarker), findsNothing);
+      final visiveis = demandas.where((d) => _pino(d.id).evaluate().isNotEmpty);
+      expect(visiveis, isNotEmpty);
+      for (final d in visiveis) {
         _esperaPontaNaCoordenada(tester, h, d);
       }
     });
 
-    testWidgets('o selecionado é desenhado por último', (tester) async {
+    testWidgets('o selecionado é desenhado por último e como selecionado', (
+      tester,
+    ) async {
       await _pump(tester, demandas: _tresDemandas(), selectedId: 'a');
 
-      final ordem = tester
-          .widgetList<MapMarker>(find.byType(MapMarker))
-          .map((m) => m.demand.id)
+      final marcadores = tester
+          .widgetList<DemandMarker>(find.byType(DemandMarker))
           .toList();
-      expect(ordem.last, 'a');
-      expect(ordem, hasLength(3));
-      expect(tester.widget<MapMarker>(_pino('a')).selected, isTrue);
-      expect(tester.widget<MapMarker>(_pino('b')).selected, isFalse);
+      expect(marcadores, hasLength(3));
+      expect(marcadores.last.selected, isTrue);
+      expect(marcadores.where((m) => m.selected), hasLength(1));
+      expect(tester.widget<DemandMarker>(_pino('a')).selected, isTrue);
+      expect(tester.widget<DemandMarker>(_pino('b')).selected, isFalse);
+      expect(marcadores.last, same(tester.widget<DemandMarker>(_pino('a'))));
     });
 
-    testWidgets('tocar no pino chama onMarkerTap com o id', (tester) async {
+    testWidgets('o selecionado nunca entra num cluster', (tester) async {
+      final h = await _pump(tester, demandas: _tresDemandas(), selectedId: 'a');
+      await _afastar(tester); // zoom 15: os outros dois se fundem.
+
+      expect(h.controller.camera.zoom, 15);
+      expect(tester.widget<DemandMarker>(_pino('a')).selected, isTrue);
+      final clusters = tester.widgetList<ClusterMarker>(
+        find.byType(ClusterMarker),
+      );
+      expect(clusters.single.count, 2);
+    });
+
+    testWidgets('tocar no pino chama onDemandTap com o id', (tester) async {
       final h = await _pump(tester, demandas: _tresDemandas());
 
       await tester.tap(_pino('b'));
@@ -407,31 +477,425 @@ void main() {
     });
   });
 
+  group('agrupamento por zoom', () {
+    testWidgets('aparecem clusters ao afastar e somem ao aproximar', (
+      tester,
+    ) async {
+      final h = await _pump(tester, demandas: _tresDemandas());
+      expect(find.byType(ClusterMarker), findsNothing);
+      expect(find.byType(DemandMarker), findsNWidgets(3));
+
+      await _afastar(tester);
+      expect(h.controller.camera.zoom, 15);
+      expect(find.byType(ClusterMarker), findsAtLeastNWidgets(1));
+      final pinos = find.byType(DemandMarker).evaluate().length;
+      expect(pinos, lessThan(3));
+      final agrupados = tester
+          .widgetList<ClusterMarker>(find.byType(ClusterMarker))
+          .fold<int>(0, (soma, c) => soma + c.count);
+      // Nenhuma demanda se perde: cada uma é pino ou membro de cluster.
+      expect(agrupados + pinos, 3);
+
+      await tester.tap(find.byTooltip('Aproximar'));
+      await tester.pumpAndSettle();
+      expect(h.controller.camera.zoom, 16);
+      expect(find.byType(ClusterMarker), findsNothing);
+      expect(find.byType(DemandMarker), findsNWidgets(3));
+    });
+
+    testWidgets('nenhuma caixa desenhada se sobrepõe a outra (zoom 15)', (
+      tester,
+    ) async {
+      await _pump(tester, demandas: _tresDemandas());
+      await _afastar(tester);
+
+      final caixas = <Rect>[
+        for (final e in find.byType(DemandMarker).evaluate())
+          _caixaVisual(tester, find.byWidget(e.widget)),
+        for (final e
+            in find.byKey(const ValueKey('cluster-marker-circle')).evaluate())
+          tester.getRect(find.byWidget(e.widget)),
+      ];
+      expect(caixas, isNotEmpty);
+      for (var i = 0; i < caixas.length; i++) {
+        for (var j = i + 1; j < caixas.length; j++) {
+          expect(caixas[i].overlaps(caixas[j]), isFalse, reason: '$i x $j');
+        }
+      }
+    });
+
+    testWidgets('cluster tem semântica "N demandas nesta região. Aproximar"', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, demandas: _tresDemandas());
+      await _afastar(tester);
+
+      final n = tester
+          .widgetList<ClusterMarker>(find.byType(ClusterMarker))
+          .first
+          .count;
+      expect(
+        find.bySemanticsLabel('$n demandas nesta região. Aproximar'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('não recalcula a cada frame: só no fim do movimento', (
+      tester,
+    ) async {
+      final h = await _pump(tester, demandas: _tresDemandas());
+      await tester.pumpAndSettle();
+      final antes = h.agrupamentos;
+      expect(antes, greaterThan(0));
+
+      // Arrasto em muitos frames, sem soltar.
+      final gesto = await tester.startGesture(const Offset(40, 330));
+      for (var i = 0; i < 20; i++) {
+        await gesto.moveBy(const Offset(3, -2));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(
+        h.agrupamentos,
+        antes,
+        reason: 'nenhum recálculo durante o arrasto',
+      );
+
+      await gesto.up();
+      await tester.pumpAndSettle();
+      expect(h.agrupamentos, greaterThan(antes));
+      expect(h.agrupamentos - antes, lessThanOrEqualTo(3));
+
+      // Frames sem movimento não recalculam.
+      final depois = h.agrupamentos;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(h.agrupamentos, depois);
+    });
+
+    testWidgets('mudança de zoom inteiro recalcula', (tester) async {
+      final h = await _pump(tester, demandas: _tresDemandas());
+      await tester.pumpAndSettle();
+      final antes = h.agrupamentos;
+
+      await tester.tap(find.byTooltip('Aproximar'));
+      await tester.pumpAndSettle();
+
+      expect(h.agrupamentos, greaterThan(antes));
+    });
+
+    testWidgets('só os pontos da área visível entram no agrupamento', (
+      tester,
+    ) async {
+      final longe = _demanda('longe', dLat: 0.5, dLng: 0.5);
+      final h = await _pump(tester, demandas: [..._tresDemandas(), longe]);
+      await tester.pumpAndSettle();
+
+      expect(h.agrupamentos, greaterThan(0));
+      expect(h.pontosAgrupados.every((n) => n == 3), isTrue);
+      expect(find.byType(DemandMarker), findsNWidgets(3));
+    });
+  });
+
+  group('toque no cluster', () {
+    testWidgets('enquadra todos os membros na faixa visível', (tester) async {
+      final demandas = _tresDemandas();
+      final h = await _pump(tester, demandas: demandas);
+      await _afastar(tester);
+      final cluster = tester
+          .widgetList<ClusterMarker>(find.byType(ClusterMarker))
+          .reduce((a, b) => a.count >= b.count ? a : b);
+      final zoomAntes = h.controller.camera.zoom;
+
+      await tester.tap(find.byWidget(cluster));
+      await tester.pumpAndSettle();
+
+      expect(h.clusters, hasLength(1));
+      expect(h.clusters.single.zoomMaximo, isFalse);
+      final ids = h.clusters.single.ids;
+      expect(ids.length, cluster.count);
+      expect(ids, [...ids]..sort());
+
+      final camera = h.controller.camera;
+      expect(camera.zoom, greaterThan(zoomAntes));
+      final membros = demandas.where((d) => ids.contains(d.id));
+      for (final d in membros) {
+        expect(camera.visibleBounds.contains(d.posicaoMapa.toLatLng()), isTrue);
+        final p = _ponta(h, d);
+        // Dentro da faixa visível (entre o topo e a base ocupados), com a caixa
+        // do pino inteira na tela e fora da coluna de controles.
+        expect(
+          p.dy - DemandMarker.boxSize.height,
+          greaterThanOrEqualTo(_ocupado.top),
+        );
+        expect(p.dy, lessThanOrEqualTo(640 - _ocupado.bottom));
+        expect(p.dx - 28, greaterThanOrEqualTo(0));
+        expect(
+          p.dx + 28,
+          lessThanOrEqualTo(360 - ReparaMapView.reservaControles),
+        );
+      }
+    });
+
+    testWidgets('membros que não se separam: avisa a página e não move a '
+        'câmera', (tester) async {
+      final h = await _pump(tester, demandas: [_demanda('x'), _demanda('y')]);
+      final antes = h.controller.camera;
+      expect(find.byType(ClusterMarker), findsOneWidget);
+
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+
+      expect(h.clusters, hasLength(1));
+      expect(h.clusters.single.zoomMaximo, isTrue);
+      expect(h.clusters.single.ids, ['x', 'y']);
+      expect(h.controller.camera.zoom, antes.zoom);
+      expect(h.controller.camera.center, antes.center);
+    });
+
+    testWidgets('tocar no mapa com uma animação em andamento a interrompe e '
+        'reagrupa onde a câmera parou (L4)', (tester) async {
+      final h = await _pump(tester);
+      await tester.pumpAndSettle();
+      final zoomAntes = h.controller.camera.zoom;
+
+      await tester.tap(find.byTooltip(ReparaMapView.rotuloAproximar));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      // Animação em andamento, ainda no mesmo zoom inteiro.
+      final meio = h.controller.camera.zoom;
+      expect(meio, greaterThan(zoomAntes));
+      expect(meio.round(), zoomAntes.round());
+      final antes = h.agrupamentos;
+
+      await tester.tapAt(const Offset(30, 320));
+      await tester.pump();
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(h.agrupamentos, greaterThan(antes));
+      // Parou onde estava: não terminou o zoom.
+      expect(h.controller.camera.zoom, lessThan(zoomAntes + 1));
+    });
+
+    testWidgets('já no zoom 19 com pinos quase juntos: zoomMaximo', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        demandas: [_demanda('x'), _demanda('y', dLng: 0.000002)],
+      );
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byTooltip('Aproximar'));
+        await tester.pumpAndSettle();
+      }
+      expect(h.controller.camera.zoom, 19);
+
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+
+      expect(h.clusters.single.zoomMaximo, isTrue);
+      expect(h.controller.camera.zoom, 19);
+    });
+
+    testWidgets('com disableAnimations a câmera chega no mesmo frame', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        demandas: _tresDemandas(),
+        disableAnimations: true,
+      );
+      await _afastar(tester);
+      final zoomAntes = h.controller.camera.zoom;
+
+      await tester.tap(find.byType(ClusterMarker).first);
+      // Um único frame, sem avançar o relógio.
+      await tester.pump();
+
+      expect(h.clusters.single.zoomMaximo, isFalse);
+      expect(h.controller.camera.zoom, greaterThan(zoomAntes));
+    });
+
+    testWidgets('sem disableAnimations a câmera anima (não chega logo)', (
+      tester,
+    ) async {
+      final h = await _pump(tester, demandas: _tresDemandas());
+      await _afastar(tester);
+      final zoomAntes = h.controller.camera.zoom;
+
+      await tester.tap(find.byType(ClusterMarker).first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final meio = h.controller.camera.zoom;
+      await tester.pumpAndSettle();
+
+      expect(meio, lessThan(h.controller.camera.zoom));
+      expect(meio, greaterThanOrEqualTo(zoomAntes));
+    });
+  });
+
+  group('TileLayer', () {
+    testWidgets('é criado uma vez e não muda em pan, zoom e reagrupamento', (
+      tester,
+    ) async {
+      var provedores = 0;
+      final h = await _pump(
+        tester,
+        demandas: _tresDemandas(),
+        fonte: fakeTileSource(
+          criarTileProvider: () {
+            provedores++;
+            return FakeTileProvider();
+          },
+        ),
+      );
+      final camada = tester.widget<TileLayer>(find.byType(TileLayer));
+      expect(provedores, 1);
+
+      await tester.dragFrom(const Offset(40, 330), const Offset(30, -20));
+      await tester.pumpAndSettle();
+      await _afastar(tester);
+      await tester.tap(find.byType(ClusterMarker).first);
+      await tester.pumpAndSettle();
+
+      expect(h.controller.camera.zoom, isNot(16));
+      expect(tester.widget<TileLayer>(find.byType(TileLayer)), same(camada));
+      expect(provedores, 1);
+    });
+
+    testWidgets('disableAnimations troca o fade-in por tiles instantâneos', (
+      tester,
+    ) async {
+      MapTileSource comFade() => MapTileSource(
+        urlTemplate: kOsmTileUrlTemplate,
+        userAgentPackageName: kMapUserAgentPackageName,
+        attribution: kOsmAttribution,
+        criarTileProvider: (_) => FakeTileProvider(),
+      );
+
+      await _pump(tester, fonte: comFade());
+      expect(
+        tester.widget<TileLayer>(find.byType(TileLayer)).tileDisplay,
+        isA<FadeInTileDisplay>(),
+      );
+    });
+
+    testWidgets('com disableAnimations os tiles são instantâneos', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        fonte: MapTileSource(
+          urlTemplate: kOsmTileUrlTemplate,
+          userAgentPackageName: kMapUserAgentPackageName,
+          attribution: kOsmAttribution,
+          criarTileProvider: (_) => FakeTileProvider(),
+        ),
+        disableAnimations: true,
+      );
+      expect(
+        tester.widget<TileLayer>(find.byType(TileLayer)).tileDisplay,
+        isA<InstantaneousTileDisplay>(),
+      );
+    });
+  });
+
+  group('tiles @2x por densidade (T14)', () {
+    MapTileSource maptiler() => MapTileSource(
+      urlTemplate: kMapTilerTileUrlTemplate,
+      userAgentPackageName: kMapUserAgentPackageName,
+      attribution: kMapTilerAttribution,
+      chave: 'test-key-123',
+      retina: true,
+      criarTileProvider: (_) => FakeTileProvider(),
+    );
+
+    testWidgets('1x em tela comum, @2x em tela densa e atribuição do '
+        'provedor sempre visível', (tester) async {
+      final h = await _pump(tester, fonte: maptiler());
+      final camada1x = tester.widget<TileLayer>(find.byType(TileLayer));
+      expect(camada1x.resolvedRetinaMode, RetinaMode.disabled);
+      expect(find.text(kMapTilerAttribution), findsOneWidget);
+
+      tester.view.devicePixelRatio = 2.0;
+      await tester.pumpWidget(h.construir(_origem));
+      await tester.pump();
+
+      final camada2x = tester.widget<TileLayer>(find.byType(TileLayer));
+      expect(camada2x.resolvedRetinaMode, RetinaMode.server);
+      expect(find.text(kMapTilerAttribution), findsOneWidget);
+
+      // Sem mudar a densidade a camada é a mesma (não recria em pan/zoom).
+      await tester.pump();
+      expect(tester.widget<TileLayer>(find.byType(TileLayer)), same(camada2x));
+    });
+
+    testWidgets('fonte sem @2x (OSM) nunca pede retina, mesmo em tela densa', (
+      tester,
+    ) async {
+      await _pump(tester);
+      tester.view.devicePixelRatio = 3.0;
+      await tester.pump();
+
+      expect(
+        tester.widget<TileLayer>(find.byType(TileLayer)).resolvedRetinaMode,
+        RetinaMode.disabled,
+      );
+    });
+  });
+
   group('ponto do usuário', () {
     testWidgets('não aparece sem leitura', (tester) async {
       await _pump(tester);
 
       expect(find.byType(CircleLayer), findsNothing);
+      expect(find.byType(UserLocationPuck), findsNothing);
     });
 
-    testWidgets('aparece com leitura: halo em metros, anel e ponto', (
-      tester,
-    ) async {
-      await _pump(tester, ultimaLeitura: _origem, precisao: 35);
+    testWidgets('com leitura: puck na coordenada e círculo de precisão em '
+        'metros', (tester) async {
+      final h = await _pump(tester, ultimaLeitura: _origem, precisao: 35);
 
       final camada = tester.widget<CircleLayer>(find.byType(CircleLayer));
-      final emMetros = camada.circles.where((c) => c.useRadiusInMeter);
-      expect(emMetros, hasLength(1));
-      expect(emMetros.single.radius, 35);
-      expect(camada.circles, hasLength(4));
+      expect(camada.circles, hasLength(1));
+      expect(camada.circles.single.useRadiusInMeter, isTrue);
+      expect(camada.circles.single.radius, 35);
+
+      final centro = tester.getCenter(find.byType(UserLocationPuck));
+      final esperado = _pontaEsperada(tester, h, _origem);
+      expect((centro - esperado).distance, lessThanOrEqualTo(1.0));
     });
 
-    testWidgets('sem precisão só há o ponto e seu halo fixo', (tester) async {
+    testWidgets('sem precisão só há o puck', (tester) async {
       await _pump(tester, ultimaLeitura: _origem);
 
-      final camada = tester.widget<CircleLayer>(find.byType(CircleLayer));
-      expect(camada.circles.where((c) => c.useRadiusInMeter), isEmpty);
-      expect(camada.circles, hasLength(3));
+      expect(find.byType(CircleLayer), findsNothing);
+      expect(find.byType(UserLocationPuck), findsOneWidget);
+    });
+
+    testWidgets('a semântica do puck não traz coordenadas', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        ultimaLeitura: const Coordenada(
+          latitude: -30.027712,
+          longitude: -51.228734,
+        ),
+        precisao: 20,
+      );
+
+      expect(
+        find.bySemanticsLabel(UserLocationPuck.semanticLabel),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'-?\d{1,3}[.,]\d{3,}')),
+        findsNothing,
+      );
+      handle.dispose();
     });
   });
 
@@ -456,7 +920,7 @@ void main() {
         for (final dica in [
           'Aproximar',
           'Afastar',
-          'Centralizar no meu local',
+          'Centralizar na minha localização',
         ]) {
           final controle = tester.getRect(find.byTooltip(dica));
           expect(
@@ -513,8 +977,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(ReparaMapView.avisoTilesIndisponiveis), findsOneWidget);
-      expect(find.byType(MapMarker), findsNWidgets(3));
+      expect(find.byType(DemandMarker), findsNWidgets(3));
       expect(find.byType(CircleLayer), findsOneWidget);
+      expect(find.byType(UserLocationPuck), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -810,6 +1275,185 @@ void main() {
       final h = await _pump(tester);
 
       expect(h.prontos, 1);
+    });
+  });
+
+  group('modo seleção (Ajustar local)', () {
+    const gps = Coordenada(latitude: -30.0346, longitude: -51.23);
+
+    Future<({ReparaMapController controller, List<Coordenada> centros})>
+    pumpSelecao(
+      WidgetTester tester, {
+      Coordenada? leitura = gps,
+      double? precisao = 12,
+      bool disableAnimations = false,
+      Coordenada centro = gps,
+      double? zoom,
+    }) async {
+      useTestScreen(tester, size: kSmallPhoneScreen);
+      if (disableAnimations) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+      }
+      final controller = ReparaMapController();
+      addTearDown(controller.dispose);
+      final centros = <Coordenada>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(),
+          home: Scaffold(
+            body: ReparaMapView.selecao(
+              tileSource: fakeTileSource(),
+              centroInicial: centro,
+              ultimaLeitura: leitura,
+              precisaoMetros: precisao,
+              controller: controller,
+              onCentroMudou: centros.add,
+              zoom: zoom ?? ReparaMapView.zoomSelecao,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (controller: controller, centros: centros);
+    }
+
+    testWidgets('não desenha pinos nem clusters e não agrupa; só o zoom fica '
+        'nos controles', (tester) async {
+      await pumpSelecao(tester);
+
+      expect(find.byType(DemandMarker), findsNothing);
+      expect(find.byType(ClusterMarker), findsNothing);
+      expect(find.byTooltip(ReparaMapView.rotuloCentralizar), findsNothing);
+      expect(find.byTooltip(ReparaMapView.rotuloAproximar), findsOneWidget);
+      expect(find.byTooltip(ReparaMapView.rotuloAfastar), findsOneWidget);
+    });
+
+    testWidgets('desenha o ponto rotulado GPS e o círculo de precisão', (
+      tester,
+    ) async {
+      await pumpSelecao(tester);
+
+      expect(find.text(ReparaMapView.rotuloGps), findsOneWidget);
+      expect(find.byType(UserLocationPuck), findsOneWidget);
+      expect(find.byType(CircleLayer), findsOneWidget);
+    });
+
+    testWidgets('sem leitura não há ponto, rótulo nem círculo', (tester) async {
+      await pumpSelecao(tester, leitura: null, precisao: null);
+
+      expect(find.text(ReparaMapView.rotuloGps), findsNothing);
+      expect(find.byType(UserLocationPuck), findsNothing);
+      expect(find.byType(CircleLayer), findsNothing);
+    });
+
+    testWidgets('a ponta do pino fica no centro exato do mapa', (tester) async {
+      await pumpSelecao(tester);
+
+      final pino = tester.getRect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.label == ReparaMapView.rotuloPinoCentral,
+        ),
+      );
+      final mapa = tester.getRect(find.byType(FlutterMap));
+      expect(pino.bottomCenter.dx, closeTo(mapa.center.dx, 0.01));
+      expect(pino.bottomCenter.dy, closeTo(mapa.center.dy, 0.01));
+    });
+
+    testWidgets('não informa o centro só por montar', (tester) async {
+      final h = await pumpSelecao(tester);
+
+      expect(h.centros, isEmpty);
+    });
+
+    testWidgets('arrastar o mapa informa o centro da câmera', (tester) async {
+      final h = await pumpSelecao(tester);
+
+      // Arrastar para a esquerda leva o centro para leste.
+      await tester.drag(find.byType(FlutterMap), const Offset(-100, 0));
+      await tester.pumpAndSettle();
+
+      expect(h.centros, isNotEmpty);
+      final ultimo = h.centros.last;
+      expect(ultimo.longitude, greaterThan(gps.longitude));
+      expect(ultimo.latitude, closeTo(gps.latitude, 1e-6));
+      final camera = h.controller.camera.center;
+      expect(ultimo.latitude, camera.latitude);
+      expect(ultimo.longitude, camera.longitude);
+    });
+
+    testWidgets('arrastar além do antimeridiano informa a longitude dentro de '
+        '[-180, 180]', (tester) async {
+      const perto = Coordenada(latitude: 0, longitude: 179.9);
+      final h = await pumpSelecao(
+        tester,
+        leitura: null,
+        precisao: null,
+        centro: perto,
+        zoom: 4,
+      );
+
+      // Arrastar para a esquerda leva o centro para leste, além do
+      // antimeridiano.
+      await tester.drag(find.byType(FlutterMap), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+
+      expect(h.centros, isNotEmpty);
+      for (final c in h.centros) {
+        expect(c.longitude, inInclusiveRange(-180, 180));
+        expect(c.latitude, inInclusiveRange(-90, 90));
+      }
+      expect(h.centros.last.longitude, lessThan(0));
+    });
+
+    testWidgets('o controller leva a câmera a um ponto e o centro é informado '
+        'com a coordenada exata', (tester) async {
+      final h = await pumpSelecao(tester);
+      const alvo = Coordenada(latitude: -30.0340, longitude: -51.2290);
+
+      h.controller.centralizarEm(alvo, animado: false);
+      await tester.pumpAndSettle();
+
+      expect(h.centros.last, alvo);
+    });
+
+    testWidgets('com disableAnimations a câmera salta, mesmo animado', (
+      tester,
+    ) async {
+      final h = await pumpSelecao(tester, disableAnimations: true);
+      const alvo = Coordenada(latitude: -30.0340, longitude: -51.2290);
+
+      h.controller.centralizarEm(alvo);
+      await tester.pump();
+
+      expect(h.centros.last, alvo);
+    });
+
+    testWidgets('a coordenada não vai para a semântica', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpSelecao(tester);
+
+      expect(find.bySemanticsLabel(RegExp(r'30[.,]0')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'51[.,]2')), findsNothing);
+      expect(
+        find.bySemanticsLabel(ReparaMapView.rotuloPinoCentral),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('a atribuição fica visível dentro do mapa', (tester) async {
+      await pumpSelecao(tester);
+
+      final atribuicao = tester.getRect(find.text(kOsmAttribution));
+      final mapa = tester.getRect(find.byType(FlutterMap));
+      expect(mapa.contains(atribuicao.bottomLeft), isTrue);
+      expect(atribuicao.bottom, lessThanOrEqualTo(mapa.bottom));
     });
   });
 }

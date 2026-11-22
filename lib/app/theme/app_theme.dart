@@ -161,7 +161,7 @@ abstract final class AppTheme {
         showDragHandle: false,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular(ReparaRadii.xl),
+            top: Radius.circular(ReparaRadii.sheet),
           ),
         ),
       ),

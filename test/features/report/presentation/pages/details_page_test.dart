@@ -13,7 +13,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_routes.dart';
 import 'package:repara/app/theme/app_theme.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/step_badge.dart';
 import 'package:repara/core/widgets/step_progress.dart';
@@ -198,24 +197,12 @@ void main() {
   });
 
   group('categoria sugerida (mock rotulado)', () {
-    testWidgets('mostra a sugestão com "confiança 87%" e o DemoBadge', (
-      tester,
-    ) async {
+    testWidgets('mostra a sugestão com "confiança 87%"', (tester) async {
       await _open(tester, draft: _draft());
 
       expect(find.text(_buraco.nome), findsOneWidget);
       expect(
         find.text('sugerida automaticamente · confiança 87%'),
-        findsOneWidget,
-      );
-      expect(find.byType(DemoBadge), findsOneWidget);
-      expect(find.text('Demonstração'), findsOneWidget);
-      // O selo fica no mesmo cartão da confiança.
-      expect(
-        find.descendant(
-          of: find.byType(DetailsCategoryCard),
-          matching: find.byType(DemoBadge),
-        ),
         findsOneWidget,
       );
     });
@@ -243,10 +230,9 @@ void main() {
         expect(find.text('Escolha a categoria'), findsNothing);
         expect(harness.draft.categoria, _dejeto);
         expect(find.text(_dejeto.nome), findsOneWidget);
-        // Escolha do usuário: sem confiança nem selo de demonstração.
+        // Escolha do usuário: sem confiança.
         expect(find.text('escolhida por você'), findsOneWidget);
         expect(find.textContaining('confiança'), findsNothing);
-        expect(find.byType(DemoBadge), findsNothing);
       },
     );
 
@@ -389,7 +375,7 @@ void main() {
       final background = button.style?.backgroundColor?.resolve(
         <WidgetState>{},
       );
-      expect(background, const Color(0xFF14624A));
+      expect(background, const Color(0xFF0B7A58));
     });
 
     testWidgets('toque duplo faz um único push e fixa a categoria sugerida', (

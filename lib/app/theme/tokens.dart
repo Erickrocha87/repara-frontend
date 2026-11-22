@@ -11,9 +11,17 @@ import 'package:flutter/material.dart';
 /// [skeletonBase] and [skeletonHighlight], all derived from the existing
 /// palette — no new hues.
 abstract final class ReparaColors {
-  static const brandPrimary = Color(0xFF14624A);
-  static const brandInk = Color(0xFF0B3A2C);
-  static const brandSoft = Color(0xFFDCEDE5);
+  /// Brand green (design `--brand`).
+  static const brandPrimary = Color(0xFF0B7A58);
+
+  /// Brand dark green (design `--brand-ink`): pressed/label green.
+  static const brandInk = Color(0xFF075C42);
+
+  /// Brand tint (design `--brand-tint`), e.g. step badge and selected states.
+  static const brandSoft = Color(0xFFE2F1EA);
+
+  /// Blue of the user's own location dot on the map (design `--me`).
+  static const userLocation = Color(0xFF2563EB);
 
   /// Foreground drawn on brand/category fills: pin glyph and badge, brand tile
   /// icon and the ring around the user dot on the map.
@@ -23,10 +31,10 @@ abstract final class ReparaColors {
   /// green, so the ring stays on-palette on the amber CTA and on cards.
   static const focusRing = brandPrimary;
 
-  static const accentAmber = Color(0xFFF5A524);
+  static const accentAmber = Color(0xFFF2A516);
   static const accentAmberPressed = Color(0xFFD98B0B);
 
-  static const canvas = Color(0xFFF4F7F5);
+  static const canvas = Color(0xFFF2F4F3);
   static const surface = Color(0xFFFFFFFF);
   static const surfaceMuted = Color(0xFFECEFEE);
 
@@ -43,34 +51,58 @@ abstract final class ReparaColors {
   static const mapRoad = Color(0xFFFFFFFF);
   static const mapWater = Color(0xFFD6E4EA);
 
-  /// Translucent halo around the user dot ([brandPrimary] at 25% alpha).
-  static const mapUserDotHalo = Color(0x4014624A);
+  /// Translucent halo around the user dot ([userLocation] at 14% alpha).
+  static const mapUserDotHalo = Color(0x242563EB);
 
-  static const ink = Color(0xFF14181A);
-  static const inkMuted = Color(0xFF5A6360);
-  static const border = Color(0xFFE1E6E4);
+  /// Primary ink (design `--ink`).
+  static const ink = Color(0xFF16201D);
 
-  /// "Aberta" (amber) — prototype chip `#FDF0D5` / `#9A5B00`.
-  static const statusOpenBackground = Color(0xFFFDF0D5);
-  static const statusOpenForeground = Color(0xFF9A5B00);
+  /// Secondary text (design `--ink-2`). Keeps the name of the previous muted
+  /// ink token.
+  static const inkMuted = Color(0xFF4E5A56);
 
-  /// "Encaminhada" (purple) — prototype chip `#EBE4F7` / `#6B4FA8`.
-  static const statusInProgressBackground = Color(0xFFEBE4F7);
-  static const statusInProgressForeground = Color(0xFF6B4FA8);
+  /// Tertiary text and help copy (design `--ink-3`).
+  static const inkFaint = Color(0xFF66716D);
 
-  /// "Resolvida" — the prototype has no resolved chip; it uses the blue pair of
-  /// its timeline marker (`#DCE9F4` / `#1F5C8B`).
-  static const statusResolvedBackground = Color(0xFFDCE9F4);
-  static const statusResolvedForeground = Color(0xFF1F5C8B);
+  /// Hairline border and divider (design `--line`). Keeps the name of the
+  /// previous border token.
+  static const border = Color(0xFFE3E8E6);
 
-  /// "Rejeitada" — no prototype counterpart; kept from the previous palette.
+  /// Stronger border for inputs, unselected options and timeline rails
+  /// (design `--line-2`).
+  static const borderStrong = Color(0xFFD2D9D6);
+
+  /// "Aberta" (design `--s-aberta`).
+  static const statusOpenBackground = Color(0xFFFCEFD6);
+  static const statusOpenForeground = Color(0xFF8A4B00);
+
+  /// "Em andamento" (design `--s-and`). Keeps the name of the previous
+  /// "Encaminhada" token: the label changes with the status pill (AC-3).
+  static const statusInProgressBackground = Color(0xFFE3ECFB);
+  static const statusInProgressForeground = Color(0xFF1C4FA6);
+
+  /// "Resolvida" (design `--s-res`).
+  static const statusResolvedBackground = Color(0xFFDFF1E8);
+  static const statusResolvedForeground = Color(0xFF075C42);
+
+  /// "Em revisão" (design `--s-rev`): neutral pair for reports under review.
+  static const statusReviewBackground = Color(0xFFECEFEE);
+  static const statusReviewForeground = Color(0xFF4E5A56);
+
+  /// "Rejeitada" — no design counterpart; kept from the previous palette.
   static const statusRejectedBackground = Color(0xFFF6E4E2);
   static const statusRejectedForeground = Color(0xFF9A3B32);
 
-  static const markerBuraco = Color(0xFF1F5C8B);
-  static const markerEsgoto = Color(0xFF9A5B00);
-  static const markerDejeto = Color(0xFF2E7D4F);
-  static const markerPoste = Color(0xFF6B4FA8);
+  /// Category foreground colors (design `--c-*`) and their tints (`--t-*`).
+  /// Used for the category glyph, the map pin and the filter dot.
+  static const markerBuraco = Color(0xFFC9500C);
+  static const markerBuracoTint = Color(0xFFFCEBDF);
+  static const markerEsgoto = Color(0xFF0A6A94);
+  static const markerEsgotoTint = Color(0xFFDFF0F8);
+  static const markerDejeto = Color(0xFF7A5718);
+  static const markerDejetoTint = Color(0xFFF3ECDD);
+  static const markerPoste = Color(0xFF6442C2);
+  static const markerPosteTint = Color(0xFFECE6FA);
 
   static const captureBackground = Color(0xFF14181A);
   static const captureSurface = Color(0xFF2E353A);
@@ -116,16 +148,32 @@ abstract final class ReparaRadii {
   /// Region selector corner radius (spec §5.4 Map: selector height 48,
   /// radius 14 — a rounded rectangle, not a pill).
   static const double selector = 14;
+
+  /// Design radii (`Cidadao.dc.html`): standard button 16, card 18, floating
+  /// map surface 16, bottom sheet top corners 28. Chips and the map CTA use
+  /// [pill].
+  static const double button = 16;
+  static const double card = 18;
+  static const double floating = 16;
+  static const double sheet = 28;
 }
 
 abstract final class ReparaSizes {
   static const double minTouchTarget = 48;
   static const double appBarHeight = 56;
 
+  /// Design heights (`Cidadao.dc.html`): standard button 54, map CTA 58,
+  /// floating map control 52, filter chip 38, map cluster 44 (38 when small).
+  static const double mapCtaHeight = 58;
+  static const double floatingControlSize = 52;
+  static const double chipHeight = 38;
+  static const double clusterSize = 44;
+  static const double clusterSizeSmall = 38;
+
   /// Bottom nav bar height (compact M3 `NavigationBar`, default is 80); keeps
   /// more room for the map sheet on small screens.
   static const double bottomNavHeight = 64;
-  static const double primaryButtonHeight = 56;
+  static const double primaryButtonHeight = 54;
 
   /// Primary button minimum width (Material's default 64 px floor, spec
   /// §5.4 CTA is sized by its content and horizontal padding).
@@ -171,6 +219,9 @@ abstract final class ReparaSizes {
 
   /// Status chip height (spec §5.4 Map: status chip height 24, pill radius).
   static const double statusChipHeight = 24;
+
+  /// Colored dot at the start of the status pill (uses the status foreground).
+  static const double statusChipDot = 6;
 
   /// Step badge height, e.g. the capture screen "1 de 3" pill (spec §5.4
   /// Capture: pill ~64 x 28).
@@ -224,9 +275,6 @@ abstract final class ReparaSizes {
 /// Alpha (0-1) applied over solid colors where no translucent color token
 /// exists.
 abstract final class ReparaOpacity {
-  /// Fill of the allowed area (100 m) in the pin adjustment map.
-  static const double pinLimitFill = 0.12;
-
   /// Ring of the enabled capture shutter.
   static const double shutterRing = 0.28;
 
@@ -265,5 +313,28 @@ abstract final class ReparaShadows {
 
   static const marker = <BoxShadow>[
     BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4)),
+  ];
+
+  /// Brand shadow of the map "Registrar problema" CTA (design:
+  /// `0 10px 24px -6px rgba(11,122,88,0.55)`).
+  static const brandCta = <BoxShadow>[
+    BoxShadow(
+      color: Color(0x8C0B7A58),
+      blurRadius: 24,
+      spreadRadius: -6,
+      offset: Offset(0, 10),
+    ),
+  ];
+
+  /// Floating map surfaces (search field, controls, cards; design `.float`:
+  /// `0 1px 2px rgba(22,32,29,0.12), 0 8px 24px -8px rgba(22,32,29,0.22)`).
+  static const floating = <BoxShadow>[
+    BoxShadow(color: Color(0x1F16201D), blurRadius: 2, offset: Offset(0, 1)),
+    BoxShadow(
+      color: Color(0x3816201D),
+      blurRadius: 24,
+      spreadRadius: -8,
+      offset: Offset(0, 8),
+    ),
   ];
 }

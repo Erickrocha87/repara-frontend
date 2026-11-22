@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui show Path;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -9,8 +10,37 @@ import 'package:repara/app/theme/typography.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
+import 'package:repara/features/map/domain/agrupamento.dart';
+import 'package:repara/features/map/domain/geocoding_source.dart';
 import 'package:repara/features/map/presentation/latlng.dart';
-import 'package:repara/features/map/presentation/widgets/map_marker.dart';
+import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
+import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
+import 'package:repara/features/map/presentation/widgets/user_location_puck.dart';
+
+/// Toque num cluster do mapa.
+///
+/// Contrato (AC-7): é chamado uma vez por toque, com os [ids] dos membros
+/// (ordem crescente), sempre que o mapa está pronto e algum membro ainda
+/// existe em `demandas`. Fora disso o toque é ignorado (sem chamada): um
+/// cluster só é desenhado depois de o mapa ficar pronto, então isso só vale
+/// para um cluster velho cujos membros saíram das demandas antes do próximo
+/// agrupamento.
+/// - `zoomMaximo == false`: a view já está levando a câmera (animada, ou
+///   instantânea com `MediaQuery.disableAnimations`) até enquadrar todos os
+///   membros na faixa visível. A página normalmente não faz nada.
+/// - `zoomMaximo == true`: aproximar não separa os membros (mesmo no zoom
+///   máximo do provedor, ou porque o enquadramento não ganha zoom): a view NÃO
+///   move a câmera e a página deve abrir o modo lista com os [ids].
+typedef ClusterTapCallback = void Function(
+  List<String> ids, {
+  required bool zoomMaximo,
+});
+
+/// Função de agrupamento (injetável para testes; padrão [agruparPinos]).
+typedef AgrupadorDePinos = List<ItemAgrupado> Function(
+  List<PontoParaAgrupar> pontos, {
+  ConfigAgrupamento config,
+});
 
 /// Controle da câmera de um [ReparaMapView], para a página mover o mapa
 /// (centralizar no usuário, mostrar uma demanda selecionada).
@@ -28,7 +58,8 @@ class ReparaMapController {
 
   /// Leva a câmera até [alvo], deixando-o no centro da faixa visível (entre as
   /// áreas ocupadas do topo e da base). Mantém o zoom atual se [zoom] for nulo.
-  /// Animação curta; sem [animado] o salto é imediato.
+  /// Animação curta; sem [animado] (ou com `disableAnimations`) o salto é
+  /// imediato.
   void centralizarEm(Coordenada alvo, {double? zoom, bool animado = true}) {
     _view?._irPara(alvo.toLatLng(), zoom: zoom, animado: animado);
   }
@@ -39,35 +70,68 @@ class ReparaMapController {
     _view?._irPara(
       alvo.toLatLng(),
       animado: animado,
-      extraY: MapMarker.boxSize.height / 2,
+      extraY: DemandMarker.boxSize.height / 2,
     );
   }
 
   void dispose() => _mapa.dispose();
+
+  /// Centro da câmera (a área que a pessoa está vendo), ou `null` antes de o
+  /// mapa ficar pronto. Usado como proximidade da busca de endereço. A
+  /// longitude é normalizada para [-180, 180].
+  Coordenada? get centroVisivel {
+    final view = _view;
+    if (view == null || !view._pronto) return null;
+    final centro = _mapa.camera.center;
+    return Coordenada(
+      latitude: centro.latitude.clamp(-90.0, 90.0),
+      longitude: _ReparaMapViewState._normalizarLongitude(centro.longitude),
+    );
+  }
+
+  /// Leva a câmera até um lugar da busca: enquadra os [limites], quando há, ou
+  /// aproxima do ponto [alvo] (zoom [ReparaMapView.zoomLugar]). Animado, salvo
+  /// com `disableAnimations`.
+  void mostrarLugar(Coordenada alvo, {LimitesDoLugar? limites}) {
+    _view?._mostrarLugar(alvo, limites);
+  }
 }
 
-/// Mapa de tiles reais da tela 01 (spec mapa real navegável, T6).
+/// Mapa de tiles reais da tela 01 (v2: pinos novos, agrupamento e controles
+/// flutuantes).
 ///
 /// Recebe tudo por parâmetros (não lê localização nem providers de demandas):
-/// - [origem]: centro inicial do mapa e das demandas;
-/// - [ultimaLeitura] e [precisaoMetros]: ponto e halo do usuário, só com
-///   leitura (privacidade: a coordenada nunca vai para semântica, log ou
-///   `toString`);
-/// - [demandas] e [selectedId]: pinos, o selecionado desenhado por último;
-/// - [ocupado]: áreas cobertas por outros widgets (topo = pill, base = sheet
-///   colapsado + CTA). A "faixa visível" é o que sobra entre elas: o centro
-///   do enquadramento é o centro da faixa, e atribuição, controles e aviso
-///   ficam sempre dentro dela, nunca sob o sheet ou o CTA.
+/// - [origem]: centro inicial do mapa;
+/// - [ultimaLeitura] e [precisaoMetros]: ponto (`UserLocationPuck`) e círculo de
+///   precisão (em metros) do usuário, só com leitura (privacidade: a
+///   coordenada nunca vai para semântica, log ou `toString`);
+/// - [demandas] (JÁ filtradas pela página) e [selectedId]: pinos
+///   (`DemandMarker`) e clusters (`ClusterMarker`). O selecionado nunca entra
+///   num cluster: é sempre desenhado como pino, por último (por cima);
+/// - [ocupado]: áreas cobertas por outros widgets (topo e base). A "faixa
+///   visível" é o que sobra entre elas: o centro do enquadramento é o centro da
+///   faixa e os enquadramentos (toque em cluster) cabem nela.
 ///
-/// A atribuição do provedor (AC-5) é sempre desenhada. O [TileLayer] é criado
-/// uma única vez no `State` (cada criação abre um cliente HTTP).
+/// Agrupamento: as âncoras (pontas) são projetadas na tela com a câmera, só as
+/// da área visível mais uma margem entram em [agruparPinos], e o resultado só é
+/// recalculado no FIM de um movimento (arrasto, fling, pinça, zoom por duplo
+/// toque ou botões, animação de câmera), quando o zoom inteiro muda, quando as
+/// demandas, o selecionado ou o tamanho mudam, no máximo uma vez por frame;
+/// entre recálculos o resultado anterior segue o mapa (posições geográficas).
+/// Nunca recalcula no `build`.
+///
+/// A atribuição do provedor (ADR-005) é sempre desenhada, na base da faixa
+/// visível, e nunca coberta por controles. O [TileLayer] é criado uma única vez
+/// (recriado só se a fonte ou `disableAnimations` mudarem): cada criação abre
+/// um cliente HTTP.
 class ReparaMapView extends StatefulWidget {
   const ReparaMapView({
     super.key,
     required this.tileSource,
     required this.origem,
     required this.demandas,
-    required this.onMarkerTap,
+    required this.onDemandTap,
+    required this.onClusterTap,
     required this.onCentralizar,
     this.selectedId,
     this.ultimaLeitura,
@@ -76,27 +140,89 @@ class ReparaMapView extends StatefulWidget {
     this.baseCoberta,
     this.onPronto,
     this.controller,
-  });
+    this.agrupador = agruparPinos,
+  }) : zoom = zoomInicial,
+       modoSelecao = false,
+       onCentroMudou = null;
+
+  /// Modo seleção (tela "Ajustar local"): pino fixo no centro da view, a pessoa
+  /// arrasta o mapa. Sem pinos de demanda, sem agrupamento, sem seleção.
+  ///
+  /// - [centroInicial]: centro inicial da câmera (o pino fica sobre ele);
+  /// - [onCentroMudou]: chamado com o centro da câmera a cada movimento (arrasto,
+  ///   fling, zoom, animação do [controller]); não é chamado só pela montagem;
+  /// - [ultimaLeitura] e [precisaoMetros]: leitura de referência do GPS, desenhada
+  ///   como ponto rotulado "GPS" e círculo de precisão em metros.
+  ///
+  /// Privacidade: nenhuma coordenada vai para semântica, log ou `toString`. A
+  /// atribuição do provedor continua sempre visível; o botão "centralizar" não
+  /// existe neste modo (a página oferece o seu).
+  const ReparaMapView.selecao({
+    super.key,
+    required this.tileSource,
+    required Coordenada centroInicial,
+    required ValueChanged<Coordenada> this.onCentroMudou,
+    this.ultimaLeitura,
+    this.precisaoMetros,
+    this.onPronto,
+    this.controller,
+    this.zoom = zoomSelecao,
+  }) : origem = centroInicial,
+       demandas = const [],
+       selectedId = null,
+       ocupado = EdgeInsets.zero,
+       baseCoberta = null,
+       agrupador = agruparPinos,
+       onDemandTap = _ignorarId,
+       onClusterTap = _ignorarCluster,
+       onCentralizar = _ignorar,
+       modoSelecao = true;
+
+  static void _ignorarId(String _) {}
+  static void _ignorarCluster(List<String> _, {required bool zoomMaximo}) {}
+  static void _ignorar() {}
 
   /// Zoom inicial do mapa (A-4).
   static const double zoomInicial = 16;
 
+  /// Zoom ao ir até um lugar da busca sem limites (nível de rua).
+  static const double zoomLugar = 16;
+
+  /// Zoom máximo ao enquadrar os limites de um lugar da busca.
+  static const double zoomMaximoLugar = 17;
+
+  /// Zoom inicial do modo seleção: perto o bastante para o limite de 100 m
+  /// caber na tela e o pino ser posicionado com precisão.
+  static const double zoomSelecao = 18;
+
+  /// Rótulo do ponto da leitura do GPS no modo seleção.
+  static const String rotuloGps = 'GPS';
+
+  /// Rótulo semântico do pino central do modo seleção (sem coordenada).
+  static const String rotuloPinoCentral =
+      'Pino da ocorrência, no centro do mapa';
+
   /// Duração das animações de câmera.
   static const Duration duracaoAnimacao = Duration(milliseconds: 280);
 
-  /// Texto do aviso de tiles indisponíveis (AC-6): não afirma só "sem
+  /// Texto do aviso de tiles indisponíveis (AC-13): não afirma só "sem
   /// internet", pois o servidor também pode responder com erro.
   static const String avisoTilesIndisponiveis =
       'Mapa indisponível. Verifique sua conexão';
 
+  /// Rótulos (tooltip e semântica) dos controles flutuantes.
+  static const String rotuloCentralizar = 'Centralizar na minha localização';
+  static const String rotuloAproximar = 'Aproximar';
+  static const String rotuloAfastar = 'Afastar';
+
   /// Largura reservada, à direita, à coluna de controles.
   static const double reservaControles =
-      ReparaSpacing.md + ReparaSizes.minTouchTarget + ReparaSpacing.sm;
+      ReparaSpacing.md + ReparaSizes.floatingControlSize + ReparaSpacing.sm;
 
   /// Altura que a atribuição ocupa acima da base da faixa visível (texto
   /// quebrado na largura que sobra, mais o preenchimento e a folga sob ela),
-  /// para a página reservar esse espaço quando o sheet expandido deixa só o
-  /// CTA entre o pill e ele.
+  /// para a página reservar esse espaço quando uma ficha deixa só o CTA entre o
+  /// topo e ela.
   static double alturaDaAtribuicao(
     BuildContext context, {
     required String texto,
@@ -118,11 +244,13 @@ class ReparaMapView extends StatefulWidget {
 
   final MapTileSource tileSource;
   final Coordenada origem;
+
+  /// Demandas já filtradas (status e categoria) pela camada de aplicação.
   final List<DemandaProxima> demandas;
   final String? selectedId;
   final Coordenada? ultimaLeitura;
 
-  /// Precisão da última leitura, em metros (raio do halo).
+  /// Precisão da última leitura, em metros (raio do círculo de precisão).
   final double? precisaoMetros;
 
   /// Áreas cobertas por widgets sobre o mapa (topo e base); ver a doc da classe.
@@ -130,30 +258,61 @@ class ReparaMapView extends StatefulWidget {
   /// faixa continua no centro dela).
   final EdgeInsets ocupado;
 
-  /// Altura, a partir da base, coberta agora pelo sheet (e pelo CTA, se
+  /// Altura, a partir da base, coberta agora por uma ficha (e pelo CTA, se
   /// visível). Só a atribuição e o aviso de tiles a usam, para ficarem sempre
-  /// acima do sheet, mesmo expandido (AC-5); não move a câmera. Se nula, vale
-  /// `ocupado.bottom`.
+  /// acima dela; não move a câmera. Se nula, vale `ocupado.bottom`.
   final double? baseCoberta;
 
   /// Chamado quando o mapa fica pronto (câmera utilizável), depois de qualquer
   /// movimento pendente.
   final VoidCallback? onPronto;
 
-  final ValueChanged<String> onMarkerTap;
+  /// Toque num pino de demanda, com o id dela.
+  final ValueChanged<String> onDemandTap;
 
-  /// Toque em "Centralizar no meu local". A página lê o GPS e move a câmera.
+  /// Toque num cluster; ver o contrato em [ClusterTapCallback].
+  final ClusterTapCallback onClusterTap;
+
+  /// Toque em "Centralizar na minha localização". A página lê o GPS e move a
+  /// câmera.
   final VoidCallback onCentralizar;
 
   final ReparaMapController? controller;
+
+  /// Função de agrupamento. Só testes a trocam (contar chamadas).
+  final AgrupadorDePinos agrupador;
+
+  /// Zoom inicial (e o de um "pulo" por origem nova).
+  final double zoom;
+
+  /// Verdadeiro no modo seleção ([ReparaMapView.selecao]).
+  final bool modoSelecao;
+
+  /// Centro da câmera depois de um movimento (só no modo seleção).
+  final ValueChanged<Coordenada>? onCentroMudou;
 
   @override
   State<ReparaMapView> createState() => _ReparaMapViewState();
 }
 
+/// O que é desenhado para um item agrupado: um pino ou um cluster, já na
+/// posição GEOGRÁFICA em que é ancorado (o cluster, no centroide).
+class _Desenho {
+  const _Desenho({required this.ids, required this.ponto});
+
+  final List<String> ids;
+  final LatLng ponto;
+
+  bool get cluster => ids.length > 1;
+}
+
 class _ReparaMapViewState extends State<ReparaMapView>
     with SingleTickerProviderStateMixin {
   static const Crs _crs = Epsg3857();
+
+  /// Margem, em pixels, além da tela dentro da qual os pinos entram no
+  /// agrupamento (o custo do agrupamento é cúbico: não passar o mapa todo).
+  static const double _margemViewport = 128;
 
   late final AnimationController _animacao =
       AnimationController(vsync: this, duration: ReparaMapView.duracaoAnimacao)
@@ -162,11 +321,23 @@ class _ReparaMapViewState extends State<ReparaMapView>
 
   ReparaMapController? _proprio;
   late final MapOptions _opcoes;
-  late TileLayer _tileLayer;
+  TileLayer? _tileLayer;
+  bool? _reduzirTiles;
+  bool _reduzirAnimacoes = false;
+  bool? _retinaTiles;
+  double _pixelRatio = 1.0;
   int _geracaoTiles = 0;
   bool _avisoTiles = false;
   bool _pronto = false;
   VoidCallback? _pendente;
+
+  List<_Desenho> _itens = const [];
+  Map<String, DemandaProxima> _porId = const {};
+  int? _zoomAgrupado;
+  bool _recalculoAgendado = false;
+
+  /// Último centro informado em [ReparaMapView.onCentroMudou].
+  LatLng? _ultimoCentro;
 
   /// Deslocamento do centro da faixa com que a câmera está enquadrada agora
   /// (ver [_deslocamento]); muda quando `ocupado` muda.
@@ -192,18 +363,19 @@ class _ReparaMapViewState extends State<ReparaMapView>
     super.initState();
     if (widget.controller == null) _proprio = ReparaMapController();
     _controle._view = this;
-    _tileLayer = _criarTileLayer();
+    _indexar();
+    _ultimoCentro = widget.origem.toLatLng();
     _deslocAplicado = _deslocamento();
     _opcoes = MapOptions(
       initialCenter: _centroPara(
         widget.origem.toLatLng(),
-        ReparaMapView.zoomInicial,
+        widget.zoom,
         _deslocamento(),
       ),
-      initialZoom: ReparaMapView.zoomInicial,
+      initialZoom: _limitarZoom(widget.zoom),
       minZoom: widget.tileSource.minZoom,
       maxZoom: widget.tileSource.maxZoom,
-      // Fundo neutro nas áreas sem tile (AC-6).
+      // Fundo neutro nas áreas sem tile (AC-13).
       backgroundColor: ReparaColors.mapCanvas,
       interactionOptions: InteractionOptions(
         // Pan, pinça e duplo toque ligados; rotação desligada (AC-2).
@@ -212,7 +384,22 @@ class _ReparaMapViewState extends State<ReparaMapView>
       ),
       onMapReady: _aoFicarPronto,
       onPointerDown: _aoTocarNoMapa,
+      onMapEvent: _aoEventoDoMapa,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduzirAnimacoes = MediaQuery.disableAnimationsOf(context);
+    _pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    // A camada nasce aqui (precisa do contexto) e só é refeita se um flag mudar
+    // (reduzir animações ou 1x/@2x pela densidade da tela).
+    if (_tileLayer == null ||
+        _reduzirTiles != _reduzirAnimacoes ||
+        _retinaTiles != widget.tileSource.usaRetinaEm(_pixelRatio)) {
+      _recriarTileLayer();
+    }
   }
 
   @override
@@ -229,8 +416,7 @@ class _ReparaMapViewState extends State<ReparaMapView>
     }
     if (oldWidget.tileSource != widget.tileSource) {
       // Camada nova (o provedor antigo é descartado pelo TileLayer antigo).
-      _geracaoTiles++;
-      _tileLayer = _criarTileLayer();
+      _recriarTileLayer();
     }
     // Faixa visível mudou (altura do cabeçalho medida, texto maior...): o que
     // estava no centro da faixa continua nele, sem animar.
@@ -238,11 +424,13 @@ class _ReparaMapViewState extends State<ReparaMapView>
     if (oldWidget.origem != widget.origem) {
       // Origem nova (troca de estado ou "centralizar" muito longe): salta, em
       // vez de animar pelo caminho inteiro e pedir tiles intermediários.
-      _irPara(
-        widget.origem.toLatLng(),
-        zoom: ReparaMapView.zoomInicial,
-        animado: false,
-      );
+      _irPara(widget.origem.toLatLng(), zoom: widget.zoom, animado: false);
+    }
+    if (!_mesmasDemandas(oldWidget.demandas, widget.demandas)) {
+      _indexar();
+      _agendarRecalculo();
+    } else if (oldWidget.selectedId != widget.selectedId) {
+      _agendarRecalculo();
     }
   }
 
@@ -254,8 +442,29 @@ class _ReparaMapViewState extends State<ReparaMapView>
     super.dispose();
   }
 
-  TileLayer _criarTileLayer() =>
-      widget.tileSource.criarTileLayer(onTileFailure: _aoFalharTile);
+  static bool _mesmasDemandas(List<DemandaProxima> a, List<DemandaProxima> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _indexar() {
+    _porId = {for (final d in widget.demandas) d.id: d};
+  }
+
+  void _recriarTileLayer() {
+    _reduzirTiles = _reduzirAnimacoes;
+    _retinaTiles = widget.tileSource.usaRetinaEm(_pixelRatio);
+    _geracaoTiles++;
+    _tileLayer = widget.tileSource.criarTileLayer(
+      onTileFailure: _aoFalharTile,
+      reduzirAnimacoes: _reduzirAnimacoes,
+      pixelRatio: _pixelRatio,
+    );
+  }
 
   void _aoFalharTile() {
     if (!mounted || _avisoTiles) return;
@@ -271,10 +480,17 @@ class _ReparaMapViewState extends State<ReparaMapView>
     final pendente = _pendente;
     _pendente = null;
     pendente?.call();
+    _agendarRecalculo();
     widget.onPronto?.call();
   }
 
-  void _aoTocarNoMapa(Object _, LatLng _) => _pararAnimacao();
+  void _aoTocarNoMapa(Object _, LatLng _) {
+    final animando = _animacao.isAnimating;
+    _pararAnimacao();
+    // A animação interrompida não chega ao status `completed`: o
+    // reagrupamento do ponto onde a câmera parou é pedido aqui.
+    if (animando) _agendarRecalculo();
+  }
 
   void _pararAnimacao() {
     _animacao.stop();
@@ -286,8 +502,180 @@ class _ReparaMapViewState extends State<ReparaMapView>
     if (status == AnimationStatus.completed) {
       _zoomPendente = null;
       _pivoZoom = null;
+      _agendarRecalculo();
     }
   }
+
+  // --- Agrupamento --------------------------------------------------------
+
+  /// Eventos que fecham um movimento (arrasto, fling, duplo toque, rolagem,
+  /// mudança de tamanho) ou mudam o zoom inteiro pedem novo agrupamento. Os
+  /// quadros intermediários de um arrasto não.
+  void _aoEventoDoMapa(MapEvent evento) {
+    if (!_pronto) return;
+    if (widget.modoSelecao) {
+      _notificarCentro(evento);
+      return;
+    }
+    final fim =
+        evento is MapEventMoveEnd ||
+        evento is MapEventFlingAnimationEnd ||
+        evento is MapEventDoubleTapZoomEnd ||
+        evento is MapEventScrollWheelZoom ||
+        evento is MapEventRotateEnd ||
+        evento is MapEventNonRotatedSizeChange;
+    if (fim || evento.camera.zoom.round() != _zoomAgrupado) {
+      _agendarRecalculo();
+    }
+  }
+
+  /// Modo seleção: informa o centro da câmera quando ele muda. A mudança de
+  /// tamanho é ignorada (acontece durante o layout e não move o centro).
+  void _notificarCentro(MapEvent evento) {
+    if (evento is MapEventNonRotatedSizeChange) return;
+    final centro = evento.camera.center;
+    if (centro == _ultimoCentro) return;
+    _ultimoCentro = centro;
+    // O mapa se repete ao arrastar além do antimeridiano: o centro da câmera
+    // pode passar de ±180, mas a coordenada informada fica no intervalo
+    // válido.
+    widget.onCentroMudou?.call(
+      Coordenada(
+        latitude: centro.latitude.clamp(-90.0, 90.0),
+        longitude: _normalizarLongitude(centro.longitude),
+      ),
+    );
+  }
+
+  /// Leva [longitude] para o intervalo [-180, 180] (volta por múltiplos de
+  /// 360); valores já dentro do intervalo não mudam.
+  static double _normalizarLongitude(double longitude) {
+    if (longitude >= -180 && longitude <= 180) return longitude;
+    return ((longitude + 180) % 360 + 360) % 360 - 180;
+  }
+
+  /// No máximo um recálculo por frame, feito no início do próximo (nunca no
+  /// `build`). Sem efeito no modo seleção (não há pinos nem clusters).
+  void _agendarRecalculo() {
+    if (widget.modoSelecao || _recalculoAgendado) return;
+    _recalculoAgendado = true;
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _recalculoAgendado = false;
+      if (mounted) _recalcular();
+    });
+  }
+
+  void _recalcular() {
+    if (!_pronto) return;
+    final camera = _controle._mapa.camera;
+    _zoomAgrupado = camera.zoom.round();
+    final selecionada = widget.selectedId;
+    final area = (Offset.zero & camera.nonRotatedSize).inflate(_margemViewport);
+    final pontos = <PontoParaAgrupar>[];
+    for (final d in widget.demandas) {
+      // O selecionado fica fora dos clusters: sempre aparece como pino.
+      if (d.id == selecionada) continue;
+      final p = camera.latLngToScreenOffset(d.posicaoMapa.toLatLng());
+      if (area.contains(p)) {
+        pontos.add(PontoParaAgrupar(id: d.id, x: p.dx, y: p.dy));
+      }
+    }
+    final itens = widget.agrupador(pontos);
+    setState(() {
+      _itens = [
+        for (final item in itens)
+          switch (item) {
+            PinoIsolado(:final id) => _Desenho(
+              ids: [id],
+              ponto: _porId[id]!.posicaoMapa.toLatLng(),
+            ),
+            Cluster(:final ids, :final centroide) => _Desenho(
+              ids: ids,
+              ponto: camera.screenOffsetToLatLng(
+                Offset(centroide.x, centroide.y),
+              ),
+            ),
+          },
+      ];
+    });
+  }
+
+  /// Toque no cluster [ids]: enquadra os membros na faixa visível ou, se não
+  /// houver como separá-los, só avisa a página (ver [ClusterTapCallback]).
+  void _aoTocarCluster(List<String> ids) {
+    if (!_pronto) return;
+    final membros = [
+      for (final id in ids)
+        if (_porId[id] != null) _porId[id]!.posicaoMapa.toLatLng(),
+    ];
+    if (membros.isEmpty) return;
+    final camera = _controle._mapa.camera;
+    final alvo = CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(membros),
+      padding: _paddingDeEnquadramento(),
+      maxZoom: widget.tileSource.maxZoom,
+      // Nunca afasta: o ganho de zoom é o que separa os membros.
+      minZoom: camera.zoom,
+    ).fit(camera);
+    final projetados = <PontoParaAgrupar>[];
+    for (final id in ids) {
+      final d = _porId[id];
+      if (d == null) continue;
+      final p = alvo.latLngToScreenOffset(d.posicaoMapa.toLatLng());
+      projetados.add(PontoParaAgrupar(id: id, x: p.dx, y: p.dy));
+    }
+    final separados = widget.agrupador(projetados);
+    final zoomMaximo = separados.length == 1 && separados.single is Cluster;
+    widget.onClusterTap(ids, zoomMaximo: zoomMaximo);
+    if (!zoomMaximo) {
+      _mover(alvo.center, alvo.zoom, animado: true);
+    }
+  }
+
+  /// Câmera até um lugar da busca (ver [ReparaMapController.mostrarLugar]).
+  void _mostrarLugar(Coordenada alvo, LimitesDoLugar? limites) {
+    void executar() {
+      if (limites == null) {
+        _irPara(alvo.toLatLng(), zoom: ReparaMapView.zoomLugar);
+        return;
+      }
+      final camera = _controle._mapa.camera;
+      final ajuste = CameraFit.bounds(
+        bounds: LatLngBounds(
+          LatLng(limites.sul, limites.oeste),
+          LatLng(limites.norte, limites.leste),
+        ),
+        padding: _paddingDeEnquadramento(),
+        maxZoom: math.min(
+          ReparaMapView.zoomMaximoLugar,
+          widget.tileSource.maxZoom,
+        ),
+        minZoom: widget.tileSource.minZoom,
+      ).fit(camera);
+      _mover(ajuste.center, ajuste.zoom, animado: true);
+    }
+
+    if (_pronto) {
+      executar();
+    } else {
+      _pendente = executar;
+    }
+  }
+
+  /// Folga, em pixels, entre os membros enquadrados e as bordas da faixa
+  /// visível: a caixa do pino sobe acima da ponta e a coluna de controles fica
+  /// à direita.
+  EdgeInsets _paddingDeEnquadramento() {
+    final o = widget.ocupado;
+    return EdgeInsets.fromLTRB(
+      o.left + DemandMarker.boxSize.width / 2 + ReparaSpacing.sm,
+      o.top + DemandMarker.boxSize.height + ReparaSpacing.xs,
+      o.right + ReparaMapView.reservaControles + DemandMarker.boxSize.width / 2,
+      o.bottom + ReparaSpacing.xxxl + ReparaSpacing.xs,
+    );
+  }
+
+  // --- Câmera -------------------------------------------------------------
 
   /// Deslocamento, em pixels, do centro da faixa visível em relação ao centro
   /// do widget (para baixo se o topo é mais ocupado que a base).
@@ -298,6 +686,8 @@ class _ReparaMapViewState extends State<ReparaMapView>
 
   /// Centro da câmera que deixa [alvo] no ponto [deslocamento] do centro.
   LatLng _centroPara(LatLng alvo, double zoom, Offset deslocamento) {
+    // Sem deslocamento o alvo já é o centro (evita a perda do ida e volta).
+    if (deslocamento == Offset.zero) return alvo;
     final ponto = _crs.latLngToOffset(alvo, zoom);
     return _crs.offsetToLatLng(ponto - deslocamento, zoom);
   }
@@ -334,6 +724,7 @@ class _ReparaMapViewState extends State<ReparaMapView>
       _corrigirCentro(camera.center, camera.zoom, velho, novo),
       camera.zoom,
     );
+    _agendarRecalculo();
   }
 
   /// Leva a câmera até [alvo]. Se [animado], só anima quando o alvo está a até
@@ -369,10 +760,12 @@ class _ReparaMapViewState extends State<ReparaMapView>
     }
   }
 
+  /// Move a câmera. Com `disableAnimations` o movimento é sempre instantâneo.
   void _mover(LatLng centro, double zoom, {required bool animado}) {
     _pararAnimacao();
-    if (!animado) {
+    if (!animado || _reduzirAnimacoes) {
       _controle._mapa.move(centro, zoom);
+      _agendarRecalculo();
       return;
     }
     final camera = _controle._mapa.camera;
@@ -414,65 +807,66 @@ class _ReparaMapViewState extends State<ReparaMapView>
     _pivoZoom = pivo;
   }
 
+  // --- Desenho ------------------------------------------------------------
+
+  /// Marcadores de demandas: pinos e clusters agrupados, e o selecionado por
+  /// último (por cima de tudo).
   List<Marker> _marcadores() {
     final selecionada = widget.selectedId;
-    // O selecionado vai por último: desenhado por cima dos demais.
-    final ordenadas = <DemandaProxima>[
-      for (final d in widget.demandas)
-        if (d.id != selecionada) d,
-      for (final d in widget.demandas)
-        if (d.id == selecionada) d,
-    ];
-    return [
-      for (final d in ordenadas)
-        Marker(
-          key: ValueKey('pino-${d.id}'),
-          point: d.posicaoMapa.toLatLng(),
-          width: MapMarker.boxSize.width,
-          height: MapMarker.boxSize.height,
-          // A ponta do pino é a base central da caixa.
-          alignment: Alignment.topCenter,
-          child: MapMarker(
-            demand: d,
-            selected: d.id == selecionada,
-            onTap: () => widget.onMarkerTap(d.id),
+    final marcadores = <Marker>[];
+    for (final item in _itens) {
+      if (item.cluster) {
+        final caixa = ClusterMarker.boxSizeFor(item.ids.length);
+        marcadores.add(
+          Marker(
+            key: ValueKey('cluster-${item.ids.join(',')}'),
+            point: item.ponto,
+            width: caixa.width,
+            height: caixa.height,
+            child: ClusterMarker(
+              count: item.ids.length,
+              onTap: () => _aoTocarCluster(item.ids),
+            ),
           ),
-        ),
-    ];
+        );
+      } else {
+        final demanda = _porId[item.ids.single];
+        // O selecionado é desenhado no fim; um agrupamento ainda sem a nova
+        // seleção não pode repeti-lo (chave duplicada).
+        if (demanda == null || demanda.id == selecionada) continue;
+        marcadores.add(_marcadorDePino(demanda, selecionado: false));
+      }
+    }
+    final demandaSelecionada = selecionada == null ? null : _porId[selecionada];
+    if (demandaSelecionada != null) {
+      marcadores.add(_marcadorDePino(demandaSelecionada, selecionado: true));
+    }
+    return marcadores;
   }
 
-  List<CircleMarker> _circulosDoUsuario(LatLng ponto, double? precisaoMetros) {
-    return [
-      if (precisaoMetros != null && precisaoMetros > 0)
-        CircleMarker(
-          point: ponto,
-          radius: precisaoMetros,
-          useRadiusInMeter: true,
-          color: ReparaColors.mapUserDotHalo,
-          borderColor: ReparaColors.brandPrimary.withValues(alpha: 0.4),
-          borderStrokeWidth: 1,
-        ),
-      CircleMarker(
-        point: ponto,
-        radius: ReparaSizes.mapUserDotHaloRadius,
-        color: ReparaColors.mapUserDotHalo,
+  Marker _marcadorDePino(DemandaProxima d, {required bool selecionado}) {
+    return Marker(
+      key: ValueKey('pino-${d.id}'),
+      point: d.posicaoMapa.toLatLng(),
+      width: DemandMarker.boxSize.width,
+      height: DemandMarker.boxSize.height,
+      // A ponta do pino é a base central da caixa.
+      alignment: DemandMarker.markerAlignment,
+      child: DemandMarker(
+        codigoCategoria: d.categoria.codigo,
+        nomeCategoria: d.categoria.nome,
+        relatos: d.relatos,
+        selected: selecionado,
+        onTap: () => widget.onDemandTap(d.id),
       ),
-      CircleMarker(
-        point: ponto,
-        radius: ReparaSizes.mapUserDotRingRadius,
-        color: ReparaColors.onBrand,
-      ),
-      CircleMarker(
-        point: ponto,
-        radius: ReparaSizes.mapUserDotRadius,
-        color: ReparaColors.brandPrimary,
-      ),
-    ];
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final leitura = widget.ultimaLeitura;
+    final precisao = widget.precisaoMetros;
+    final tileLayer = _tileLayer;
     return LayoutBuilder(
       builder: (context, constraints) {
         final altura = constraints.maxHeight;
@@ -490,30 +884,60 @@ class _ReparaMapViewState extends State<ReparaMapView>
               mapController: _controle._mapa,
               options: _opcoes,
               children: [
-                KeyedSubtree(
-                  key: ValueKey<int>(_geracaoTiles),
-                  child: _tileLayer,
-                ),
-                if (leitura != null)
-                  CircleLayer(
-                    circles: _circulosDoUsuario(
-                      leitura.toLatLng(),
-                      widget.precisaoMetros,
-                    ),
+                if (tileLayer != null)
+                  KeyedSubtree(
+                    key: ValueKey<int>(_geracaoTiles),
+                    child: tileLayer,
                   ),
-                MarkerLayer(markers: _marcadores()),
+                if (leitura != null && precisao != null && precisao > 0)
+                  CircleLayer(
+                    circles: [
+                      CircleMarker(
+                        point: leitura.toLatLng(),
+                        radius: precisao,
+                        useRadiusInMeter: true,
+                        color: ReparaColors.mapUserDotHalo,
+                        borderColor: ReparaColors.userLocation.withValues(
+                          alpha: 0.4,
+                        ),
+                        borderStrokeWidth: 1,
+                      ),
+                    ],
+                  ),
+                if (leitura != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        key: const ValueKey('usuario'),
+                        point: leitura.toLatLng(),
+                        width: UserLocationPuck.haloDiameter,
+                        height: UserLocationPuck.haloDiameter,
+                        child: IgnorePointer(
+                          child: widget.modoSelecao
+                              ? const _PontoGps()
+                              : const UserLocationPuck(),
+                        ),
+                      ),
+                    ],
+                  ),
+                if (!widget.modoSelecao) MarkerLayer(markers: _marcadores()),
               ],
             ),
 
-            // Atribuição e aviso de tiles (AC-5, AC-6): coluna na base da
-            // faixa visível, à esquerda da coluna de controles. A atribuição
-            // fica sempre na base (nunca sob sheet, CTA ou controles); o aviso
-            // fica acima dela. Sem `top`: a coluna cresce para cima conforme o
+            // Modo seleção: pino fixo cuja ponta fica no centro exato da view.
+            if (widget.modoSelecao)
+              const IgnorePointer(child: Center(child: _PinoCentral())),
+
+            // Atribuição e aviso de tiles (ADR-005): coluna na base da faixa
+            // visível, à esquerda da coluna de controles. A atribuição fica
+            // sempre na base (nunca sob ficha, CTA ou controles); o aviso fica
+            // acima dela. Sem `top`: a coluna cresce para cima conforme o
             // texto (escala grande, faixa curta) em vez de estourar uma caixa
-            // fixa. Com o sheet expandido, `baseCoberta` a sobe junto: ela fica
-            // acima da altura ATUAL do sheet.
+            // fixa. Com uma ficha aberta, `baseCoberta` a sobe junto.
             AnimatedPositioned(
-              duration: ReparaDurations.standard,
+              duration: _reduzirAnimacoes
+                  ? Duration.zero
+                  : ReparaDurations.standard,
               left: ReparaSpacing.sm,
               right: ReparaMapView.reservaControles,
               bottom: math.min(
@@ -535,36 +959,57 @@ class _ReparaMapViewState extends State<ReparaMapView>
               ),
             ),
 
-            // Controles de zoom e "centralizar".
+            // Controles flutuantes: zoom e "centralizar", no canto inferior
+            // direito da faixa visível.
             Positioned(
               top: topo + ReparaSpacing.sm,
               right: ReparaSpacing.md,
               bottom: inferior,
               child: Align(
-                alignment: Alignment.topRight,
-                // Faixa muito curta: os alvos continuam com 48 dp e a coluna
-                // rola, em vez de encolher.
+                alignment: Alignment.bottomRight,
+                // Faixa muito curta: os alvos continuam com 48 dp ou mais e a
+                // coluna rola, em vez de encolher.
                 child: SingleChildScrollView(
+                  reverse: true,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _ControleDoMapa(
-                        icone: Icons.add,
-                        tooltip: 'Aproximar',
-                        onPressed: () => _zoomPor(1),
+                      _CartaoFlutuante(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _BotaoDoMapa(
+                              icone: Icons.add,
+                              tooltip: ReparaMapView.rotuloAproximar,
+                              onPressed: () => _zoomPor(1),
+                            ),
+                            const SizedBox(
+                              width: ReparaSizes.floatingControlSize - 16,
+                              child: Divider(
+                                height: ReparaSizes.hairline,
+                                thickness: ReparaSizes.hairline,
+                                color: ReparaColors.border,
+                              ),
+                            ),
+                            _BotaoDoMapa(
+                              icone: Icons.remove,
+                              tooltip: ReparaMapView.rotuloAfastar,
+                              onPressed: () => _zoomPor(-1),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: ReparaSpacing.xs),
-                      _ControleDoMapa(
-                        icone: Icons.remove,
-                        tooltip: 'Afastar',
-                        onPressed: () => _zoomPor(-1),
-                      ),
-                      const SizedBox(height: ReparaSpacing.xs),
-                      _ControleDoMapa(
-                        icone: Icons.my_location,
-                        tooltip: 'Centralizar no meu local',
-                        onPressed: widget.onCentralizar,
-                      ),
+                      if (!widget.modoSelecao) ...[
+                        const SizedBox(height: ReparaSpacing.xs),
+                        _CartaoFlutuante(
+                          child: _BotaoDoMapa(
+                            icone: Icons.my_location,
+                            tooltip: ReparaMapView.rotuloCentralizar,
+                            onPressed: widget.onCentralizar,
+                            cor: ReparaColors.brandPrimary,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -577,17 +1022,145 @@ class _ReparaMapViewState extends State<ReparaMapView>
   }
 }
 
-/// Botão redondo de 48 dp sobre o mapa, com tooltip (e semântica) em pt-BR.
-class _ControleDoMapa extends StatelessWidget {
-  const _ControleDoMapa({
+/// Pino do modo seleção: gota na cor da marca com a ponta na base central da
+/// caixa, posicionada acima do centro da view (a ponta é o centro exato).
+class _PinoCentral extends StatelessWidget {
+  const _PinoCentral();
+
+  static const Size tamanho = Size(36, 48);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      // O dobro da altura, centralizado: a caixa ocupa a metade de cima e a
+      // ponta toca o centro.
+      padding: EdgeInsets.only(bottom: tamanho.height),
+      child: Semantics(
+        label: ReparaMapView.rotuloPinoCentral,
+        image: true,
+        excludeSemantics: true,
+        child: SizedBox.fromSize(
+          size: tamanho,
+          child: const CustomPaint(painter: _PinoPainter()),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinoPainter extends CustomPainter {
+  const _PinoPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final raio = size.width / 2;
+    final centro = Offset(raio, raio);
+    final ponta = Offset(raio, size.height);
+    // Tangentes da ponta ao círculo da cabeça.
+    final d = (ponta - centro).distance;
+    final angulo = math.acos(raio / d);
+    final base = math.atan2(ponta.dy - centro.dy, ponta.dx - centro.dx);
+    final a = centro + Offset.fromDirection(base - angulo, raio);
+    final b = centro + Offset.fromDirection(base + angulo, raio);
+    final gota = ui.Path()
+      ..addOval(Rect.fromCircle(center: centro, radius: raio))
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(ponta.dx, ponta.dy)
+      ..lineTo(b.dx, b.dy)
+      ..close();
+    canvas
+      ..drawShadow(gota, const Color(0x66000000), 3, false)
+      ..drawPath(gota, Paint()..color = ReparaColors.brandPrimary)
+      ..drawCircle(centro, raio * 0.4, Paint()..color = ReparaColors.onBrand);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PinoPainter old) => false;
+}
+
+/// Ponto da leitura do GPS no modo seleção: o mesmo ponto do usuário, com o
+/// rótulo "GPS" logo abaixo. Não recebe coordenada.
+class _PontoGps extends StatelessWidget {
+  const _PontoGps();
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        const UserLocationPuck(),
+        Positioned(
+          top: UserLocationPuck.haloDiameter - ReparaSpacing.xxs,
+          left: 0,
+          width: UserLocationPuck.haloDiameter,
+          height: 24,
+          child: OverflowBox(
+            maxWidth: 96,
+            maxHeight: 48,
+            alignment: Alignment.topCenter,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: ReparaColors.surface.withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(ReparaRadii.sm),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ReparaSpacing.xs,
+                  vertical: 2,
+                ),
+                child: Text(
+                  ReparaMapView.rotuloGps,
+                  style: ReparaTypography.caption.copyWith(
+                    color: ReparaColors.userLocation,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Superfície flutuante do design (raio 16, sombra `floating`).
+class _CartaoFlutuante extends StatelessWidget {
+  const _CartaoFlutuante({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const raio = BorderRadius.all(Radius.circular(ReparaRadii.floating));
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: ReparaColors.surface,
+        borderRadius: raio,
+        boxShadow: ReparaShadows.floating,
+      ),
+      child: ClipRRect(
+        borderRadius: raio,
+        child: Material(type: MaterialType.transparency, child: child),
+      ),
+    );
+  }
+}
+
+/// Botão de 52 dp sobre o mapa, com tooltip (e semântica) em pt-BR.
+class _BotaoDoMapa extends StatelessWidget {
+  const _BotaoDoMapa({
     required this.icone,
     required this.tooltip,
     required this.onPressed,
+    this.cor = ReparaColors.ink,
   });
 
   final IconData icone;
   final String tooltip;
   final VoidCallback onPressed;
+  final Color cor;
 
   @override
   Widget build(BuildContext context) {
@@ -597,18 +1170,13 @@ class _ControleDoMapa extends StatelessWidget {
       excludeFromSemantics: true,
       child: Semantics(
         label: tooltip,
-        child: Material(
-          color: ReparaColors.surface,
-          elevation: 2,
-          shape: const CircleBorder(),
-          child: IconButton(
-            onPressed: onPressed,
-            icon: Icon(icone, color: ReparaColors.ink),
-            style: IconButton.styleFrom(
-              fixedSize: const Size.square(ReparaSizes.minTouchTarget),
-              minimumSize: const Size.square(ReparaSizes.minTouchTarget),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
+        child: IconButton(
+          onPressed: onPressed,
+          icon: Icon(icone, color: cor),
+          style: IconButton.styleFrom(
+            fixedSize: const Size.square(ReparaSizes.floatingControlSize),
+            minimumSize: const Size.square(ReparaSizes.floatingControlSize),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
       ),

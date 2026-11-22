@@ -14,7 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:repara/app/app.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
@@ -45,6 +44,7 @@ import 'package:repara/features/tracking/presentation/pages/my_protocols_page.da
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 import 'package:repara/features/tracking/presentation/widgets/protocol_summary_card.dart';
 
+import 'acesso_overrides.dart';
 import 'fakes/fake_camera_session.dart';
 import 'fakes/fake_gallery_picker.dart';
 import 'fakes/fake_location_service.dart';
@@ -192,6 +192,8 @@ Future<_Ambiente> _abrirApp(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // O fluxo já começa depois da tela Entrar (T18).
+        acessoOverride(),
         reparaRepositoryProvider.overrideWithValue(repository),
         reportClockProvider.overrideWithValue(() => _agora),
         cameraSessionProvider.overrideWithValue(camera),
@@ -312,7 +314,6 @@ Future<void> _preencherDetalhesEContinuar(WidgetTester tester) async {
   final categoria = kFixturesCategorias.first;
   expect(find.text(categoria.nome), findsWidgets);
   expect(find.text('Alterar'), findsOneWidget);
-  expect(find.byType(DemoBadge), findsWidgets);
 
   final continuar = find.byKey(DetailsPage.continueKey);
   expect(tester.widget<PrimaryButton>(continuar).onPressed, isNull);
@@ -330,7 +331,7 @@ Future<void> _preencherDetalhesEContinuar(WidgetTester tester) async {
   _semExcecao(tester, 'duplicidade: aberta');
 }
 
-/// Duplicidade: as 2 semelhantes do mock, rotuladas como demonstração.
+/// Duplicidade: as 2 semelhantes do mock.
 void _conferirDuplicidade(WidgetTester tester) {
   expect(find.text(SimilarDemandsPage.title), findsOneWidget);
   expect(find.text(SimilarDemandCard.closestLabel), findsOneWidget);
@@ -344,7 +345,6 @@ void _conferirDuplicidade(WidgetTester tester) {
   );
   expect(find.text(SimilarDemandCard.sameProblemLabel), findsNWidgets(2));
   expect(find.byKey(SimilarDemandsPage.registerNewKey), findsOneWidget);
-  expect(find.byType(DemoBadge), findsWidgets);
 }
 
 String _codigoNaTela(WidgetTester tester, Key key) =>
@@ -451,17 +451,10 @@ Future<void> _fluxoNovo(
     frase: SuccessPage.sentenceNew,
   );
 
-  // Novo: 1 relato, 0 dias em aberto, fila #2 (demonstração) com selo.
+  // Novo: 1 relato, 0 dias em aberto, fila #2 (demonstração).
   _metrica(tester, ProtocolSummaryCard.relatosKey, '1', 'relato');
   _metrica(tester, ProtocolSummaryCard.diasKey, '0', 'dias em aberto');
   _metrica(tester, ProtocolSummaryCard.queueKey, '#2', 'na fila');
-  expect(
-    find.descendant(
-      of: find.byKey(ProtocolSummaryCard.queueKey),
-      matching: find.byType(DemoBadge),
-    ),
-    findsOneWidget,
-  );
   // O fluxo terminou: câmera solta e rascunho limpo.
   expect(env.camera.liberacoes, greaterThanOrEqualTo(1));
   expect(_rascunho(tester).sujo, isFalse);
@@ -493,13 +486,6 @@ Future<void> _fluxoMesmoProblema(WidgetTester tester) async {
   _metrica(tester, ProtocolSummaryCard.relatosKey, '4', 'relatos');
   _metrica(tester, ProtocolSummaryCard.diasKey, '2', 'dias em aberto');
   _metrica(tester, ProtocolSummaryCard.queueKey, '#2', 'na fila');
-  expect(
-    find.descendant(
-      of: find.byKey(ProtocolSummaryCard.queueKey),
-      matching: find.byType(DemoBadge),
-    ),
-    findsOneWidget,
-  );
   expect(_rascunho(tester).sujo, isFalse);
 
   await _verNoMapaEListarProtocolo(tester);

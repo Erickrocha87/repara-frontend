@@ -2,6 +2,7 @@
 
 @AGENTS.md
 @docs/PROJECT_CONTEXT.md
+@docs/API_CONTRACT.md
 
 ## Harness
 - If `docs/PROJECT_CONTEXT.md` has `status: NOT_INITIALIZED`, do not guess the stack: ask the user to run `/harness-init` first. Exception: the user explicitly asks for a quick, isolated change.

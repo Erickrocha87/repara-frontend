@@ -14,7 +14,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/app_theme.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
@@ -203,21 +202,18 @@ void _expectMinTouchTarget(WidgetTester tester, Finder finder) {
 
 void main() {
   group('conteúdo', () {
-    testWidgets('novo: título, frase da variante, DemoBadge e código', (
-      tester,
-    ) async {
+    testWidgets('novo: título, frase da variante e código', (tester) async {
       await _open(tester, resultado: _resultado());
 
       expect(find.text('Registro enviado'), findsOneWidget);
       expect(find.text('Seu relato abriu uma nova demanda.'), findsOneWidget);
-      expect(find.byType(DemoBadge), findsOneWidget);
       expect(find.text(_codigo), findsOneWidget);
       expect(find.textContaining('Seu relato foi somado'), findsNothing);
       expect(find.byTooltip('Voltar'), findsNothing);
       expect(find.byType(BackButton), findsNothing);
     });
 
-    testWidgets('somado: frase com N relatos e DemoBadge', (tester) async {
+    testWidgets('somado: frase com N relatos', (tester) async {
       await _open(tester, resultado: _resultado(somado: true, relatos: 4));
 
       expect(
@@ -227,7 +223,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byType(DemoBadge), findsOneWidget);
       expect(find.text('Seu relato abriu uma nova demanda.'), findsNothing);
     });
 

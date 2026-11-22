@@ -20,8 +20,8 @@ void main() {
     await pumpApp(tester);
     await tester.pump();
 
-    expect(find.text('Repara'), findsOneWidget);
     expect(find.byType(MapPage), findsOneWidget);
+    await unmountApp(tester);
   });
 
   testWidgets(
@@ -29,7 +29,7 @@ void main() {
     (WidgetTester tester) async {
       await pumpApp(tester);
 
-      await tester.tap(find.text('Registrar'));
+      await tester.tap(find.byKey(MapPage.registerCtaKey));
       await tester.pumpAndSettle();
 
       expect(find.byType(CapturePage), findsOneWidget);
@@ -41,6 +41,7 @@ void main() {
 
       expect(find.byType(MapPage), findsOneWidget);
       expect(find.byType(CapturePage), findsNothing);
+      await unmountApp(tester);
     },
   );
 
@@ -79,5 +80,6 @@ void main() {
 
       expect(find.byType(pageType), findsOneWidget, reason: 'route $route');
     }
+    await unmountApp(tester);
   });
 }

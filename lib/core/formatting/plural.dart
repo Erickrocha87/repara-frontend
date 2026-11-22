@@ -13,3 +13,10 @@ String pluralRelatos(int n) => n == 1 ? '1 relato' : '$n relatos';
 /// - `pluralDemandas(1)` → `'1 demanda'`
 /// - `pluralDemandas(5)` → `'5 demandas'`
 String pluralDemandas(int n) => n == 1 ? '1 demanda' : '$n demandas';
+
+/// Formata uma contagem de dias com plural correto.
+///
+/// - `pluralDias(0)` → `'0 dias'`
+/// - `pluralDias(1)` → `'1 dia'`
+/// - `pluralDias(12)` → `'12 dias'`
+String pluralDias(int n) => n == 1 ? '1 dia' : '$n dias';

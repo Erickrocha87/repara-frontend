@@ -15,7 +15,6 @@ import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
@@ -29,7 +28,8 @@ import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
-import 'package:repara/features/map/presentation/widgets/map_marker.dart';
+import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
+import 'package:repara/features/map/presentation/widgets/demand_sheet.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/application/meus_protocolos_controller.dart';
@@ -41,6 +41,7 @@ import 'package:repara/features/tracking/presentation/widgets/protocol_summary_c
 import 'package:repara/features/tracking/presentation/widgets/protocol_timeline.dart';
 
 import '../../../../helpers/map_overrides.dart';
+import '../../../../helpers/map_pins.dart';
 import '../../../../helpers/test_screen.dart';
 
 const _codigo = 'REP-DEMO-000001';
@@ -199,9 +200,6 @@ final _copiar = find.byKey(ProtocolDetailPage.copyKey);
 final _verNoMapa = find.byKey(ProtocolDetailPage.mapKey);
 final _passoFinder = ProtocolTimeline.stepKey;
 
-Finder _selos(Finder dentro) =>
-    find.descendant(of: dentro, matching: find.byType(DemoBadge));
-
 void _expectMinTouchTarget(WidgetTester tester, Finder finder) {
   final size = tester.getSize(finder);
   expect(size.width, greaterThanOrEqualTo(48), reason: '$finder largura');
@@ -227,7 +225,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Encaminhada'), findsWidgets);
+      expect(find.text('Em andamento'), findsOneWidget);
+      expect(find.text('Encaminhada'), findsOneWidget);
       for (final etapa in EtapaAcompanhamento.values) {
         expect(find.byKey(_passoFinder(etapa)), findsOneWidget);
       }
@@ -311,33 +310,12 @@ void main() {
     });
   });
 
-  group('selo Demonstração (R-2)', () {
-    testWidgets('fila, Confirmada, órgão e datas levam o selo', (tester) async {
+  group('card da demanda', () {
+    testWidgets('o órgão aparece no passo da etapa encaminhada', (
+      tester,
+    ) async {
       await _open(tester, repo: _FakeRepository([_acompanhamento()]));
 
-      expect(_selos(find.byKey(ProtocolSummaryCard.queueKey)), findsOneWidget);
-      // Confirmada (inventada) e Encaminhada (órgão e data) levam selo; a
-      // Aberta é a ocorrência do usuário e não leva; a Resolvida pendente
-      // também não.
-      for (final etapa in [
-        EtapaAcompanhamento.confirmada,
-        EtapaAcompanhamento.encaminhada,
-      ]) {
-        expect(
-          _selos(find.byKey(_passoFinder(etapa))),
-          findsOneWidget,
-          reason: etapa.name,
-        );
-      }
-      expect(
-        _selos(find.byKey(_passoFinder(EtapaAcompanhamento.aberta))),
-        findsNothing,
-      );
-      expect(
-        _selos(find.byKey(_passoFinder(EtapaAcompanhamento.resolvida))),
-        findsNothing,
-      );
-      // O órgão está no mesmo passo do selo.
       expect(
         find.descendant(
           of: find.byKey(_passoFinder(EtapaAcompanhamento.encaminhada)),
@@ -347,71 +325,18 @@ void main() {
       );
     });
 
-    testWidgets('Confirmada leva selo mesmo ainda pendente (etapa Aberta)', (
+    testWidgets('o chip de status tem a chave de status do card', (
       tester,
     ) async {
-      await _open(
-        tester,
-        repo: _FakeRepository([
-          _acompanhamento(
-            etapa: EtapaAcompanhamento.aberta,
-            dias: 0,
-            status: StatusDemanda.aberta,
-          ),
-        ]),
-      );
-
-      expect(
-        _selos(find.byKey(_passoFinder(EtapaAcompanhamento.confirmada))),
-        findsOneWidget,
-      );
-      expect(
-        _selos(find.byKey(_passoFinder(EtapaAcompanhamento.aberta))),
-        findsNothing,
-      );
-      expect(
-        _selos(find.byKey(_passoFinder(EtapaAcompanhamento.encaminhada))),
-        findsNothing,
-      );
-    });
-
-    testWidgets('Resolvida (com órgão) leva selo', (tester) async {
-      await _open(
-        tester,
-        repo: _FakeRepository([
-          _acompanhamento(
-            etapa: EtapaAcompanhamento.resolvida,
-            status: StatusDemanda.resolvida,
-            dias: 31,
-          ),
-        ]),
-      );
-
-      expect(
-        _selos(find.byKey(_passoFinder(EtapaAcompanhamento.resolvida))),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('o chip de status do card leva o selo (o status do '
-        'acompanhamento é de demonstração)', (tester) async {
       await _open(tester, repo: _FakeRepository([_acompanhamento()]));
 
-      // Chip e selo no mesmo grupo (o `Wrap` quebra a linha se faltar largura).
-      final grupo = find.byKey(ProtocolSummaryCard.statusKey);
       expect(
-        find.descendant(of: grupo, matching: find.byType(StatusChip)),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: grupo, matching: find.byType(DemoBadge)),
-        findsOneWidget,
+        tester.widget(find.byKey(ProtocolSummaryCard.statusKey)),
+        isA<StatusChip>(),
       );
     });
 
-    testWidgets('fila escondida (e seu selo) quando a etapa é resolvida', (
-      tester,
-    ) async {
+    testWidgets('fila escondida quando a etapa é resolvida', (tester) async {
       await _open(
         tester,
         repo: _FakeRepository([
@@ -455,22 +380,6 @@ void main() {
             expect(label, contains('em 1'), reason: 'data');
           } else {
             expect(label, contains('$nome, concluída'), reason: etapa.name);
-          }
-          // Selo (e seu rótulo semântico) só em Confirmada e nas etapas com
-          // órgão; a Aberta não.
-          if (etapa == EtapaAcompanhamento.aberta) {
-            expect(
-              label,
-              isNot(contains('dados de demonstração')),
-              reason: etapa.name,
-            );
-          } else if (etapa.index <= atual.index ||
-              etapa == EtapaAcompanhamento.confirmada) {
-            expect(
-              label,
-              contains('dados de demonstração'),
-              reason: etapa.name,
-            );
           }
         }
         // Etapas depois da atual mostram o texto de pendente.
@@ -685,12 +594,7 @@ void main() {
     }
 
     bool selecionado(WidgetTester tester, String id) => tester
-        .widget<MapMarker>(
-          find.byWidgetPredicate(
-            (w) => w is MapMarker && w.demand.id == id,
-            skipOffstage: false,
-          ),
-        )
+        .widget<DemandMarker>(pinoDaDemanda(id, skipOffstage: false))
         .selected;
 
     testWidgets('abre a aba Mapa com a demanda selecionada', (tester) async {
@@ -705,7 +609,32 @@ void main() {
       expect(find.byType(MapPage), findsOneWidget);
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(selecionado(tester, 'd-003'), isTrue);
-      expect(selecionado(tester, 'd-001'), isFalse);
+      expect(selecionado(tester, 'd-002'), isFalse);
+    });
+
+    testWidgets('abre a ficha da demanda sobre o mapa e fechar a limpa', (
+      tester,
+    ) async {
+      await abrirPeloMapa(tester, demandaId: 'd-003');
+      expect(find.byType(DemandSheet), findsNothing);
+
+      await tester.ensureVisible(_verNoMapa);
+      await tester.tap(_verNoMapa);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DemandSheet), findsOneWidget);
+      expect(find.byKey(MapPage.scrimKey), findsOneWidget);
+      expect(
+        tester.widget<DemandSheet>(find.byType(DemandSheet)).demanda.id,
+        'd-003',
+      );
+      expect(selecionado(tester, 'd-003'), isTrue);
+
+      await tester.tap(find.byKey(DemandSheet.fecharKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DemandSheet), findsNothing);
+      expect(selecionado(tester, 'd-003'), isFalse);
     });
 
     testWidgets('demanda fora da lista do mapa: só abre o mapa, sem '
@@ -717,9 +646,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MapPage), findsOneWidget);
-      final marcadores = tester.widgetList<MapMarker>(find.byType(MapMarker));
+      final marcadores = pinosNoMapa(tester);
       expect(marcadores, isNotEmpty);
-      expect(marcadores.any((m) => m.selected), isFalse);
+      expect(marcadores.any((m) => m.marker.selected), isFalse);
+      expect(find.byType(DemandSheet), findsNothing);
     });
   });
 

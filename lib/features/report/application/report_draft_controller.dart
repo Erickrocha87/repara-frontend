@@ -46,8 +46,12 @@ class ReportDraftController extends Notifier<ReportDraftState> {
   /// sobrescrito por uma leitura nova; a leitura é ignorada. O ajuste só deixa
   /// de valer quando a localização é limpa ([limparFoto]) ou o rascunho é
   /// descartado.
+  ///
+  /// Coordenada não finita (NaN, infinito) ou fora de -90..90 / -180..180 é
+  /// ignorada.
   void definirLocalizacao(Coordenada coordenada, double precisaoMetros) {
-    if (state.origemLocalizacao == OrigemLocalizacao.ajustada) {
+    if (!_valida(coordenada) ||
+        state.origemLocalizacao == OrigemLocalizacao.ajustada) {
       return;
     }
     state = state.copyWith(
@@ -65,10 +69,11 @@ class ReportDraftController extends Notifier<ReportDraftState> {
   /// Defesa em profundidade: o deslocamento em relação à leitura do GPS é
   /// limitado a [limiteAjustePinoMetros] aqui também (a tela já limita), com
   /// o mesmo clamp radial. Sem leitura de referência não há o que ajustar e a
-  /// chamada é ignorada.
+  /// chamada é ignorada, assim como uma coordenada não finita ou fora de
+  /// -90..90 / -180..180.
   void ajustarLocalizacao(Coordenada coordenada) {
     final referencia = state.referenciaGps;
-    if (referencia == null) {
+    if (referencia == null || !_valida(coordenada)) {
       return;
     }
     state = state.copyWith(
@@ -77,6 +82,15 @@ class ReportDraftController extends Notifier<ReportDraftState> {
       origemLocalizacao: OrigemLocalizacao.ajustada,
     );
   }
+
+  /// Coordenada finita e dentro dos limites geográficos.
+  static bool _valida(Coordenada c) =>
+      c.latitude.isFinite &&
+      c.longitude.isFinite &&
+      c.latitude >= -90 &&
+      c.latitude <= 90 &&
+      c.longitude >= -180 &&
+      c.longitude <= 180;
 
   /// [alvo] se está a até [limiteAjustePinoMetros] (com folga numérica) de
   /// [referencia]; senão o ponto no limite, na mesma direção.

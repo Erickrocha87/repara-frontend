@@ -8,7 +8,6 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/core/widgets/copy_code_button.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
@@ -19,8 +18,7 @@ import 'package:repara/features/report/domain/resultado_envio.dart';
 ///   ao mapa, exatamente como "Voltar ao mapa".
 /// - Mostra a frase da variante (somado a uma demanda existente ou nova), o
 ///   código mock `REP-DEMO-NNNNNN` e o aviso de registro anônimo. Os números e
-///   o código vêm do mock (A-3): a frase leva `DemoBadge` (R-2). Não há opt-in
-///   de e-mail (A-4).
+///   o código vêm do mock (A-3), sem selo visual. Não há opt-in de e-mail (A-4).
 /// - O resultado é lido UMA vez ao entrar: limpar o envio ao sair não pode
 ///   trocar o conteúdo da tela durante a transição. Sem resultado (AC-19) a
 ///   tela só leva ao mapa, sem exibir nada.
@@ -286,8 +284,6 @@ class _Headline extends StatelessWidget {
           textAlign: TextAlign.center,
           style: textTheme.bodyMedium?.copyWith(color: ReparaColors.inkMuted),
         ),
-        const SizedBox(height: ReparaSpacing.xs),
-        const DemoBadge(),
       ],
     );
   }

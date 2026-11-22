@@ -20,14 +20,14 @@ FontWeight _fontWeightFor(int weight) {
 }
 
 /// Asserts [style] matches a spec §5.2 row: [size] px, [lineHeight] px and
-/// [weight], with Sora and the matching variable-font axis.
+/// [weight], with Figtree and the matching variable-font axis.
 void _expectSpecStyle(
   TextStyle style, {
   required double size,
   required double lineHeight,
   required int weight,
 }) {
-  expect(style.fontFamily, 'Sora');
+  expect(style.fontFamily, 'Figtree');
   expect(style.fontSize, size);
   expect(style.height, closeTo(lineHeight / size, 1e-9));
   expect(style.fontWeight, _fontWeightFor(weight));
@@ -223,6 +223,97 @@ void main() {
         color: ReparaColors.captureText,
       );
       expect(capture.bodyLarge?.fontSize, 15);
+    });
+  });
+
+  group('design tokens (AC-1, Cidadao.dc.html)', () {
+    test('brand, canvas and ink colors match the design', () {
+      expect(ReparaColors.brandPrimary, const Color(0xFF0B7A58));
+      expect(ReparaColors.brandInk, const Color(0xFF075C42));
+      expect(ReparaColors.brandSoft, const Color(0xFFE2F1EA));
+      expect(ReparaColors.accentAmber, const Color(0xFFF2A516));
+      expect(ReparaColors.canvas, const Color(0xFFF2F4F3));
+      expect(ReparaColors.ink, const Color(0xFF16201D));
+      expect(ReparaColors.inkMuted, const Color(0xFF4E5A56));
+      expect(ReparaColors.inkFaint, const Color(0xFF66716D));
+      expect(ReparaColors.border, const Color(0xFFE3E8E6));
+      expect(ReparaColors.borderStrong, const Color(0xFFD2D9D6));
+    });
+
+    test('user location blue and its halo match the design', () {
+      expect(ReparaColors.userLocation, const Color(0xFF2563EB));
+      expect(ReparaColors.mapUserDotHalo, const Color(0x242563EB));
+    });
+
+    test('category foreground and tint pairs match the design', () {
+      expect(ReparaColors.markerBuraco, const Color(0xFFC9500C));
+      expect(ReparaColors.markerBuracoTint, const Color(0xFFFCEBDF));
+      expect(ReparaColors.markerEsgoto, const Color(0xFF0A6A94));
+      expect(ReparaColors.markerEsgotoTint, const Color(0xFFDFF0F8));
+      expect(ReparaColors.markerPoste, const Color(0xFF6442C2));
+      expect(ReparaColors.markerPosteTint, const Color(0xFFECE6FA));
+      expect(ReparaColors.markerDejeto, const Color(0xFF7A5718));
+      expect(ReparaColors.markerDejetoTint, const Color(0xFFF3ECDD));
+    });
+
+    test('status background and foreground pairs match the design', () {
+      expect(ReparaColors.statusOpenForeground, const Color(0xFF8A4B00));
+      expect(ReparaColors.statusOpenBackground, const Color(0xFFFCEFD6));
+      expect(ReparaColors.statusInProgressForeground, const Color(0xFF1C4FA6));
+      expect(ReparaColors.statusInProgressBackground, const Color(0xFFE3ECFB));
+      expect(ReparaColors.statusResolvedForeground, const Color(0xFF075C42));
+      expect(ReparaColors.statusResolvedBackground, const Color(0xFFDFF1E8));
+      expect(ReparaColors.statusReviewForeground, const Color(0xFF4E5A56));
+      expect(ReparaColors.statusReviewBackground, const Color(0xFFECEFEE));
+    });
+
+    test('radii match the design and pill stays fully rounded', () {
+      expect(ReparaRadii.button, 16);
+      expect(ReparaRadii.card, 18);
+      expect(ReparaRadii.floating, 16);
+      expect(ReparaRadii.sheet, 28);
+      expect(ReparaRadii.pill, 999);
+    });
+
+    test('heights match the design', () {
+      expect(ReparaSizes.primaryButtonHeight, 54);
+      expect(ReparaSizes.mapCtaHeight, 58);
+      expect(ReparaSizes.floatingControlSize, 52);
+      expect(ReparaSizes.chipHeight, 38);
+      expect(ReparaSizes.clusterSize, 44);
+      expect(ReparaSizes.clusterSizeSmall, 38);
+    });
+
+    test('brand CTA shadow matches the design', () {
+      expect(ReparaShadows.brandCta, hasLength(1));
+      final shadow = ReparaShadows.brandCta.single;
+      expect(shadow.color, const Color(0x8C0B7A58));
+      expect(shadow.blurRadius, 24);
+      expect(shadow.spreadRadius, -6);
+      expect(shadow.offset, const Offset(0, 10));
+    });
+
+    test('floating surface shadows match the design', () {
+      expect(ReparaShadows.floating, hasLength(2));
+      final near = ReparaShadows.floating[0];
+      expect(near.color, const Color(0x1F16201D));
+      expect(near.blurRadius, 2);
+      expect(near.offset, const Offset(0, 1));
+      final far = ReparaShadows.floating[1];
+      expect(far.color, const Color(0x3816201D));
+      expect(far.blurRadius, 24);
+      expect(far.spreadRadius, -8);
+      expect(far.offset, const Offset(0, 8));
+    });
+
+    test('bottom sheet top corners use the 28 px design radius', () {
+      final shape = AppTheme.light.bottomSheetTheme.shape;
+      expect(
+        shape,
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      );
     });
   });
 

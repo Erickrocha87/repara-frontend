@@ -6,8 +6,15 @@ abstract final class AppRoutes {
   /// Map — entry screen.
   static const String map = '/';
 
+  /// Entry screen ("Entrar"), shown first on a cold start (T18). Outside the
+  /// bottom nav shell.
+  static const String entrar = '/entrar';
+
   /// "Meus protocolos" tab.
   static const String protocolos = '/protocolos';
+
+  /// "Conta" tab.
+  static const String conta = '/conta';
 
   /// Protocol detail (full screen, no bottom nav); `:codigo` is the protocol
   /// code. Use [protocolo] to build a concrete location.

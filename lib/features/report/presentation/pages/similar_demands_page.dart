@@ -24,7 +24,7 @@ import 'package:repara/features/report/presentation/widgets/similar_demand_card.
 ///   no `build`). Com 0 semelhantes o controller já registra como nova e esta
 ///   tela só mostra "Enviando…" até ir ao sucesso, sem exibir lista vazia.
 /// - As semelhantes e os números (relatos, idade, semelhança) são MOCK (A-2):
-///   cada card leva `DemoBadge` (R-2).
+///   sem selo visual na UI.
 /// - "É o mesmo problema" (verde) soma o relato à demanda; "Nenhum destes —
 ///   registrar novo" (âmbar, A-12) abre uma nova. Durante o envio tudo fica
 ///   desabilitado, inclusive o voltar do sistema (`PopScope`); o repositório é

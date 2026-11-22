@@ -133,16 +133,25 @@ Repetir em Android e em iPhone, sempre com o app recém-instalado ou com as perm
 
 ## 11. Mapa real e localização do mapa
 
-Spec `docs/specs/2026-11-17-mapa-real-navegavel.md` (Test plan, "Só em aparelho"). Android físico é obrigatório; iOS quando houver Mac. Os tiles são do OpenStreetMap, só para demonstração (ADR-005): os testes usam fake de tiles, então nada aqui foi provado em rede real.
+Specs: `docs/specs/2026-11-17-mapa-real-navegavel.md` (Test plan, "Só em aparelho") e `docs/specs/2026-11-18-redesign-cidadao-mapa.md` (Test plan, "Manual em aparelho"; T14, T17, T18). Android físico é obrigatório; iOS quando houver Mac. Os testes usam fakes de tiles e de geocodificação, então nada aqui foi provado em rede real. Nenhum item desta seção foi executado.
+
+### Chave e provedor de tiles
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Sem `MAP_TILE_KEY` (execução ou build sem o define): o mapa cai no OSM de demonstração, com o selo "Demonstração" visível e a atribuição "© OpenStreetMap contributors".
+- [ ] NÃO EXECUTADO (precisa de aparelho) Com `--dart-define=MAP_TILE_KEY=<chave>` (a chave é informada só na execução; nunca escrevê-la neste arquivo, no repositório ou em anotações de rodada): os tiles MapTiler Streets v2 carregam na tela 01 (trocado de Pastel para Streets v2 por decisao do usuario em 2026-11-19 (pastel ficou sem vida)) (estilo claro, ruas, água, parques).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Com a chave ativa, a atribuição exigida pelo MapTiler e pelo OpenStreetMap fica visível e legível; anotar o texto exato exibido (pendência de atribuição em `docs/DEPENDENCIES.md`).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Chave errada (texto trocado) ou sem cota: o app não trava nem mostra exceção; anotar se aparece o aviso "Mapa indisponível" ou só o fundo neutro.
+- [ ] NÃO EXECUTADO (precisa de aparelho) O campo de busca aparece só com `MAP_TILE_KEY` ou `GEOCODING_KEY`; sem nenhuma das duas o campo some (ver "Busca de endereço").
 
 ### Tiles e rede
 
 - [ ] NÃO EXECUTADO (precisa de aparelho) Release com rede (`flutter build apk --release --dart-define=MOCK_MODE=true`): os tiles carregam na tela 01 (ruas, água, parques), sem quadrados cinza.
-- [ ] NÃO EXECUTADO (precisa de aparelho) User-Agent aceito pelo servidor de tiles: nenhum 403 com rede normal. Se houver aviso de falha com rede boa, anotar aparelho e horário. O app não registra erro de tile; a causa (ex.: bloqueio pelo `User-Agent` `flutter_map (com.example.repara)`, Q8) só se investiga com proxy de depuração, fora do app.
+- [ ] NÃO EXECUTADO (precisa de aparelho) User-Agent aceito pelo servidor de tiles: nenhum 401 ou 403 com rede normal, com e sem `MAP_TILE_KEY`. Se houver aviso de falha com rede boa, anotar aparelho e horário. O app não registra erro de tile; a causa (ex.: bloqueio pelo `User-Agent` `flutter_map (com.example.repara)`, Q8, ou chave recusada) só se investiga com proxy de depuração, fora do app.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Modo avião (AC-6) com o mapa aberto: fundo neutro, pinos e o ponto do usuário continuam visíveis, aparece "Mapa indisponível. Verifique sua conexão". Tocar no aviso o dispensa. Sem exceção na tela e sem travamento.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Modo avião depois de fechar e reabrir o app: nenhum tile de antes aparece (cache em disco desligado; só memória).
 - [ ] NÃO EXECUTADO (precisa de aparelho) Voltar a conexão, mover o mapa e tocar no aviso: os tiles carregam e o aviso some.
-- [ ] NÃO EXECUTADO (precisa de aparelho) `adb logcat` com o mapa carregado e com tiles falhando: nenhuma URL z/x/y, nenhuma coordenada e nenhum texto de exceção de rede aparece.
+- [ ] NÃO EXECUTADO (precisa de aparelho) `adb logcat` com o mapa carregado e com tiles falhando: nenhuma URL z/x/y, nenhuma coordenada, nenhuma chave `MAP_TILE_KEY` e nenhum texto de exceção de rede aparece.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Build de debug com chave (`flutter run --dart-define=MAP_TILE_KEY=<chave>`): no console do Flutter, no `adb logcat` e no console do Xcode, nenhuma URL de tile (com `z/x/y` ou com a chave) aparece, nem em aviso de falha de tile nem em `toString` de coordenada. Anotar o que o console mostra ao carregar e ao falhar.
 
 ### Permissão e localização do mapa
 
@@ -153,7 +162,7 @@ Spec `docs/specs/2026-11-17-mapa-real-navegavel.md` (Test plan, "Só em aparelho
 - [ ] NÃO EXECUTADO (precisa de aparelho) Negar "para sempre" (Android: "Não perguntar novamente"; iOS: negar): cartão "A permissão de localização está bloqueada..." com "Abrir configurações", que leva às configurações do app. Conceder lá e voltar ao app: o mapa vai para a posição sozinho, centra e recarrega as demandas uma vez.
 - [ ] NÃO EXECUTADO (precisa de aparelho) GPS desligado: cartão "A localização do aparelho está desligada..." com "Ativar localização", que abre as configurações de localização do sistema. Ligar o GPS e voltar ao app: o mapa vai para a posição sozinho.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Sem primeira leitura (ex.: ambiente fechado): depois de até 20 s, "Não foi possível obter sua localização agora" com "Tentar de novo". Tocar mostra "Tentando…" por alguns segundos e pede a leitura de novo. Anotar o tempo até a primeira leitura ao ar livre e em ambiente fechado.
-- [ ] NÃO EXECUTADO (precisa de aparelho) Antes da primeira leitura: "Obtendo sua localização…" no mapa, sheet em carregamento, e o mapa não mostra Porto Alegre nem pula para lá e volta (AC-11).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Antes da primeira leitura: "Obtendo sua localização…" no cartão do mapa, e o mapa não mostra Porto Alegre nem pula para lá e volta (AC-11).
 - [ ] NÃO EXECUTADO (precisa de aparelho) Leitura única (AC-12): com o mapa já na posição do usuário, o ícone de localização do sistema não fica ativo (Android: indicador de localização; iOS: seta). Trocar para "Meus protocolos" e voltar não reativa o GPS.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Com o mapa ainda sem posição, trocar para "Meus protocolos" ou mandar o app para segundo plano apaga o ícone de localização do sistema. Ao voltar à aba Mapa (ou ao app), a leitura retoma.
 - [ ] NÃO EXECUTADO (precisa de aparelho) "Registrar" antes da primeira leitura (ou com o mapa em demonstração): a captura abre e o mapa para de ler. Ao voltar do registro (Cancelar, ou "Voltar ao mapa" depois do protocolo), o mapa retoma a leitura se ainda não tem a posição; nada trava.
@@ -171,12 +180,100 @@ Spec `docs/specs/2026-11-17-mapa-real-navegavel.md` (Test plan, "Só em aparelho
 
 ### Atribuição, layout e telas reais
 
-- [ ] NÃO EXECUTADO (precisa de aparelho) Atribuição "© OpenStreetMap contributors" legível e sempre visível em 360×640 com escala de texto 1.3 e 2.0: acima do sheet colapsado, do CTA e com o sheet expandido (AC-5, AC-22).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Atribuição do provedor ativo (OSM ou MapTiler) legível e sempre visível em 360×640 com escala de texto 1.3 e 2.0, e nunca coberta por CTA, chips, controles, ficha, resultados da busca nem teclado aberto (AC-13 do redesign).
 - [ ] NÃO EXECUTADO (precisa de aparelho) Mapa em tela cheia atrás do cabeçalho e do pill: o wordmark "Repara" continua legível sobre os tiles, sem faixa sem mapa no topo, com barra de status e notch.
 - [ ] NÃO EXECUTADO (precisa de aparelho) Controles (Aproximar, Afastar, Centralizar) e cartão de permissão não ficam atrás do sheet, do CTA nem do pill em aparelho real. Com texto grande e tela curta, a coluna de controles rola.
-- [ ] NÃO EXECUTADO (precisa de aparelho) CTA "Registrar" some quando o sheet expandido ocupa o espaço (telas apertadas ou texto grande) e volta ao recolher. Confirmar se é aceitável para o produto (hoje: oculto, sem sobreposição; decisão em aberto).
+- [ ] NÃO EXECUTADO (precisa de aparelho) CTA "Registrar problema" (pill centralizado na base) visível e tocável com o mapa, com a ficha aberta e com o campo de busca aberto. Anotar se a ficha cobre o CTA (decisão em aberto, ver "Ficha da demanda").
 - [ ] NÃO EXECUTADO (precisa de aparelho) Em 360×640 com escala 2.0, o pill, o cartão de permissão, o aviso de tiles e a atribuição não cortam texto nem têm overflow.
-- [ ] NÃO EXECUTADO (precisa de aparelho) Demandas de demonstração: pinos e sheet mostram "Demonstração"; nenhum endereço real de Porto Alegre aparece no mapa ou no sheet (todos dizem "Local de demonstração"). Anotar se algum pino (raio de 2 km) fica sobreposto ou inalcançável em zoom 16 (R-10).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Demandas de demonstração: pinos, cartões e ficha mostram "Demonstração"; nenhum endereço real de Porto Alegre aparece no mapa, na ficha ou na busca (todos dizem "Local de demonstração"). Anotar se algum pino (raio de 2 km) fica sobreposto ou inalcançável em zoom 16 (R-10).
+
+### Nitidez, fade e fluidez
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Nitidez @2x: em aparelho de tela densa (devicePixelRatio >= 2), nomes de rua nítidos, sem serrilhado perceptível. Anotar modelo e densidade.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Nitidez @1x: em aparelho ou emulador de densidade 1x, os tiles ficam legíveis, sem borrão grosseiro. Anotar modelo e densidade.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Fade: os tiles surgem com transição suave ao carregar e ao arrastar, sem piscar o mapa inteiro; ao dar zoom não há recriação visível do mapa.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Fundo do mapa com o tom neutro do design (sem saturação forte), com OSM demo e com MapTiler.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Pan e zoom fluidos com 50+ pinos (layout de demonstração, zoom 14 a 18) em Android modesto: anotar modelo, versão do Android e se há engasgos perceptíveis. Os clusters são recalculados só ao fim do movimento e na troca de zoom inteiro; anotar se a troca de cluster aparece como piscada.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Animações reduzidas ligadas no sistema ("Remover animações" no Android, "Reduzir movimento" no iOS): a câmera e o fade não animam além do necessário (AC-20).
+
+### Pinos, clusters e ponto do usuário
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Pino: cápsula branca com círculo de 28 dp na cor da categoria e glifo branco; contagem de relatos quando há mais de um. Conferir cores com o design.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Ponta do pino no ponto da coordenada ao dar zoom e arrastar (erro de no máximo 1 px); nenhum pino preso à borda.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Pino selecionado: preenchido na cor da categoria, escala ~1,18, anel branco, desenhado por cima dos outros; o anel fica na ponta do pino, sem deslocar a coordenada.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Alvo de toque de pino (>= 48 dp, pino de 56x48 dp): tocar um pino pequeno ou entre dois não seleciona o errado.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Cluster (círculo ink, 44 dp; 38 dp com até 9 itens) com a contagem; tocar anima a câmera e enquadra os membros na faixa visível, sem cobrir a atribuição.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Cluster no zoom máximo com membros ainda sobrepostos: abre a ficha em modo lista; tocar num item abre a ficha dele; fechar a ficha volta ao mapa.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Layout de demonstração com fator 1,5 e pino de 56x48 dp em zoom 16 (AC-17 do mapa anterior): anotar quantos pinos ficam em cluster e se algum pino fica inalcançável (R-10).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Ponto do usuário: círculo azul com borda branca e halo, na posição lida; o círculo de precisão aparece em metros e muda de tamanho com o zoom (raio coerente com a precisão reportada).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Coordenada do usuário não aparece em nenhum texto, semântica ou log (AC-9): TalkBack/VoiceOver não leem nenhuma coordenada (anotar o rótulo lido).
+
+### Filtros por categoria
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Chips "Todas", "Buraco", "Esgoto", "Poste caído", "Dejeto" com ponto colorido; seleção única; TalkBack/VoiceOver leem "selecionado" no chip ativo.
+- [ ] NÃO EXECUTADO (precisa de aparelho) O filtro vale para pinos e clusters ao mesmo tempo.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Filtro sem resultado: card flutuante "Nenhuma demanda de <categoria> por perto" com "Ver todas", que volta a "Todas".
+- [ ] NÃO EXECUTADO (precisa de aparelho) Chips com texto grande (2.0) rolam na horizontal e não cortam o rótulo.
+
+### Ficha da demanda (m03)
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Tocar um pino abre a ficha (raio 28 no topo, véu sobre o mapa) com glifo, categoria, "Local de demonstração", botão "Fechar", "N relatos de cidadãos", "N dias desde o primeiro relato", linha do tempo com datas (`dd MMM`, pt-BR), "Protocolo da prefeitura" (número ou "Ainda não emitido") e a nota "As fotos enviadas não ficam públicas.".
+- [ ] NÃO EXECUTADO (precisa de aparelho) Pills de status com as cores do design: Aberta, Em andamento, Resolvida, Rejeitada; "Encaminhada" não aparece em nenhum lugar.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Ao abrir a ficha, a câmera desloca pouco e o pino selecionado fica visível acima da ficha (não some atrás dela); anotar o tamanho do deslocamento.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Ao fechar a ficha, a câmera volta com deslocamento pequeno, sem pular para outra região.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Fechar a ficha de quatro jeitos limpa a seleção e devolve o mapa: botão "Fechar", toque no véu, arrastar a alça para baixo e voltar do sistema (AC-15).
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Também vi este problema" abre a captura com o mesmo descarte de rascunho do CTA "Registrar problema".
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Ver no mapa" (Acompanhamento) seleciona a demanda, centra a câmera e abre a ficha.
+
+### Busca de endereço (m02, T17)
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Com chave, o campo de busca aparece no topo do mapa, abaixo do selo "Demonstração". Sem chave, o campo não aparece e o mapa segue normal.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Menos de 3 caracteres: sem resultados e sem mensagem de erro.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Debounce (450 ms): os resultados aparecem depois de parar de digitar, não a cada tecla; anotar o atraso percebido.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Busca por rua e por bairro de Porto Alegre retorna resultados com viés para a posição do mapa; anotar o que volta.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Teclado aberto: campo, resultados e atribuição são reposicionados e nada fica coberto; a lista de resultados rola.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Escolher um resultado: a câmera anima até o ponto; anotar se os resultados fecham e se o campo é limpo.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Busca sem resultados: mensagem de vazio em pt-BR (anotar o texto exato) e sem travamento.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Modo avião com a busca: mensagem de erro tratada, sem exceção na tela; anotar o texto e se há nova tentativa.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Limpar o campo fecha os resultados; abrir a ficha ou a lista de um cluster fecha a busca.
+- [ ] NÃO EXECUTADO (precisa de aparelho) O texto digitado na busca não aparece em `adb logcat` nem no console do Xcode (AC-22).
+
+### Ajuste do pino no mapa real (m06, T13)
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Ajustar" abre o mapa real com o pino fixo no centro; arrastar o mapa move o local, sem mover o pino.
+- [ ] NÃO EXECUTADO (precisa de aparelho) A ponta do pino fica exatamente no centro da tela em 360x640 e em tela maior.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Círculo de precisão do GPS e ponto "GPS" visíveis; o texto "A N m do ponto que o GPS marcou" atualiza ao arrastar.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Arrasto preciso: deslocamentos pequenos (1 a 5 m) aparecem no texto com precisão coerente.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Limite de 100 m: além disso, "Confirmar local" fica desabilitado com aviso; voltar para dentro do limite reabilita o botão.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Botões de passo N/S/L/O (10 m) funcionam e respeitam o limite; anotar se são alcançáveis com texto grande.
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Voltar para a posição do GPS" recentra no GPS sem confirmar nada.
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Confirmar local" atualiza o local do rascunho; "Cancelar" ou voltar não altera nada.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Ajuste sem leitura de GPS: anotar o comportamento (R-12).
+
+### Tipografia e glifos
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Figtree (variável, 400 a 800): pesos visivelmente distintos (títulos em 800, corpo em 400); se a fonte cair no padrão do sistema, anotar.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Acentos e cedilha pt-BR (ç, ã, é, ê) sem glifo faltando (quadrado ou interrogação).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Glifos de categoria comparados a `Cidadao.dc.html`: buraco, esgoto, poste caído e dejeto reconhecíveis no pino de 28 dp e no chip; anotar divergências de forma.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Anel branco do pino selecionado e sombra do CTA aparecem com o contraste do design, em tema claro.
+
+### Entrar, Conta e abas
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Primeira abertura (sem acesso liberado): a tela Entrar aparece antes do mapa; sem diálogo do sistema (AC-7).
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Continuar sem conta" leva ao mapa; o botão "voltar" do sistema no mapa fecha o app, não volta para Entrar.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Entrar com Google: toque mostra "Entrar com Google ainda não está disponível nesta versão de demonstração." e nada mais acontece.
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Criar conta": mostra "Criar conta ainda não está disponível nesta versão de demonstração." (texto exato anotado).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Entrar e Conta mostram o selo "Demonstração".
+- [ ] NÃO EXECUTADO (precisa de aparelho) Aba "Conta": estado anônimo; botão Google e a caixa "Levar os N registros" desabilitados.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Fechar o app pelos recentes e reabrir: a tela Entrar volta (acesso só em memória, T18).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Rótulo "Meus protocolos" na barra de abas, com "Conta" ao lado, sem corte nem quebra feia com escala 1.3 e 2.0.
+
+### Acessibilidade e escala no mapa
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) Escala de texto 1.3 e 2.0 no mapa, na ficha, na busca e no ajuste do pino: sem overflow, sem botão escondido, tudo alcançável rolando.
+- [ ] NÃO EXECUTADO (precisa de aparelho) TalkBack (Android) no mapa: pino lido como "<Categoria>, N relatos; Demonstração"; cluster lido como "N demandas nesta região. Aproximar"; "Aproximar", "Afastar" e "Centralizar no meu local" com rótulo e alvo de 48 dp.
+- [ ] NÃO EXECUTADO (precisa de aparelho) TalkBack na ficha (ordem de foco, "Fechar" anunciado), na busca (campo rotulado, resultados lidos) e no ajuste (pino com valor "deslocado N metros").
+- [ ] NÃO EXECUTADO (precisa de aparelho) VoiceOver (iOS): o mesmo roteiro de mapa, ficha, busca e ajuste, com foco em ordem lógica.
 
 ## 12. Resultado
 

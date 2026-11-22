@@ -6,15 +6,19 @@ import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/widgets/app_empty_view.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/flow_top_bar.dart';
-import 'package:repara/core/widgets/location_pill.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/core/widgets/step_badge.dart';
 import 'package:repara/core/widgets/step_progress.dart';
 import 'package:repara/core/widgets/surface_card.dart';
+import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/map/presentation/widgets/category_filter_chips.dart';
+import 'package:repara/features/map/presentation/widgets/category_icon.dart';
+import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
+import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
+import 'package:repara/features/map/presentation/widgets/user_location_puck.dart';
 
 /// Developer-only gallery of the design-system tokens and base widgets.
 ///
@@ -132,10 +136,6 @@ class DesignSystemGalleryPage extends StatelessWidget {
                             context,
                             'Ação do tema de captura acionada',
                           ),
-                        ),
-                        const SizedBox(height: ReparaSpacing.sm),
-                        const LocationPill(
-                          label: 'Local capturado · precisão ±8 m',
                         ),
                       ],
                     ),
@@ -272,14 +272,98 @@ class DesignSystemGalleryPage extends StatelessWidget {
                         _showDemoMessage(context, 'Nova tentativa acionada'),
                   ),
                 ),
-                const _Subheading('LocationPill'),
-                LocationPill(
-                  label: 'Porto Alegre · Centro Histórico',
-                  onTrailingTap: () =>
-                      _showDemoMessage(context, 'Trocar região acionado'),
+              ],
+            ),
+            _Section(
+              title: 'Componentes do mapa',
+              children: [
+                const _Subheading('DemandMarker (normal e selecionado)'),
+                Wrap(
+                  spacing: ReparaSpacing.sm,
+                  runSpacing: ReparaSpacing.sm,
+                  children: [
+                    DemandMarker(
+                      codigoCategoria: 'BURACO',
+                      nomeCategoria: 'Buraco',
+                      relatos: 1,
+                      onTap: () =>
+                          _showDemoMessage(context, 'Pino de buraco tocado'),
+                    ),
+                    DemandMarker(
+                      codigoCategoria: 'ESGOTO',
+                      nomeCategoria: 'Esgoto',
+                      relatos: 4,
+                      onTap: () =>
+                          _showDemoMessage(context, 'Pino de esgoto tocado'),
+                    ),
+                    DemandMarker(
+                      codigoCategoria: 'POSTE_CAIDO',
+                      nomeCategoria: 'Poste caído',
+                      relatos: 2,
+                      selected: true,
+                      onTap: () =>
+                          _showDemoMessage(context, 'Pino de poste tocado'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: ReparaSpacing.xs),
-                const LocationPill(label: 'Local capturado · precisão ±8 m'),
+                const _Subheading('ClusterMarker (38 e 44 dp)'),
+                Wrap(
+                  spacing: ReparaSpacing.sm,
+                  runSpacing: ReparaSpacing.sm,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ClusterMarker(
+                      count: 3,
+                      onTap: () =>
+                          _showDemoMessage(context, 'Cluster de 3 tocado'),
+                    ),
+                    Text(
+                      '3 itens: ${ClusterMarker.diameterFor(3).toStringAsFixed(0)} dp',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    ClusterMarker(
+                      count: 12,
+                      onTap: () =>
+                          _showDemoMessage(context, 'Cluster de 12 tocado'),
+                    ),
+                    Text(
+                      '12 itens: ${ClusterMarker.diameterFor(12).toStringAsFixed(0)} dp',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+                const _Subheading('UserLocationPuck'),
+                const UserLocationPuck(),
+                const _Subheading('CategoriaGlyph (4 categorias e genérico)'),
+                Wrap(
+                  spacing: ReparaSpacing.md,
+                  runSpacing: ReparaSpacing.sm,
+                  children: [
+                    for (final codigo in const [
+                      'BURACO',
+                      'ESGOTO',
+                      'POSTE_CAIDO',
+                      'DEJETO',
+                      'CODIGO_DESCONHECIDO',
+                    ])
+                      Column(
+                        children: [
+                          CategoriaGlyph(codigo: codigo, size: 28),
+                          Text(
+                            codigo,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                const _Subheading('CategoryFilterChips'),
+                CategoryFilterChips(
+                  categorias: kFixturesCategorias,
+                  selecionadaId: null,
+                  onSelecionada: (_) =>
+                      _showDemoMessage(context, 'Filtro de categoria acionado'),
+                ),
               ],
             ),
             _Section(
@@ -330,8 +414,6 @@ class DesignSystemGalleryPage extends StatelessWidget {
                   ),
                   onBack: () => _showDemoMessage(context, 'Voltar acionado'),
                 ),
-                const _Subheading('DemoBadge'),
-                const DemoBadge(),
               ],
             ),
           ],

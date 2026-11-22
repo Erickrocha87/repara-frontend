@@ -13,6 +13,7 @@ import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
+import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/application/map_origin_controller.dart';
@@ -24,17 +25,26 @@ import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 import '../../../helpers/map_overrides.dart';
 
+final _agora = DateTime(2026, 11, 18, 10);
+
 ProviderContainer _makeContainer(MockScenario scenario) {
   return ProviderContainer(
     overrides: [
       // Origem fixa na região de demonstração (sem localização real).
       origemDeTeste(),
       reparaRepositoryProvider.overrideWithValue(
-        MockReparaRepository(scenario: scenario, defaultDelay: Duration.zero),
+        MockReparaRepository(
+          scenario: scenario,
+          defaultDelay: Duration.zero,
+          agora: () => _agora,
+        ),
       ),
     ],
   );
 }
+
+bool _naoEncerrada(DemandaProxima d) =>
+    d.status == StatusDemanda.aberta || d.status == StatusDemanda.emAndamento;
 
 /// Aguarda o controller completar seu estado final após build() + microtask.
 Future<NearbyDemandsState?> _waitForState(ProviderContainer container) async {
@@ -48,13 +58,13 @@ Future<NearbyDemandsState?> _waitForState(ProviderContainer container) async {
 
 void main() {
   group('NearbyDemandsController', () {
-    test('load → success: NearbyDemandsSuccess com 12 demandas', () async {
+    test('load → success: só as 10 demandas não encerradas das 12', () async {
       final container = _makeContainer(MockScenario.success);
       addTearDown(container.dispose);
 
       final state = await _waitForState(container);
       expect(state, isA<NearbyDemandsSuccess>());
-      expect((state! as NearbyDemandsSuccess).demands, hasLength(12));
+      expect((state! as NearbyDemandsSuccess).demands, hasLength(10));
       expect((state as NearbyDemandsSuccess).selectedId, isNull);
     });
 
@@ -101,7 +111,58 @@ void main() {
       final state = container.read(nearbyDemandsControllerProvider).value;
       expect(state, isA<NearbyDemandsSuccess>());
       expect((state! as NearbyDemandsSuccess).selectedId, 'd-001');
-      expect((state as NearbyDemandsSuccess).demands, hasLength(12));
+      expect((state as NearbyDemandsSuccess).demands, hasLength(10));
+    });
+
+    test(
+      'limparSelecao — limpa só a seleção e mantém dados e filtro',
+      () async {
+        final container = _makeContainer(MockScenario.success);
+        addTearDown(container.dispose);
+        await _waitForState(container);
+        final controller = container.read(
+          nearbyDemandsControllerProvider.notifier,
+        );
+        controller.selecionarCategoria(1);
+        controller.selectDemanda('d-001');
+        final antes = container.read(nearbyDemandsControllerProvider).value!;
+
+        controller.limparSelecao();
+
+        final depois =
+            container.read(nearbyDemandsControllerProvider).value!
+                as NearbyDemandsSuccess;
+        expect(depois.selectedId, isNull);
+        expect(depois.categoriaFiltroId, 1);
+        expect(depois.demands, (antes as NearbyDemandsSuccess).demands);
+      },
+    );
+
+    test('limparSelecao — sem seleção não troca o estado', () async {
+      final container = _makeContainer(MockScenario.success);
+      addTearDown(container.dispose);
+      await _waitForState(container);
+      final antes = container.read(nearbyDemandsControllerProvider).value;
+
+      container.read(nearbyDemandsControllerProvider.notifier).limparSelecao();
+
+      expect(
+        identical(container.read(nearbyDemandsControllerProvider).value, antes),
+        isTrue,
+      );
+    });
+
+    test('limparSelecao — sem efeito em estado Empty', () async {
+      final container = _makeContainer(MockScenario.empty);
+      addTearDown(container.dispose);
+      await _waitForState(container);
+
+      container.read(nearbyDemandsControllerProvider.notifier).limparSelecao();
+
+      expect(
+        container.read(nearbyDemandsControllerProvider).value,
+        isA<NearbyDemandsEmpty>(),
+      );
     });
 
     test('selectDemanda — sem efeito em estado Empty', () async {
@@ -260,7 +321,8 @@ void main() {
         final esperadas = demandasDemonstracaoAoRedor(
           regiaoDemonstracao.centro,
           kRaioDemandasMetros,
-        );
+          agora: _agora,
+        ).where(_naoEncerrada).toList();
         expect((state! as NearbyDemandsSuccess).demands, esperadas);
       },
     );
@@ -330,6 +392,262 @@ void main() {
 
       final state = container.read(nearbyDemandsControllerProvider).value;
       expect((state! as NearbyDemandsSuccess).demands, hasLength(5));
+    });
+
+    group('filtros de status e categoria', () {
+      final buracos = kFixturesDemandas
+          .where((d) => d.categoria.codigo == 'BURACO' && _naoEncerrada(d))
+          .toList();
+
+      Future<(ProviderContainer, _ControlledRepository)> carregar(
+        List<DemandaProxima> resposta,
+      ) async {
+        final repository = _ControlledRepository();
+        final container = _makeContainerWith(repository);
+        addTearDown(container.dispose);
+        container.listen(nearbyDemandsControllerProvider, (_, _) {});
+        repository.completeNext(resposta);
+        await container.read(nearbyDemandsControllerProvider.future);
+        return (container, repository);
+      }
+
+      NearbyDemandsState? estado(ProviderContainer c) =>
+          c.read(nearbyDemandsControllerProvider).value;
+
+      test(
+        'AC-4: encerradas (RESOLVIDA, REJEITADA) não são expostas',
+        () async {
+          final (container, _) = await carregar([
+            ...kFixturesDemandas,
+            kFixtureDemandaForaDoRaio,
+          ]);
+
+          final success = estado(container)! as NearbyDemandsSuccess;
+          expect(success.demands, hasLength(10));
+          expect(success.demands.every(_naoEncerrada), isTrue);
+          expect(success.demands.map((d) => d.status).toSet(), {
+            StatusDemanda.aberta,
+            StatusDemanda.emAndamento,
+          });
+        },
+      );
+
+      test('só demandas encerradas vira Empty (nenhuma demanda)', () async {
+        final encerradas = [...kFixturesDemandas]
+            .where((d) => !_naoEncerrada(d))
+            .toList();
+        expect(encerradas, isNotEmpty);
+
+        final (container, _) = await carregar(encerradas);
+
+        expect(estado(container), isA<NearbyDemandsEmpty>());
+      });
+
+      test(
+        'AC-8: filtra por categoria sem novo pedido ao repositório',
+        () async {
+          final (container, repository) = await carregar(kFixturesDemandas);
+          final controller = container.read(
+            nearbyDemandsControllerProvider.notifier,
+          );
+
+          controller.selecionarCategoria(1);
+
+          final success = estado(container)! as NearbyDemandsSuccess;
+          expect(success.categoriaFiltroId, 1);
+          expect(success.visiveis, buracos);
+          expect(success.visiveis.every((d) => d.categoria.id == 1), isTrue);
+          expect(success.demands, hasLength(10));
+          expect(success.semDemandaNaCategoria, isFalse);
+          expect(repository.requests, hasLength(1));
+
+          controller.selecionarCategoria(null);
+
+          final todas = estado(container)! as NearbyDemandsSuccess;
+          expect(todas.categoriaFiltroId, isNull);
+          expect(todas.visiveis, hasLength(10));
+          expect(repository.requests, hasLength(1));
+        },
+      );
+
+      test('sem filtro, visiveis são todas as demandas', () async {
+        final (container, _) = await carregar(kFixturesDemandas);
+
+        final success = estado(container)! as NearbyDemandsSuccess;
+        expect(success.categoriaFiltroId, isNull);
+        expect(success.visiveis, success.demands);
+        expect(success.semDemandaNaCategoria, isFalse);
+      });
+
+      test('categoria sem demanda: Success com aviso, não Empty', () async {
+        final (container, _) = await carregar(buracos);
+
+        container
+            .read(nearbyDemandsControllerProvider.notifier)
+            .selecionarCategoria(2);
+
+        final success = estado(container)! as NearbyDemandsSuccess;
+        expect(success.demands, hasLength(buracos.length));
+        expect(success.visiveis, isEmpty);
+        expect(success.semDemandaNaCategoria, isTrue);
+      });
+
+      test(
+        'selecionar categoria troca a seleção só se sair do filtro',
+        () async {
+          final (container, _) = await carregar(kFixturesDemandas);
+          final controller = container.read(
+            nearbyDemandsControllerProvider.notifier,
+          );
+
+          controller.selectDemanda('d-001'); // buraco
+          controller.selecionarCategoria(1);
+          expect(
+            (estado(container)! as NearbyDemandsSuccess).selectedId,
+            'd-001',
+          );
+
+          controller.selecionarCategoria(2); // esgoto: d-001 sai do filtro
+          expect(
+            (estado(container)! as NearbyDemandsSuccess).selectedId,
+            isNull,
+          );
+        },
+      );
+
+      test('selectDemanda preserva o filtro de categoria', () async {
+        final (container, _) = await carregar(kFixturesDemandas);
+        final controller = container.read(
+          nearbyDemandsControllerProvider.notifier,
+        );
+
+        controller.selecionarCategoria(1);
+        controller.selectDemanda('d-001');
+
+        final success = estado(container)! as NearbyDemandsSuccess;
+        expect(success.categoriaFiltroId, 1);
+        expect(success.selectedId, 'd-001');
+      });
+
+      test('selectDemanda fora do filtro ativo volta o filtro para Todas '
+          'e a demanda fica visível', () async {
+        final (container, _) = await carregar(kFixturesDemandas);
+        final controller = container.read(
+          nearbyDemandsControllerProvider.notifier,
+        );
+        final foraDoFiltro = (estado(container)! as NearbyDemandsSuccess)
+            .demands
+            .firstWhere((d) => d.categoria.id != 1);
+
+        controller.selecionarCategoria(1);
+        controller.selectDemanda(foraDoFiltro.id);
+
+        final success = estado(container)! as NearbyDemandsSuccess;
+        expect(success.categoriaFiltroId, isNull);
+        expect(success.selectedId, foraDoFiltro.id);
+        expect(success.visiveis, contains(foraDoFiltro));
+      });
+
+      test(
+        'o filtro resetado por selectDemanda também vale no reload',
+        () async {
+          final (container, repository) = await carregar(kFixturesDemandas);
+          final controller = container.read(
+            nearbyDemandsControllerProvider.notifier,
+          );
+          final foraDoFiltro = (estado(container)! as NearbyDemandsSuccess)
+              .demands
+              .firstWhere((d) => d.categoria.id != 1);
+          controller
+            ..selecionarCategoria(1)
+            ..selectDemanda(foraDoFiltro.id);
+
+          final recarga = controller.reload();
+          repository.requests.last.completer.complete(kFixturesDemandas);
+          await recarga;
+
+          expect(
+            (estado(container)! as NearbyDemandsSuccess).categoriaFiltroId,
+            isNull,
+          );
+        },
+      );
+
+      test('selectDemanda com id desconhecido é ignorado', () async {
+        final (container, _) = await carregar(kFixturesDemandas);
+        final controller = container.read(
+          nearbyDemandsControllerProvider.notifier,
+        );
+        controller.selecionarCategoria(1);
+        final antes = estado(container);
+
+        controller.selectDemanda('nao-existe');
+
+        expect(identical(estado(container), antes), isTrue);
+        final success = estado(container)! as NearbyDemandsSuccess;
+        expect(success.selectedId, isNull);
+        expect(success.categoriaFiltroId, 1);
+      });
+
+      test('o filtro sobrevive ao reload', () async {
+        final (container, repository) = await carregar(kFixturesDemandas);
+        final controller = container.read(
+          nearbyDemandsControllerProvider.notifier,
+        );
+        controller.selecionarCategoria(3);
+
+        final recarga = controller.reload();
+        repository.requests.last.completer.complete(kFixturesDemandas);
+        await recarga;
+
+        final success = estado(container)! as NearbyDemandsSuccess;
+        expect(success.categoriaFiltroId, 3);
+        expect(success.visiveis.every((d) => d.categoria.id == 3), isTrue);
+        expect(repository.requests, hasLength(2));
+      });
+
+      test(
+        'selecionar durante o carregamento vale quando ele termina',
+        () async {
+          final repository = _ControlledRepository();
+          final container = _makeContainerWith(repository);
+          addTearDown(container.dispose);
+          container.listen(nearbyDemandsControllerProvider, (_, _) {});
+          final controller = container.read(
+            nearbyDemandsControllerProvider.notifier,
+          );
+
+          controller.selecionarCategoria(
+            4,
+          ); // ainda carregando: sem efeito visível
+          expect(estado(container), isNull);
+
+          repository.completeNext(kFixturesDemandas);
+          await container.read(nearbyDemandsControllerProvider.future);
+
+          final success = estado(container)! as NearbyDemandsSuccess;
+          expect(success.categoriaFiltroId, 4);
+          expect(success.visiveis.every((d) => d.categoria.id == 4), isTrue);
+        },
+      );
+
+      test('selecionarCategoria sem efeito em Empty e Error', () async {
+        final vazio = _makeContainer(MockScenario.empty);
+        addTearDown(vazio.dispose);
+        await _waitForState(vazio);
+        vazio
+            .read(nearbyDemandsControllerProvider.notifier)
+            .selecionarCategoria(1);
+        expect(estado(vazio), isA<NearbyDemandsEmpty>());
+
+        final erro = _makeContainer(MockScenario.error);
+        addTearDown(erro.dispose);
+        await _waitForState(erro);
+        erro
+            .read(nearbyDemandsControllerProvider.notifier)
+            .selecionarCategoria(1);
+        expect(estado(erro), isA<NearbyDemandsError>());
+      });
     });
 
     group('exceção que não é ReparaFailure', () {

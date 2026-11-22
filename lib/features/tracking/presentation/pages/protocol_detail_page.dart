@@ -26,13 +26,14 @@ import 'package:repara/features/tracking/presentation/widgets/protocol_timeline.
 /// Mostra o código do protocolo com "Copiar código", o card da demanda com as
 /// métricas (relatos, dias em aberto e "#N na fila") e a timeline de etapas.
 ///
-/// - Tudo o que o mock inventa (fila, etapa Confirmada, órgão e datas) leva
-///   `DemoBadge` (R-2); a fila some quando a demanda está resolvida.
+/// - Tudo o que o mock inventa (fila, etapa Confirmada, órgão e datas) vem sem
+///   selo visual; a fila some quando a demanda está resolvida.
 /// - Estados: carregando (skeleton com semântica), erro curado com "Tentar
 ///   novamente" (invalida o provider; só a mensagem de `ReparaFailure` é
 ///   exibida) e sucesso. Código desconhecido é um erro curado como os outros.
 /// - "Ver no mapa" abre a aba Mapa (`go`) e, se a demanda do protocolo estiver
-///   na lista já carregada do mapa, a seleciona. LIMITAÇÃO: a lista do mapa e o
+///   na lista já carregada do mapa, a seleciona; a seleção abre a ficha da
+///   demanda no mapa, como o toque no pino (AC-15). LIMITAÇÃO: a lista do mapa e o
 ///   registro do acompanhamento vêm de mocks separados; só demandas que o mock
 ///   do acompanhamento reaproveitou das fixtures (relato somado a uma demanda
 ///   existente) coincidem. Sem coincidência (ou com o mapa ainda não carregado)

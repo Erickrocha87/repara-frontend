@@ -20,4 +20,10 @@ void main() {
     );
     test('2 → "2 demandas"', () => expect(pluralDemandas(2), '2 demandas'));
   });
+
+  group('pluralDias', () {
+    test('0 → "0 dias"', () => expect(pluralDias(0), '0 dias'));
+    test('1 → "1 dia" (singular)', () => expect(pluralDias(1), '1 dia'));
+    test('12 → "12 dias"', () => expect(pluralDias(12), '12 dias'));
+  });
 }

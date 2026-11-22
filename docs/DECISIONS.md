@@ -3,6 +3,25 @@
 Short records of durable decisions, newest first. One entry per decision.
 Task history does not belong here.
 
+## ADR-006: Map v2: MapTiler raster tiles and geocoding, Dart clustering, anonymous entry (redesign phase A)
+- Date: 2026-11-19
+- Status: accepted (explicit user approval in `/feature` of spec `2026-11-18-redesign-cidadao-mapa`; supersedes the "OSM only" parts of ADR-005 when a key is configured)
+- Context: the OSM standard tiles looked poor and may not be distributed publicly (OSMF policy). The user chose MapTiler (Streets v2 Pastel, later changed to Streets v2: trocado de Pastel para Streets v2 por decisao do usuario em 2026-11-19 (pastel ficou sem vida)) for tiles and for address search, and asked for the Entrar/Conta screens with anonymous access only.
+- Decision:
+  - Tiles: `MapTileSource.maptiler(chave)` (raster, 256 px with `@2x` on screens with pixel ratio >= 2, `streets-v2`; trocado de Pastel para Streets v2 por decisao do usuario em 2026-11-19 (pastel ficou sem vida). The new style is NOT yet verified with a real request; the Pastel id was verified on 2026-11-19). Chosen by `MAP_TILE_KEY` (`--dart-define`); without the key the app falls back to the OSM demo source of ADR-005 (with its dessaturation filter, no retina, no prefetch). `MapTileSource` stays the only place that knows the URL and the key. Rejected for now: vector tiles (`vector_map_tiles`, `maplibre_gl`): new packages and a heavier stack; revisit if the raster quality is not enough.
+  - Key handling: the key is public once compiled (extractable from the APK; Dart's `HttpClient` sends no `Origin`/`Referer`, so restriction by origin does not protect it). Never committed, never in `toString`, errors, headers or logs; redirects are not followed; `silenceExceptions` and `fallbackUrl == null` must stay so flutter_map never prints the URL. Mitigations to do outside the code: hard quota and alerts, a dedicated key per app/environment, a separate `GEOCODING_KEY`, rotation, and for production a backend proxy for tiles and geocoding.
+  - Geocoding: MapTiler Geocoding API behind `GeocodingSource` (domain interface) and `MapTilerGeocodingSource` (only place with URL and key). Optional `GEOCODING_KEY`, falling back to `MAP_TILE_KEY`; without any key the search field is hidden. Sends the typed text, the camera center rounded to 3 decimals (about 100 m), IP, User-Agent and the key; the text and coordinates are never logged or stored; debounce 450 ms, minimum 3 characters, stale responses discarded.
+  - Privacy: at map open, the first tile requests reveal the user's approximate location to MapTiler; the release privacy notice must say so. A release build without the key ships OSM demo tiles (forbidden for public distribution by OSMF): release builds must pass the key.
+  - Clustering: pure Dart in `lib/features/map/domain/agrupamento.dart` (deterministic, no overlap of drawn boxes), recomputed only at the end of a movement or on integer zoom change, and only for points inside the viewport (O(n^3) worst case). No clustering package.
+  - Adjust pin: real map with a fixed center pin (selection mode of `ReparaMapView`), 100 m limit from the original GPS reading (ADR-003) in the UI and in `ReportDraftController`, plus N/S/L/O 10 m nudge buttons as the non-drag alternative.
+  - Entrar/Conta: `AcessoController` keeps an in-memory "anonymous" flag that only lets the user pass; no token, no persistence, no credentials. The Google button starts no flow and says it is unavailable. Real auth and persistence wait for the backend contract (`docs/API_CONTRACT.md` Authentication is UNKNOWN) and phase D.
+  - Fonts: Figtree (OFL) replaces Sora as a bundled variable font (`wght` axis); no `google_fonts` package.
+  - Status label: "Em andamento" (backend `EM_ANDAMENTO`) replaces "Encaminhada" as the status label; "Encaminhada" survives only as a tracking timeline step until phase C.
+- Consequences:
+  - A second external service (MapTiler) receives tile and search requests; attribution links and, for free plans, the MapTiler logo are still pending (no link-opening package approved).
+  - Tokens are global: the report and tracking screens changed colors before phases B and C.
+  - Open: ADR-005 `applicationId`/User-Agent (Q8), key restrictions and quotas in the MapTiler dashboard, device verification (`docs/DEVICE_CHECKLIST.md`), `MAP_TILE_KEY`/`GEOCODING_KEY` in the release pipeline.
+
 ## ADR-005: Real map with flutter_map, OpenStreetMap demo tiles, INTERNET permission and single location read
 - Date: 2026-11-17
 - Status: accepted (explicit user approval for the packages, the permission and the OSM demo provider; OSM standard tiles are for development and demo only)

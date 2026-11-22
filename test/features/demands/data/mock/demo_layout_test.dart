@@ -5,7 +5,7 @@ import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/map/domain/map_projection.dart';
-import 'package:repara/features/map/presentation/widgets/map_marker.dart';
+import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
 
 void main() {
   const saoPaulo = Coordenada(latitude: -23.55, longitude: -46.63);
@@ -109,9 +109,9 @@ void main() {
       expect(ids(saoPaulo).toSet(), {for (final f in kFixturesDemandas) f.id});
     });
 
-    // AC-17: caixas 48 x 52, ponta na base central. A caixa de um pino ocupa
-    // x em [-24, 24] e y em [-52, 0] em torno da ponta; duas caixas se
-    // sobrepõem se |dx| < 48 e |dy| < 52 (px).
+    // AC-17: caixas 56 x 48 (DemandMarker.boxSize), ponta na base central. A
+    // caixa de um pino ocupa x em [-28, 28] e y em [-48, 0] em torno da ponta;
+    // duas caixas se sobrepõem se |dx| < 56 e |dy| < 48 (px).
     for (final lat in [-60.0, -30.0, 0.0, 30.0, 60.0]) {
       test('AC-17: sem sobreposição de pinos em z16 na latitude $lat', () {
         final centro = Coordenada(latitude: lat, longitude: 10);
@@ -119,7 +119,7 @@ void main() {
         final mpp = 156543.03392 * cos(lat * pi / 180) / pow(2, 16);
         final lista = demandasDemonstracaoAoRedor(centro, raio);
         expect(lista, hasLength(kFixturesDemandas.length));
-        final box = MapMarker.boxSize;
+        final box = DemandMarker.boxSize;
         for (var i = 0; i < lista.length; i++) {
           for (var j = i + 1; j < lista.length; j++) {
             final o = offsetMeters(

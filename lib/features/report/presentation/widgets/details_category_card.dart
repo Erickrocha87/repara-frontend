@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:repara/app/theme/tokens.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/map/presentation/widgets/category_icon.dart';
 
 /// Categoria escolhida em Detalhes, com "Alterar".
 ///
 /// Quando [sugerida] é verdadeiro mostra "sugerida automaticamente · confiança
-/// 87%" junto do `DemoBadge`. MOCK: não existe classificador de imagem; a
-/// sugestão é só a primeira categoria da lista e a confiança é um valor fixo
-/// de demonstração (spec R-2), por isso nunca aparece sem o selo.
+/// 87%". MOCK: não existe classificador de imagem; a sugestão é só a primeira
+/// categoria da lista e a confiança é um valor fixo de demonstração.
 class DetailsCategoryCard extends StatelessWidget {
   const DetailsCategoryCard({
     super.key,
@@ -74,22 +72,14 @@ class DetailsCategoryCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: ReparaSpacing.xxs),
-                    Wrap(
-                      spacing: ReparaSpacing.xs,
-                      runSpacing: ReparaSpacing.xxs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          sugerida
-                              ? 'sugerida automaticamente · '
-                                    'confiança $confiancaMock'
-                              : 'escolhida por você',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: ReparaColors.brandPrimary,
-                          ),
-                        ),
-                        if (sugerida) const DemoBadge(),
-                      ],
+                    Text(
+                      sugerida
+                          ? 'sugerida automaticamente · '
+                                'confiança $confiancaMock'
+                          : 'escolhida por você',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: ReparaColors.brandPrimary,
+                      ),
                     ),
                   ],
                 ),

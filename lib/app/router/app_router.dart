@@ -8,6 +8,10 @@ import 'package:repara/app/router/app_routes.dart';
 import 'package:repara/app/router/app_shell.dart';
 import 'package:repara/app/router/route_error_page.dart';
 import 'package:repara/dev/design_system_gallery.dart';
+import 'package:repara/features/account/application/account_providers.dart';
+import 'package:repara/features/account/application/acesso_controller.dart';
+import 'package:repara/features/account/presentation/pages/account_page.dart';
+import 'package:repara/features/account/presentation/pages/entrar_page.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/report/presentation/pages/adjust_pin_page.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
@@ -23,7 +27,17 @@ export 'package:repara/app/router/app_routes.dart';
 ///
 /// Each `ProviderScope` (app or test) gets a lazily built router, so tests
 /// can override it with a fresh instance per scenario.
-final appRouterProvider = Provider<GoRouter>((ref) => buildAppRouter());
+///
+/// The router is gated by the session access (T18): until the person passes
+/// the "Entrar" screen every location redirects to it. The access is read from
+/// the provider only when a navigation is resolved; no listener is needed
+/// because "Continuar sem conta" sets the access and then navigates.
+final appRouterProvider = Provider<GoRouter>(
+  (ref) => buildAppRouter(
+    acessoLiberado: () =>
+        ref.read(acessoControllerProvider) != AcessoSessao.naoIniciado,
+  ),
+);
 
 /// Reports a routing error only when a location actually matched.
 ///
@@ -76,9 +90,17 @@ void reportMatchedRouteError(Object? error, String? fullPath) {
 /// - the final `SuccessPage` has no AppBar back and blocks the automatic pop
 ///   (spec §6.3/§8.5): "Voltar ao mapa" is an explicit `go('/')` plus draft
 ///   cleanup, not a back stack.
+///
+/// [acessoLiberado] (T18) turns on the entry gate: when it returns false every
+/// location except `/entrar` redirects to `/entrar`; when true, `/entrar`
+/// itself redirects to the map, so the entry is never shown twice and system
+/// back from the map does not return to it. A single redirect with those two
+/// rules cannot loop. When null (default, used by most tests) there is no
+/// gate. Nothing is protected: this only orders the first screens.
 GoRouter buildAppRouter({
   String initialLocation = AppRoutes.map,
   bool includeDesignSystemGallery = kDebugMode,
+  bool Function()? acessoLiberado,
 }) {
   // Navigator raiz: as rotas do fluxo e o detalhe de protocolo o usam
   // (`parentNavigatorKey`) para cobrir o shell em tela cheia, sem a bottom nav.
@@ -87,6 +109,15 @@ GoRouter buildAppRouter({
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: initialLocation,
+    redirect: acessoLiberado == null
+        ? null
+        : (context, state) {
+            final naEntrada = state.matchedLocation == AppRoutes.entrar;
+            final liberado = acessoLiberado();
+            if (!liberado && !naEntrada) return AppRoutes.entrar;
+            if (liberado && naEntrada) return AppRoutes.map;
+            return null;
+          },
     errorBuilder: (context, state) {
       reportMatchedRouteError(state.error, state.fullPath);
       return RouteErrorPage(onGoHome: () => context.go(AppRoutes.map));
@@ -156,7 +187,21 @@ GoRouter buildAppRouter({
               ),
             ],
           ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.conta,
+                name: 'conta',
+                builder: (context, state) => const AccountPage(),
+              ),
+            ],
+          ),
         ],
+      ),
+      GoRoute(
+        path: AppRoutes.entrar,
+        name: 'entrar',
+        builder: (context, state) => const EntrarPage(),
       ),
       if (kDebugMode && includeDesignSystemGallery)
         GoRoute(

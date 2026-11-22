@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/formatting/distance.dart';
 import 'package:repara/core/formatting/plural.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 
@@ -11,8 +10,7 @@ import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart'
 /// duplicidade").
 ///
 /// Todos os números (distância, relatos, idade, semelhança) vêm do mock: a
-/// regra de semelhança é UNKNOWN do backend (A-2). Por isso o card sempre
-/// carrega o [DemoBadge] (R-2).
+/// regra de semelhança é UNKNOWN do backend (A-2).
 ///
 /// A ação "É o mesmo problema" usa o botão verde (a mais próxima, preenchido)
 /// ou o outline; nunca o âmbar, reservado a "registrar novo" (A-12). Com
@@ -161,7 +159,6 @@ class SimilarDemandCard extends StatelessWidget {
                                   ? ReparaColors.brandPrimary
                                   : ReparaColors.inkMuted,
                             ),
-                            const DemoBadge(),
                           ],
                         ),
                       ],

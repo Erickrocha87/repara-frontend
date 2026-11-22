@@ -56,10 +56,10 @@ final class MockReparaRepository implements ReparaRepository {
     switch (scenario) {
       case MockScenario.success:
         if (defaultDelay == Duration.zero) {
-          return demandasDemonstracaoAoRedor(centro, raioMetros);
+          return demandasDemonstracaoAoRedor(centro, raioMetros, agora: _now());
         }
         await Future<void>.delayed(defaultDelay);
-        return demandasDemonstracaoAoRedor(centro, raioMetros);
+        return demandasDemonstracaoAoRedor(centro, raioMetros, agora: _now());
 
       case MockScenario.empty:
         if (defaultDelay == Duration.zero) {
@@ -85,7 +85,7 @@ final class MockReparaRepository implements ReparaRepository {
 
       case MockScenario.slow:
         await Future<void>.delayed(const Duration(seconds: 2));
-        return demandasDemonstracaoAoRedor(centro, raioMetros);
+        return demandasDemonstracaoAoRedor(centro, raioMetros, agora: _now());
     }
   }
 
@@ -342,7 +342,15 @@ final class MockReparaRepository implements ReparaRepository {
     if (scenario != MockScenario.success && scenario != MockScenario.slow) {
       return const <_Candidata>[];
     }
-    DemandaProxima gerar(String id, double leste, double norte, int relatos) {
+    final agora = _now();
+    DemandaProxima gerar(
+      String id,
+      double leste,
+      double norte,
+      int relatos,
+      int criadaHaDias,
+    ) {
+      final criadoEm = agora.subtract(Duration(days: criadaHaDias));
       return DemandaProxima(
         id: id,
         categoria: categoria,
@@ -356,12 +364,14 @@ final class MockReparaRepository implements ReparaRepository {
           eastMeters: leste,
           northMeters: norte,
         ),
+        criadoEm: criadoEm,
+        historico: historicoDemonstracao(StatusDemanda.aberta, criadoEm),
       );
     }
 
     return [
-      _Candidata(gerar('demo-sim-001', 0, 12, 3), 2),
-      _Candidata(gerar('demo-sim-002', 38, 0, 2), 6),
+      _Candidata(gerar('demo-sim-001', 0, 12, 3, 2), 2),
+      _Candidata(gerar('demo-sim-002', 38, 0, 2, 6), 6),
     ];
   }
 

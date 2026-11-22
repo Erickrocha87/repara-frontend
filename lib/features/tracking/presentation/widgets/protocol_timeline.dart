@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/formatting/data_hora.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
 /// Rótulo pt-BR de [etapa] ("Encaminhada" é o rótulo de
@@ -20,15 +19,11 @@ String rotuloEtapa(EtapaAcompanhamento etapa) {
 /// Timeline vertical do acompanhamento: Aberta, Confirmada, Encaminhada e
 /// Resolvida.
 ///
-/// DEMONSTRAÇÃO (R-2): a etapa Confirmada, o órgão e as datas das etapas
-/// seguintes são inventados pelo mock. Por isso a etapa Confirmada (sempre) e
-/// cada etapa com órgão (Encaminhada, Resolvida) levam o selo [DemoBadge] ao
-/// lado do título, que cobre a data e o órgão dessa linha. A etapa Aberta
-/// (a ocorrência do usuário) não leva selo.
+/// Os dados das etapas (Confirmada, órgão e datas das etapas seguintes) vêm do
+/// mock, sem selo visual na UI.
 ///
 /// Semântica: cada etapa é um nó único que fala o nome, "etapa atual",
-/// "concluída" ou "pendente", a data, o órgão e, nas etapas com selo, "dados
-/// de demonstração".
+/// "concluída" ou "pendente", a data e o órgão.
 class ProtocolTimeline extends StatelessWidget {
   const ProtocolTimeline({
     super.key,
@@ -61,15 +56,8 @@ class ProtocolTimeline extends StatelessWidget {
       '${rotuloEtapa(passo.etapa)}, $estado',
       if (passo.alcancada && data != null) 'em ${formatarDataHora(data)}',
       if (passo.alcancada && orgao != null) 'órgão: $orgao',
-      if (_temSelo(passo)) DemoBadge.semanticLabel.toLowerCase(),
     ].join(', ');
   }
-
-  /// O selo cobre o que o mock inventa: a etapa Confirmada (sempre, mesmo
-  /// pendente) e os passos com órgão (Encaminhada e Resolvida). A etapa Aberta
-  /// é a própria ocorrência do usuário (data de criação) e não leva selo.
-  static bool _temSelo(PassoAcompanhamento passo) =>
-      passo.etapa == EtapaAcompanhamento.confirmada || passo.orgao != null;
 
   @override
   Widget build(BuildContext context) {
@@ -170,21 +158,13 @@ class _Step extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: ReparaSpacing.xs,
-                      runSpacing: ReparaSpacing.xxs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          rotuloEtapa(passo.etapa),
-                          style: ReparaTypography.title.copyWith(
-                            color: alcancada
-                                ? ReparaColors.ink
-                                : ReparaColors.inkMuted,
-                          ),
-                        ),
-                        if (ProtocolTimeline._temSelo(passo)) const DemoBadge(),
-                      ],
+                    Text(
+                      rotuloEtapa(passo.etapa),
+                      style: ReparaTypography.title.copyWith(
+                        color: alcancada
+                            ? ReparaColors.ink
+                            : ReparaColors.inkMuted,
+                      ),
                     ),
                     const SizedBox(height: ReparaSpacing.xxs),
                     if (!alcancada)

@@ -13,7 +13,7 @@ import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 
 const _expectedLabels = <StatusDemanda, String>{
   StatusDemanda.aberta: 'Aberta',
-  StatusDemanda.emAndamento: 'Encaminhada',
+  StatusDemanda.emAndamento: 'Em andamento',
   StatusDemanda.resolvida: 'Resolvida',
   StatusDemanda.rejeitada: 'Rejeitada',
 };
@@ -33,6 +33,20 @@ Future<void> _pump(
           child: Scaffold(body: Center(child: child)),
         ),
       ),
+    ),
+  );
+}
+
+/// The pill is the only [Container] of the chip with a rounded [BoxDecoration];
+/// the dot is a circle.
+Finder _pillFinder() {
+  return find.descendant(
+    of: find.byType(StatusChip),
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is Container &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration! as BoxDecoration).borderRadius != null,
     ),
   );
 }
@@ -75,7 +89,7 @@ void main() {
     );
 
     expect(find.text('Em análise'), findsOneWidget);
-    expect(find.text('Encaminhada'), findsNothing);
+    expect(find.text('Em andamento'), findsNothing);
   });
 
   testWidgets('exposes the status through semantics', (
@@ -102,12 +116,7 @@ void main() {
     for (final entry in _expectedLabels.entries) {
       await _pump(tester, StatusChip(status: entry.key));
 
-      final container = tester.widget<Container>(
-        find.descendant(
-          of: find.byType(StatusChip),
-          matching: find.byType(Container),
-        ),
-      );
+      final container = tester.widget<Container>(_pillFinder());
       final decoration = container.decoration;
       expect(decoration, isA<BoxDecoration>());
       final background = (decoration! as BoxDecoration).color;
@@ -125,23 +134,18 @@ void main() {
     }
   });
 
-  testWidgets('uses the prototype palette for Aberta and Encaminhada (AC-25)', (
+  testWidgets('uses the design palette for Aberta and Em andamento (AC-3)', (
     WidgetTester tester,
   ) async {
     const prototypeColors = <StatusDemanda, (Color, Color)>{
-      StatusDemanda.aberta: (Color(0xFFFDF0D5), Color(0xFF9A5B00)),
-      StatusDemanda.emAndamento: (Color(0xFFEBE4F7), Color(0xFF6B4FA8)),
+      StatusDemanda.aberta: (Color(0xFFFCEFD6), Color(0xFF8A4B00)),
+      StatusDemanda.emAndamento: (Color(0xFFE3ECFB), Color(0xFF1C4FA6)),
     };
 
     for (final entry in prototypeColors.entries) {
       await _pump(tester, StatusChip(status: entry.key));
 
-      final container = tester.widget<Container>(
-        find.descendant(
-          of: find.byType(StatusChip),
-          matching: find.byType(Container),
-        ),
-      );
+      final container = tester.widget<Container>(_pillFinder());
       final decoration = container.decoration! as BoxDecoration;
       final text = tester.widget<Text>(find.text(_expectedLabels[entry.key]!));
 
@@ -156,6 +160,38 @@ void main() {
         reason: 'foreground ${entry.key}',
       );
     }
+  });
+
+  testWidgets('draws a dot in the status foreground color before the label', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, const StatusChip(status: StatusDemanda.resolvida));
+
+    final dot = tester.widget<Container>(
+      find.descendant(
+        of: find.byType(StatusChip),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+        ),
+      ),
+    );
+    final decoration = dot.decoration! as BoxDecoration;
+
+    expect(decoration.color, ReparaColors.statusResolvedForeground);
+    expect(
+      tester.getSize(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+        ),
+      ),
+      const Size.square(ReparaSizes.statusChipDot),
+    );
   });
 
   testWidgets('keeps the 24 px minimum height', (WidgetTester tester) async {
@@ -183,6 +219,6 @@ void main() {
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Encaminhada'), findsOneWidget);
+    expect(find.text('Em andamento'), findsOneWidget);
   });
 }

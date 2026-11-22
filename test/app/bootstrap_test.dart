@@ -10,6 +10,7 @@ import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 
 import '../helpers/map_overrides.dart';
+import '../helpers/pump_app.dart' show unmountApp;
 
 /// Pumps [widget] inside a [ProviderScope] that overrides
 /// [reparaRepositoryProvider] with `defaultDelay: Duration.zero`, so no
@@ -47,6 +48,7 @@ void main() {
 
     expect(find.byType(ReparaApp), findsOneWidget);
     expect(find.byType(ConfigurationErrorApp), findsNothing);
+    await unmountApp(tester);
   });
 
   testWidgets('release without mock mode shows the configuration error app', (
@@ -98,6 +100,7 @@ void main() {
     expect(find.byType(ProviderScope), findsNWidgets(2));
     expect(find.byType(ReparaApp), findsOneWidget);
     expect(find.byType(ConfigurationErrorApp), findsNothing);
+    await unmountApp(tester);
   });
 
   testWidgets(

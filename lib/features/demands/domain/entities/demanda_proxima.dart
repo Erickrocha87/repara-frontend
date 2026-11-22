@@ -1,5 +1,6 @@
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/mudanca_status.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 
 /// Read model de UI para demandas próximas exibidas no mapa e na lista.
@@ -18,6 +19,9 @@ final class DemandaProxima {
     required this.distanciaMetros,
     required this.status,
     required this.posicaoMapa,
+    required this.criadoEm,
+    required this.historico,
+    this.numeroProtocolo,
   });
 
   final String id;
@@ -40,6 +44,21 @@ final class DemandaProxima {
   /// Campo de demo — não existe no backend.
   final Coordenada posicaoMapa;
 
+  /// Quando a demanda foi criada.
+  ///
+  /// Fonte: contrato (`demanda.criado_em`); dados do mock.
+  final DateTime criadoEm;
+
+  /// Protocolo emitido pela prefeitura; nulo = "Ainda não emitido".
+  ///
+  /// Fonte: contrato (`demanda.numero_protocolo?`); dados do mock.
+  final String? numeroProtocolo;
+
+  /// Mudanças de status, da mais antiga à mais recente.
+  ///
+  /// Fonte: contrato (`historico_status_demanda`); dados do mock.
+  final List<MudancaStatus> historico;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -52,7 +71,10 @@ final class DemandaProxima {
           relatos == other.relatos &&
           distanciaMetros == other.distanciaMetros &&
           status == other.status &&
-          posicaoMapa == other.posicaoMapa;
+          posicaoMapa == other.posicaoMapa &&
+          criadoEm == other.criadoEm &&
+          numeroProtocolo == other.numeroProtocolo &&
+          _mesmoHistorico(historico, other.historico);
 
   @override
   int get hashCode => Object.hash(
@@ -64,7 +86,18 @@ final class DemandaProxima {
     distanciaMetros,
     status,
     posicaoMapa,
+    criadoEm,
+    numeroProtocolo,
+    Object.hashAll(historico),
   );
+
+  static bool _mesmoHistorico(List<MudancaStatus> a, List<MudancaStatus> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   @override
   String toString() =>

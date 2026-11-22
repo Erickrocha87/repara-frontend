@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/core/widgets/surface_card.dart';
 import 'package:repara/features/map/presentation/widgets/category_icon.dart';
@@ -11,16 +10,12 @@ import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 /// Card da demanda no Acompanhamento: categoria, chip de status e as métricas
 /// relatos, dias em aberto e "#N na fila".
 ///
-/// A fila é DEMONSTRAÇÃO (R-2): leva [DemoBadge] e some quando a etapa é
-/// `resolvida` (não faz sentido haver fila depois de resolvida).
+/// A fila (dados do mock) some quando a etapa é `resolvida` (não faz sentido
+/// haver fila depois de resolvida). Os valores vêm do mock sem selo visual.
 ///
-/// O STATUS do acompanhamento também é de demonstração: o mock o deriva da
-/// etapa inventada pelos dias em aberto (ex.: 14 dias vira "em andamento"), o
-/// que pode contradizer o status da mesma demanda no mapa. Por isso o chip
-/// leva [DemoBadge] ao lado. Os relatos são a foto do envio (o `RegistroMock`
-/// guarda o total no momento do registro e não acompanha relatos de outras
-/// pessoas depois) e os dias em aberto seguem a demanda ligada ao protocolo;
-/// nenhum dos dois leva selo.
+/// Os relatos são a foto do envio (o `RegistroMock` guarda o total no momento
+/// do registro e não acompanha relatos de outras pessoas depois) e os dias em
+/// aberto seguem a demanda ligada ao protocolo.
 class ProtocolSummaryCard extends StatelessWidget {
   const ProtocolSummaryCard({super.key, required this.acompanhamento});
 
@@ -74,16 +69,7 @@ class ProtocolSummaryCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: ReparaSpacing.xs),
-                    Wrap(
-                      key: statusKey,
-                      spacing: ReparaSpacing.xs,
-                      runSpacing: ReparaSpacing.xxs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        StatusChip(status: a.status),
-                        const DemoBadge(),
-                      ],
-                    ),
+                    StatusChip(key: statusKey, status: a.status),
                   ],
                 ),
               ),
@@ -115,7 +101,6 @@ class ProtocolSummaryCard extends StatelessWidget {
                     key: queueKey,
                     value: '#${a.posicaoNaFila}',
                     label: 'na fila',
-                    badge: const DemoBadge(),
                   ),
                 ],
               ],
@@ -140,20 +125,13 @@ class _MetricDivider extends StatelessWidget {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({
-    super.key,
-    required this.value,
-    required this.label,
-    this.badge,
-  });
+  const _Metric({super.key, required this.value, required this.label});
 
   final String value;
   final String label;
-  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
-    final badgeWidget = badge;
     return Expanded(
       child: MergeSemantics(
         child: Padding(
@@ -174,10 +152,6 @@ class _Metric extends StatelessWidget {
                   color: ReparaColors.inkMuted,
                 ),
               ),
-              if (badgeWidget != null) ...[
-                const SizedBox(height: ReparaSpacing.xxs),
-                badgeWidget,
-              ],
             ],
           ),
         ),

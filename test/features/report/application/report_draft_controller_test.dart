@@ -248,6 +248,51 @@ void main() {
     expect(read().state.origemLocalizacao, OrigemLocalizacao.gps);
   });
 
+  final invalidas = <String, Coordenada>{
+    'latitude NaN': const Coordenada(latitude: double.nan, longitude: -51),
+    'longitude NaN': const Coordenada(latitude: -30, longitude: double.nan),
+    'latitude infinita': const Coordenada(
+      latitude: double.infinity,
+      longitude: -51,
+    ),
+    'longitude infinita': const Coordenada(
+      latitude: -30,
+      longitude: double.negativeInfinity,
+    ),
+    'latitude acima de 90': const Coordenada(latitude: 90.1, longitude: -51),
+    'latitude abaixo de -90': const Coordenada(latitude: -91, longitude: -51),
+    'longitude acima de 180': const Coordenada(latitude: -30, longitude: 180.5),
+    'longitude abaixo de -180': const Coordenada(
+      latitude: -30,
+      longitude: -181,
+    ),
+  };
+
+  for (final entry in invalidas.entries) {
+    test('definirLocalizacao ignora coordenada inválida (${entry.key})', () {
+      read().controller.definirLocalizacao(entry.value, 10);
+      expect(read().state.coordenada, isNull);
+      expect(read().state.coordenadaGps, isNull);
+      expect(read().state.precisaoMetros, isNull);
+    });
+
+    test('ajustarLocalizacao ignora coordenada inválida (${entry.key})', () {
+      read().controller
+        ..definirLocalizacao(gps, 10)
+        ..ajustarLocalizacao(entry.value);
+      expect(read().state.coordenada, gps);
+      expect(read().state.origemLocalizacao, OrigemLocalizacao.gps);
+    });
+  }
+
+  test('definirLocalizacao com coordenada inválida não troca uma válida', () {
+    read().controller
+      ..definirLocalizacao(gps, 10)
+      ..definirLocalizacao(invalidas['latitude NaN']!, 5);
+    expect(read().state.coordenada, gps);
+    expect(read().state.precisaoMetros, 10);
+  });
+
   test('descartar limpa tudo', () {
     read().controller
       ..definirFoto(foto)

@@ -6,56 +6,91 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/widgets/flow_top_bar.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/domain/map_projection.dart';
-import 'package:repara/features/map/presentation/widgets/stylized_map.dart';
+import 'package:repara/features/map/presentation/widgets/repara_map_view.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/domain/ajuste_pino.dart';
 
-/// Tela "Ajustar pino" (AC-14, AC-24).
+/// Tela "Ajustar local" (AC-14, AC-24; redesign AC-18).
 ///
-/// Mapa estilizado centrado na leitura original do GPS, com o pino arrastável
-/// (alvo de 48 dp). O arrasto é convertido em metros pelo inverso de
-/// [projectToMapArea] e limitado, radialmente, a [limiteAjustePinoMetros] da
-/// leitura do GPS (mesmo se o pino já tinha sido ajustado antes). Os botões de
-/// passo (N/S/L/O) são a alternativa ao arrasto.
+/// Mapa real em modo seleção ([ReparaMapView.selecao]): o pino fica fixo no
+/// centro e a pessoa arrasta o mapa. Mostra o ponto "GPS" e o círculo de
+/// precisão da leitura original, "A N m do ponto que o GPS marcou" (atualiza
+/// enquanto o mapa se move), "Confirmar local" e "Voltar para a posição do
+/// GPS" (recentra na leitura).
 ///
-/// "Confirmar" grava a coordenada no rascunho (origem "ajustada manualmente")
-/// e volta; "Cancelar" e voltar descartam o arrasto sem alterar nada. Guarda:
-/// sem localização no rascunho, troca a tela pela captura. As coordenadas
-/// nunca são logadas nem exibidas aqui: só o deslocamento em metros.
+/// Além de [limiteAjustePinoMetros] da leitura do GPS (ADR-003) "Confirmar
+/// local" fica desabilitado e um aviso explica o limite; o rascunho também
+/// limita ao gravar. "Confirmar local" grava a coordenada no rascunho (origem
+/// "ajustada manualmente") e volta; o botão voltar descarta o ajuste. Guarda:
+/// sem localização no rascunho, troca a tela pela captura. A coordenada nunca é
+/// logada, nem vai para semântica ou rota: só a distância em metros é exibida.
 class AdjustPinPage extends ConsumerStatefulWidget {
   const AdjustPinPage({super.key});
 
-  static const pinKey = Key('adjust-pin-handle');
+  static const mapKey = Key('adjust-pin-map');
   static const confirmKey = Key('adjust-pin-confirm');
-  static const cancelKey = Key('adjust-pin-cancel');
+  static const recenterKey = Key('adjust-pin-recenter');
+  static const limitWarningKey = Key('adjust-pin-limit-warning');
   static const stepNorthKey = Key('adjust-pin-step-north');
   static const stepSouthKey = Key('adjust-pin-step-south');
   static const stepEastKey = Key('adjust-pin-step-east');
   static const stepWestKey = Key('adjust-pin-step-west');
 
-  static const instruction = 'Arraste o pino até o local exato';
+  static const instruction = 'Arraste o mapa até o local exato';
+  static const stepsHint =
+      'Ou mova o local em passos de 10 metros, sem arrastar';
+  static const confirmLabel = 'Confirmar local';
+  static const recenterLabel = 'Voltar para a posição do GPS';
+
+  /// "A N m do ponto que o GPS marcou".
+  static String distanceText(int metros) =>
+      'A $metros m do ponto que o GPS marcou';
+
+  /// Rótulo (tooltip e semântica) de um botão de passo; [direcao] é "norte",
+  /// "sul", "leste" ou "oeste".
+  static String stepLabel(String direcao) =>
+      'Mover ${passoAjustePinoMetros.round()} metros para o $direcao';
+
+  /// Tolerância, em metros, para duas coordenadas valerem como o mesmo ponto
+  /// (volta ao GPS, só zoom) e para o ponto "exatamente no limite" não passar
+  /// dele por erro de ponto flutuante.
+  static const double toleranciaMetros = 0.5;
+  static const double _folgaLimiteMetros = 0.01;
+
+  /// Distância inteira mostrada: arredonda para cima acima do limite (nunca
+  /// "A 100 m" com o botão desabilitado), senão para o mais próximo.
+  static int distanciaMostrada(double metros) {
+    if (metros > limiteAjustePinoMetros + _folgaLimiteMetros) {
+      return metros.ceil();
+    }
+    return metros.round();
+  }
+
+  /// Aviso do limite de ajuste (ADR-003).
+  static String limitWarning() =>
+      'O local precisa ficar a até ${limiteAjustePinoMetros.round()} m do '
+      'ponto que o GPS marcou. Arraste o mapa para mais perto.';
 
   @override
   ConsumerState<AdjustPinPage> createState() => _AdjustPinPageState();
 }
 
 class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
-  /// Raio de visão do mapa: o círculo de 100 m ocupa 80% do raio de visão, com
-  /// folga para o pino no limite não encostar na borda.
-  static const double _viewRadiusMeters = limiteAjustePinoMetros * 1.25;
+  final ReparaMapController _mapa = ReparaMapController();
 
-  /// Diâmetro do pino visível (o alvo de toque é [ReparaSizes.minTouchTarget]).
-  static const double _pinDiameter = ReparaSpacing.xl;
-
-  /// Leitura do GPS, centro do mapa e referência do limite.
+  /// Leitura do GPS, referência do limite.
   late final Coordenada? _reference;
 
-  /// Posição atual do pino, só local até "Confirmar".
+  /// Local escolhido (centro do mapa), só local até "Confirmar local".
   late Coordenada _current;
 
   /// Rascunho sem localização: a tela foi trocada pela captura.
   late final bool _redirecting;
+
+  /// Centro com que o mapa abre (a coordenada já ajustada, ou o GPS).
+  late final Coordenada _initial;
 
   @override
   void initState() {
@@ -63,10 +98,11 @@ class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
     final draft = ref.read(reportDraftControllerProvider);
     _reference = draft.referenciaGps;
     _redirecting = draft.coordenada == null || _reference == null;
-    _current =
+    _initial =
         draft.coordenada ??
         _reference ??
         const Coordenada(latitude: 0, longitude: 0);
+    _current = _initial;
     if (_redirecting) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -74,6 +110,12 @@ class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _mapa.dispose();
+    super.dispose();
   }
 
   /// Fecha sem alterar o rascunho.
@@ -87,7 +129,12 @@ class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
 
   void _confirm() {
     final draft = ref.read(reportDraftControllerProvider);
-    if (_current != draft.coordenada) {
+    final gravada = draft.coordenada;
+    // Arrastar e voltar ao ponto (ou só dar zoom) deixa o centro a poucos
+    // centímetros do original por erro de ponto flutuante: isso não é um
+    // ajuste manual.
+    if (gravada == null ||
+        distanceMeters(gravada, _current) >= AdjustPinPage.toleranciaMetros) {
       ref
           .read(reportDraftControllerProvider.notifier)
           .ajustarLocalizacao(_current);
@@ -95,48 +142,39 @@ class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
     _close();
   }
 
-  /// Move o pino para [target], limitado ao raio permitido em torno do GPS.
-  void _moveTo(Coordenada reference, Coordenada target) {
-    final offset = offsetMeters(origin: reference, target: target);
-    final limited = limitarDeslocamento(offset.east, offset.north);
-    setState(() {
-      _current = coordinateAtOffset(
-        origin: reference,
-        eastMeters: limited.leste,
-        northMeters: limited.norte,
-      );
-    });
-  }
-
-  void _drag(Coordenada reference, Size area, Offset delta) {
-    final from = projectToMapArea(
-      center: reference,
-      point: _current,
-      radiusMeters: _viewRadiusMeters,
-      width: area.width,
-      height: area.height,
-    );
-    final target = unprojectFromMapArea(
-      center: reference,
-      point: (x: from.x + delta.dx, y: from.y + delta.dy),
-      radiusMeters: _viewRadiusMeters,
-      width: area.width,
-      height: area.height,
-    );
-    _moveTo(reference, target);
-  }
-
-  void _step(Coordenada reference, {double east = 0, double north = 0}) {
-    final offset = offsetMeters(origin: reference, target: _current);
-    final target = coordinateAtOffset(
+  /// Move o local [passoAjustePinoMetros] para [direcao]. Dentro do limite o
+  /// passo nunca leva para fora dele (clamp radial, como o rascunho); quem já
+  /// está fora (arrastou além) anda livre, para poder voltar.
+  void _step({double east = 0, double north = 0}) {
+    final reference = _reference;
+    if (reference == null) return;
+    final atual = offsetMeters(origin: reference, target: _current);
+    var leste = atual.east + east;
+    var norte = atual.north + north;
+    if (distanceMeters(reference, _current) <=
+        limiteAjustePinoMetros + AdjustPinPage._folgaLimiteMetros) {
+      final limitado = limitarDeslocamento(leste, norte);
+      leste = limitado.leste;
+      norte = limitado.norte;
+    }
+    final alvo = coordinateAtOffset(
       origin: reference,
-      eastMeters: offset.east + east,
-      northMeters: offset.north + north,
+      eastMeters: leste,
+      northMeters: norte,
     );
-    _moveTo(reference, target);
+    setState(() => _current = alvo);
+    _mapa.centralizarEm(alvo, animado: false);
   }
 
-  static String _metros(int n) => n == 1 ? '1 metro' : '$n metros';
+  void _onCenter(Coordenada center) {
+    if (!mounted) return;
+    setState(() => _current = center);
+  }
+
+  void _recenter(Coordenada reference) {
+    setState(() => _current = reference);
+    _mapa.centralizarEm(reference);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -145,46 +183,33 @@ class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
       return const Scaffold(backgroundColor: ReparaColors.surface);
     }
     final textTheme = Theme.of(context).textTheme;
-    final shift = distanceMeters(reference, _current).round();
+    final distance = distanceMeters(reference, _current);
+    final overLimit =
+        distance > limiteAjustePinoMetros + AdjustPinPage._folgaLimiteMetros;
+    final precisao = ref.watch(
+      reportDraftControllerProvider.select((d) => d.precisaoMetros),
+    );
+    final tileSource = ref.watch(mapTileSourceProvider);
 
     return Scaffold(
       backgroundColor: ReparaColors.surface,
       body: SafeArea(
         child: Column(
           children: [
-            FlowTopBar(onBack: _close, title: 'Ajustar pino'),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                ReparaSpacing.lg,
-                ReparaSpacing.xxs,
-                ReparaSpacing.lg,
-                ReparaSpacing.sm,
-              ),
-              child: SizedBox(
-                width: double.infinity,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AdjustPinPage.instruction,
-                      style: textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: ReparaSpacing.xxs),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        'Deslocamento: $shift m '
-                        '(máximo ${limiteAjustePinoMetros.round()} m)',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ReparaColors.inkMuted,
-                        ),
-                      ),
-                    ),
-                  ],
+            FlowTopBar(onBack: _close, title: 'Ajustar local'),
+            Expanded(
+              child: ClipRect(
+                child: ReparaMapView.selecao(
+                  key: AdjustPinPage.mapKey,
+                  tileSource: tileSource,
+                  centroInicial: _initial,
+                  ultimaLeitura: reference,
+                  precisaoMetros: precisao,
+                  controller: _mapa,
+                  onCentroMudou: _onCenter,
                 ),
               ),
             ),
-            Expanded(child: _buildMap(reference, shift)),
             DecoratedBox(
               decoration: const BoxDecoration(
                 color: ReparaColors.surface,
@@ -195,83 +220,94 @@ class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
                   ),
                 ),
               ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  ReparaSpacing.lg,
-                  ReparaSpacing.xs,
-                  ReparaSpacing.lg,
-                  ReparaSpacing.sm,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.5,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Ou mova o pino em passos de '
-                      '${passoAjustePinoMetros.round()} m',
-                      textAlign: TextAlign.center,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: ReparaColors.inkMuted,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    ReparaSpacing.lg,
+                    ReparaSpacing.sm,
+                    ReparaSpacing.lg,
+                    ReparaSpacing.sm,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        AdjustPinPage.instruction,
+                        style: textTheme.bodySmall,
                       ),
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _stepButton(
-                          key: AdjustPinPage.stepWestKey,
-                          icon: Icons.arrow_back,
-                          direction: 'oeste',
-                          onPressed: () =>
-                              _step(reference, east: -passoAjustePinoMetros),
+                      const SizedBox(height: ReparaSpacing.xxs),
+                      // Sem região viva: ela anunciaria a cada quadro do
+                      // arrasto. Quem avisa é o aviso do limite, só ao cruzá-lo.
+                      Text(
+                        AdjustPinPage.distanceText(
+                          AdjustPinPage.distanciaMostrada(distance),
                         ),
-                        _stepButton(
-                          key: AdjustPinPage.stepNorthKey,
-                          icon: Icons.arrow_upward,
-                          direction: 'norte',
-                          onPressed: () =>
-                              _step(reference, north: passoAjustePinoMetros),
-                        ),
-                        _stepButton(
-                          key: AdjustPinPage.stepSouthKey,
-                          icon: Icons.arrow_downward,
-                          direction: 'sul',
-                          onPressed: () =>
-                              _step(reference, north: -passoAjustePinoMetros),
-                        ),
-                        _stepButton(
-                          key: AdjustPinPage.stepEastKey,
-                          icon: Icons.arrow_forward,
-                          direction: 'leste',
-                          onPressed: () =>
-                              _step(reference, east: passoAjustePinoMetros),
+                        style: textTheme.titleSmall,
+                      ),
+                      if (overLimit) ...[
+                        const SizedBox(height: ReparaSpacing.xs),
+                        _LimitWarning(
+                          key: AdjustPinPage.limitWarningKey,
+                          text: AdjustPinPage.limitWarning(),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: ReparaSpacing.xs),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: PrimaryButton(
-                            key: AdjustPinPage.cancelKey,
-                            label: 'Cancelar',
-                            variant: PrimaryButtonVariant.outline,
-                            expand: true,
-                            onPressed: _close,
+                      const SizedBox(height: ReparaSpacing.xs),
+                      Text(AdjustPinPage.stepsHint, style: textTheme.bodySmall),
+                      Wrap(
+                        alignment: WrapAlignment.spaceEvenly,
+                        children: [
+                          _StepButton(
+                            key: AdjustPinPage.stepNorthKey,
+                            icon: Icons.arrow_upward,
+                            label: AdjustPinPage.stepLabel('norte'),
+                            onPressed: () =>
+                                _step(north: passoAjustePinoMetros),
                           ),
-                        ),
-                        const SizedBox(width: ReparaSpacing.sm),
-                        Expanded(
-                          child: PrimaryButton(
-                            key: AdjustPinPage.confirmKey,
-                            label: 'Confirmar',
-                            variant: PrimaryButtonVariant.flow,
-                            expand: true,
-                            onPressed: _confirm,
+                          _StepButton(
+                            key: AdjustPinPage.stepSouthKey,
+                            icon: Icons.arrow_downward,
+                            label: AdjustPinPage.stepLabel('sul'),
+                            onPressed: () =>
+                                _step(north: -passoAjustePinoMetros),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                          _StepButton(
+                            key: AdjustPinPage.stepEastKey,
+                            icon: Icons.arrow_forward,
+                            label: AdjustPinPage.stepLabel('leste'),
+                            onPressed: () => _step(east: passoAjustePinoMetros),
+                          ),
+                          _StepButton(
+                            key: AdjustPinPage.stepWestKey,
+                            icon: Icons.arrow_back,
+                            label: AdjustPinPage.stepLabel('oeste'),
+                            onPressed: () =>
+                                _step(east: -passoAjustePinoMetros),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: ReparaSpacing.xs),
+                      PrimaryButton(
+                        key: AdjustPinPage.confirmKey,
+                        label: AdjustPinPage.confirmLabel,
+                        variant: PrimaryButtonVariant.flow,
+                        expand: true,
+                        onPressed: overLimit ? null : _confirm,
+                      ),
+                      const SizedBox(height: ReparaSpacing.xs),
+                      PrimaryButton(
+                        key: AdjustPinPage.recenterKey,
+                        label: AdjustPinPage.recenterLabel,
+                        icon: Icons.my_location,
+                        variant: PrimaryButtonVariant.outline,
+                        expand: true,
+                        onPressed: () => _recenter(reference),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -280,136 +316,75 @@ class _AdjustPinPageState extends ConsumerState<AdjustPinPage> {
       ),
     );
   }
+}
 
-  Widget _stepButton({
-    required Key key,
-    required IconData icon,
-    required String direction,
-    required VoidCallback onPressed,
-  }) {
+/// Botão de passo (N/S/L/O) de 48 dp, com tooltip e semântica em pt-BR.
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
     return IconButton(
-      key: key,
       onPressed: onPressed,
-      tooltip:
-          'Mover ${passoAjustePinoMetros.round()} metros para o $direction',
+      tooltip: label,
       icon: Icon(icon),
-    );
-  }
-
-  Widget _buildMap(Coordenada reference, int shift) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final area = Size(constraints.maxWidth, constraints.maxHeight);
-        final pin = projectToMapArea(
-          center: reference,
-          point: _current,
-          radiusMeters: _viewRadiusMeters,
-          width: area.width,
-          height: area.height,
-        );
-        final center = projectToMapArea(
-          center: reference,
-          point: reference,
-          radiusMeters: _viewRadiusMeters,
-          width: area.width,
-          height: area.height,
-        );
-        final edge = projectToMapArea(
-          center: reference,
-          point: coordinateAtOffset(
-            origin: reference,
-            eastMeters: limiteAjustePinoMetros,
-            northMeters: 0,
-          ),
-          radiusMeters: _viewRadiusMeters,
-          width: area.width,
-          height: area.height,
-        );
-        const half = ReparaSizes.minTouchTarget / 2;
-
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            const StylizedMapCanvas(regionName: 'ajuste do pino'),
-            IgnorePointer(
-              child: CustomPaint(
-                size: area,
-                painter: _LimitPainter(
-                  center: Offset(center.x, center.y),
-                  radius: edge.x - center.x,
-                ),
-              ),
-            ),
-            Positioned(
-              left: pin.x - half,
-              top: pin.y - half,
-              width: ReparaSizes.minTouchTarget,
-              height: ReparaSizes.minTouchTarget,
-              child: Semantics(
-                label: 'Pino da ocorrência',
-                value: 'deslocado ${_metros(shift)}',
-                hint:
-                    'Arraste ou use os botões de direção para '
-                    'mover o pino',
-                child: GestureDetector(
-                  key: AdjustPinPage.pinKey,
-                  behavior: HitTestBehavior.opaque,
-                  onPanUpdate: (d) => _drag(reference, area, d.delta),
-                  child: const Center(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: ReparaColors.accentAmber,
-                        shape: BoxShape.circle,
-                        border: Border.fromBorderSide(
-                          BorderSide(
-                            color: ReparaColors.brandInk,
-                            width: ReparaSizes.outlineButtonBorderWidth,
-                          ),
-                        ),
-                        boxShadow: ReparaShadows.marker,
-                      ),
-                      child: SizedBox.square(dimension: _pinDiameter),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(ReparaSizes.minTouchTarget),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      ),
     );
   }
 }
 
-/// Círculo da área permitida (raio de [limiteAjustePinoMetros]).
-class _LimitPainter extends CustomPainter {
-  const _LimitPainter({required this.center, required this.radius});
+/// Aviso do limite de 100 m (cor de status, ícone decorativo).
+class _LimitWarning extends StatelessWidget {
+  const _LimitWarning({super.key, required this.text});
 
-  final Offset center;
-  final double radius;
+  final String text;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = ReparaColors.brandPrimary.withValues(
-            alpha: ReparaOpacity.pinLimitFill,
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: ReparaColors.statusOpenBackground,
+          borderRadius: BorderRadius.circular(ReparaRadii.md),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(ReparaSpacing.sm),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const ExcludeSemantics(
+                child: Icon(
+                  Icons.warning_amber_rounded,
+                  size: ReparaSizes.iconSm,
+                  color: ReparaColors.statusOpenForeground,
+                ),
+              ),
+              const SizedBox(width: ReparaSpacing.xs),
+              Expanded(
+                child: Text(
+                  text,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: ReparaColors.statusOpenForeground),
+                ),
+              ),
+            ],
           ),
-      )
-      ..drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = ReparaColors.brandPrimary
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = ReparaSizes.outlineButtonBorderWidth,
-      );
+        ),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant _LimitPainter old) =>
-      old.center != center || old.radius != radius;
 }

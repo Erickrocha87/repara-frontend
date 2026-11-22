@@ -61,10 +61,27 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
-/// Bottom nav "Mapa" / "Meus protocolos".
+/// Uma aba da bottom nav: rótulo e ícone. A posição na lista é o índice do
+/// ramo do `StatefulShellRoute`.
+@immutable
+class _AbaNav {
+  const _AbaNav({required this.rotulo, required this.icone});
+
+  final String rotulo;
+  final IconData icone;
+}
+
+/// Bottom nav "Mapa" / "Meus protocolos" / "Conta" (design: barra de abas do
+/// protótipo).
 ///
-/// Usa [NavigationBar] (altura [ReparaSizes.bottomNavHeight], 64 dp, semântica de selecionado
-/// embutida) com as cores e a tipografia do app.
+/// Usa [NavigationBar] (altura [ReparaSizes.bottomNavHeight], semântica de
+/// selecionado embutida). Cores e tipografia vêm dos tokens: texto e ícone em
+/// `inkFaint`, aba ativa em `brandInk`, indicador em `brandSoft`. A área de
+/// sistema inferior (gesto / indicador da casa) fica abaixo da barra, sobre a
+/// mesma superfície.
+///
+/// Para acrescentar uma aba, inclua uma entrada em [_abas] e o ramo
+/// correspondente no router, na mesma ordem.
 class ReparaBottomNav extends StatelessWidget {
   const ReparaBottomNav({
     required this.currentIndex,
@@ -72,8 +89,20 @@ class ReparaBottomNav extends StatelessWidget {
     super.key,
   });
 
+  /// Abas na ordem dos ramos do `StatefulShellRoute`.
+  static const List<_AbaNav> _abas = <_AbaNav>[
+    _AbaNav(rotulo: 'Mapa', icone: Icons.map_outlined),
+    _AbaNav(rotulo: 'Meus protocolos', icone: Icons.receipt_long_outlined),
+    _AbaNav(rotulo: 'Conta', icone: Icons.person_outline),
+  ];
+
   final int currentIndex;
   final ValueChanged<int> onSelected;
+
+  static Color _corDaAba(Set<WidgetState> estados) =>
+      estados.contains(WidgetState.selected)
+      ? ReparaColors.brandInk
+      : ReparaColors.inkFaint;
 
   @override
   Widget build(BuildContext context) {
@@ -87,43 +116,31 @@ class ReparaBottomNav extends StatelessWidget {
           ),
         ),
       ),
-      child: NavigationBarTheme(
-        data: NavigationBarThemeData(
-          backgroundColor: ReparaColors.surface,
-          surfaceTintColor: Colors.transparent,
-          indicatorColor: ReparaColors.brandSoft,
-          elevation: 0,
-          iconTheme: WidgetStateProperty.resolveWith(
-            (states) => IconThemeData(
-              color: states.contains(WidgetState.selected)
-                  ? ReparaColors.brandPrimary
-                  : ReparaColors.inkMuted,
+      child: SafeArea(
+        top: false,
+        child: NavigationBarTheme(
+          data: NavigationBarThemeData(
+            backgroundColor: ReparaColors.surface,
+            surfaceTintColor: Colors.transparent,
+            indicatorColor: ReparaColors.brandSoft,
+            elevation: 0,
+            iconTheme: WidgetStateProperty.resolveWith(
+              (estados) => IconThemeData(color: _corDaAba(estados)),
+            ),
+            labelTextStyle: WidgetStateProperty.resolveWith(
+              (estados) =>
+                  ReparaTypography.label.copyWith(color: _corDaAba(estados)),
             ),
           ),
-          labelTextStyle: WidgetStateProperty.resolveWith(
-            (states) => ReparaTypography.label.copyWith(
-              color: states.contains(WidgetState.selected)
-                  ? ReparaColors.brandPrimary
-                  : ReparaColors.inkMuted,
-            ),
+          child: NavigationBar(
+            height: ReparaSizes.bottomNavHeight,
+            selectedIndex: currentIndex,
+            onDestinationSelected: onSelected,
+            destinations: [
+              for (final aba in _abas)
+                NavigationDestination(icon: Icon(aba.icone), label: aba.rotulo),
+            ],
           ),
-        ),
-        child: NavigationBar(
-          height: ReparaSizes.bottomNavHeight,
-          selectedIndex: currentIndex,
-          onDestinationSelected: onSelected,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.map_outlined),
-              selectedIcon: Icon(Icons.map),
-              label: 'Mapa',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.receipt_long_outlined),
-              selectedIcon: Icon(Icons.receipt_long),
-              label: 'Meus protocolos',
-            ),
-          ],
         ),
       ),
     );

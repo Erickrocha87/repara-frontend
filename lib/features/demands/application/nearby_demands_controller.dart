@@ -4,6 +4,8 @@ import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
+import 'package:repara/features/demands/domain/entities/status_demanda.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/map/application/map_origin_controller.dart';
 import 'package:repara/features/map/application/map_origin_state.dart';
@@ -37,6 +39,10 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
   /// `_load`, antes de qualquer continuação assíncrona poder lê-lo.
   late Future<NearbyDemandsState> _latest;
 
+  /// Filtro de categoria ativo (`Categoria.id`; nulo = todas). Sobrevive a
+  /// recarregamentos.
+  int? _categoriaFiltroId;
+
   @override
   Future<NearbyDemandsState> build() {
     // Observa só centro e raio da origem do mapa: mudar a leitura (precisão,
@@ -55,14 +61,67 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
 
   /// Seleciona uma demanda pelo [id] sem recarregar os dados.
   ///
-  /// Só tem efeito quando o estado atual é [NearbyDemandsSuccess].
+  /// Só tem efeito quando o estado atual é [NearbyDemandsSuccess] e [id] é de
+  /// uma demanda carregada (um id desconhecido é ignorado, sem seleção
+  /// pendurada). Se a demanda não passa no filtro de categoria ativo, o filtro
+  /// volta para "Todas" para o pino ser desenhado e focado.
   void selectDemanda(String id) {
     final current = state.value;
-    if (current is NearbyDemandsSuccess) {
-      state = AsyncData(
-        NearbyDemandsSuccess(demands: current.demands, selectedId: id),
-      );
+    if (current is! NearbyDemandsSuccess) return;
+    DemandaProxima? alvo;
+    for (final d in current.demands) {
+      if (d.id == id) alvo = d;
     }
+    if (alvo == null) return;
+    final filtro = current.categoriaFiltroId;
+    final visivel = filtro == null || alvo.categoria.id == filtro;
+    if (!visivel) _categoriaFiltroId = null;
+    state = AsyncData(
+      NearbyDemandsSuccess(
+        demands: current.demands,
+        selectedId: id,
+        categoriaFiltroId: visivel ? filtro : null,
+      ),
+    );
+  }
+
+  /// Limpa a seleção (fechar a ficha da demanda), mantendo dados e filtro.
+  ///
+  /// Só tem efeito com uma seleção ativa em [NearbyDemandsSuccess].
+  void limparSelecao() {
+    final current = state.value;
+    if (current is! NearbyDemandsSuccess || current.selectedId == null) return;
+    state = AsyncData(
+      NearbyDemandsSuccess(
+        demands: current.demands,
+        categoriaFiltroId: current.categoriaFiltroId,
+      ),
+    );
+  }
+
+  /// Filtra por categoria (`Categoria.id`; nulo = todas), sem novo pedido ao
+  /// repositório (AC-8). A escolha vale também para os próximos carregamentos.
+  /// A seleção some se a demanda selecionada sair do filtro.
+  void selecionarCategoria(int? categoriaId) {
+    _categoriaFiltroId = categoriaId;
+    final current = state.value;
+    if (current is! NearbyDemandsSuccess) return;
+    final novo = NearbyDemandsSuccess(
+      demands: current.demands,
+      categoriaFiltroId: categoriaId,
+    );
+    final selecionada = current.selectedId;
+    final continuaVisivel =
+        selecionada != null && novo.visiveis.any((d) => d.id == selecionada);
+    state = AsyncData(
+      continuaVisivel
+          ? NearbyDemandsSuccess(
+              demands: current.demands,
+              selectedId: selecionada,
+              categoriaFiltroId: categoriaId,
+            )
+          : novo,
+    );
   }
 
   Future<NearbyDemandsState> _load() {
@@ -108,9 +167,20 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
         raioMetros: alvo.raioMetros,
       );
 
-      return demands.isEmpty
+      // AC-4: o mapa só mostra demandas não encerradas.
+      final naoEncerradas = List<DemandaProxima>.unmodifiable(
+        demands.where(
+          (d) =>
+              d.status == StatusDemanda.aberta ||
+              d.status == StatusDemanda.emAndamento,
+        ),
+      );
+      return naoEncerradas.isEmpty
           ? const NearbyDemandsEmpty()
-          : NearbyDemandsSuccess(demands: demands);
+          : NearbyDemandsSuccess(
+              demands: naoEncerradas,
+              categoriaFiltroId: _categoriaFiltroId,
+            );
     } on ReparaFailure catch (failure) {
       return NearbyDemandsError(failure: failure);
     } catch (error, stackTrace) {

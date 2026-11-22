@@ -9,15 +9,18 @@ import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/core/widgets/app_empty_view.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/flow_top_bar.dart';
-import 'package:repara/core/widgets/location_pill.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/core/widgets/step_badge.dart';
 import 'package:repara/core/widgets/step_progress.dart';
 import 'package:repara/core/widgets/surface_card.dart';
 import 'package:repara/dev/design_system_gallery.dart';
+import 'package:repara/features/map/presentation/widgets/category_filter_chips.dart';
+import 'package:repara/features/map/presentation/widgets/category_icon.dart';
+import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
+import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
+import 'package:repara/features/map/presentation/widgets/user_location_puck.dart';
 
 import '../helpers/pump_app.dart';
 
@@ -92,9 +95,54 @@ void main() {
 
     await _scrollTo(tester, find.text('Nova tentativa em andamento.'));
     expect(find.byType(AppErrorView), findsNWidgets(2));
+  });
 
-    await _scrollTo(tester, find.text('LocationPill'));
-    expect(find.byType(LocationPill), findsNWidgets(2));
+  testWidgets('renders the map components section', (
+    WidgetTester tester,
+  ) async {
+    await _pumpGallery(tester);
+
+    await _scrollTo(tester, find.text('Componentes do mapa'));
+    expect(find.text('Componentes do mapa'), findsOneWidget);
+
+    await _scrollTo(tester, find.text('DemandMarker (normal e selecionado)'));
+    expect(find.byType(DemandMarker), findsNWidgets(3));
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is DemandMarker && widget.selected,
+      ),
+      findsOneWidget,
+    );
+
+    await _scrollTo(tester, find.text('ClusterMarker (38 e 44 dp)'));
+    expect(find.byType(ClusterMarker), findsNWidgets(2));
+    expect(find.text('3 itens: 38 dp'), findsOneWidget);
+    expect(find.text('12 itens: 44 dp'), findsOneWidget);
+
+    await _scrollTo(tester, find.text('UserLocationPuck'));
+    expect(find.byType(UserLocationPuck), findsOneWidget);
+
+    await _scrollTo(
+      tester,
+      find.text('CategoriaGlyph (4 categorias e genérico)'),
+    );
+    // Cada glifo tem um rótulo com o código; os pinos também usam glifos, por
+    // isso o teste confere os rótulos, não a contagem de CategoriaGlyph.
+    for (final codigo in [
+      'BURACO',
+      'ESGOTO',
+      'POSTE_CAIDO',
+      'DEJETO',
+      'CODIGO_DESCONHECIDO',
+    ]) {
+      expect(find.text(codigo), findsOneWidget);
+    }
+    expect(find.byType(CategoriaGlyph), findsWidgets);
+
+    await _scrollTo(tester, find.text('CategoryFilterChips'));
+    expect(find.byType(CategoryFilterChips), findsOneWidget);
+    expect(find.byKey(CategoryFilterChips.todasKey), findsOneWidget);
+    expect(find.text('Poste caído'), findsOneWidget);
   });
 
   testWidgets('renders the flow components section', (
@@ -103,10 +151,6 @@ void main() {
     await _pumpGallery(tester);
 
     await _scrollTo(tester, find.text('Componentes de fluxo'));
-    await _scrollTo(tester, find.text('DemoBadge'));
-
-    expect(find.byType(DemoBadge), findsOneWidget);
-    expect(find.text('Demonstração'), findsOneWidget);
 
     await _scrollTo(tester, find.byType(FlowTopBar));
     expect(find.byType(FlowTopBar), findsOneWidget);
@@ -156,10 +200,7 @@ void main() {
     expect(
       find.descendant(
         of: capturePreview,
-        matching: find.widgetWithText(
-          LocationPill,
-          'Local capturado · precisão ±8 m',
-        ),
+        matching: find.widgetWithText(PrimaryButton, 'Ação no tema de captura'),
       ),
       findsOneWidget,
     );

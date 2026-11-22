@@ -15,7 +15,6 @@ import 'package:go_router/go_router.dart';
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
-import 'package:repara/core/widgets/demo_badge.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/step_badge.dart';
 import 'package:repara/core/widgets/step_progress.dart';
@@ -315,23 +314,6 @@ void main() {
         find.textContaining('Encontramos 2 registros parecidos'),
         findsOneWidget,
       );
-    });
-
-    testWidgets('todo card tem o selo Demonstração (R-2)', (tester) async {
-      await _open(tester, repo: _FakeRepository());
-
-      for (final id in ['sim-1', 'sim-2']) {
-        final card = find.ancestor(
-          of: find.byKey(SimilarDemandCard.sameProblemKey(id)),
-          matching: find.byType(SimilarDemandCard),
-        );
-        expect(
-          find.descendant(of: card, matching: find.byType(DemoBadge)),
-          findsOneWidget,
-          reason: id,
-        );
-      }
-      expect(find.text('Demonstração'), findsNWidgets(2));
     });
 
     testWidgets('"Na dúvida" e "registrar novo" aparecem; âmbar só no '

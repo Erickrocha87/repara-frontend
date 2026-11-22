@@ -16,6 +16,8 @@ import '../../../helpers/fakes/fake_tile_provider.dart';
 
 class _MockHttpClient extends Mock implements HttpClient {}
 
+class _FakeTileImage extends Fake implements TileImage {}
+
 /// Cliente que só registra se foi fechado.
 class _ClienteRastreado extends http.BaseClient {
   bool fechado = false;
@@ -163,6 +165,99 @@ void main() {
       expect(camada.urlTemplate, source.urlTemplate);
       expect(camada.maxNativeZoom, 19);
       expect(overrides.tentativasDeConexao, 0);
+    });
+  });
+
+  group('aparência e carga dos tiles (AC-16)', () {
+    const source = MapTileSource.openStreetMap;
+
+    TileLayer camada({
+      MapTileSource fonte = source,
+      bool reduzirAnimacoes = false,
+    }) {
+      final layer = fonte.criarTileLayer(
+        onTileFailure: () {},
+        reduzirAnimacoes: reduzirAnimacoes,
+      );
+      addTearDown(layer.tileProvider.dispose);
+      return layer;
+    }
+
+    test('os tiles aparecem com fade-in', () {
+      expect(source.tileDisplay, isA<FadeInTileDisplay>());
+      expect(camada().tileDisplay, isA<FadeInTileDisplay>());
+    });
+
+    test('reduzirAnimacoes troca o fade por exibição instantânea', () {
+      expect(
+        camada(reduzirAnimacoes: true).tileDisplay,
+        isA<InstantaneousTileDisplay>(),
+      );
+    });
+
+    test('sem pré-carga além da tela (panBuffer 0)', () {
+      expect(source.panBuffer, 0);
+      expect(camada().panBuffer, 0);
+    });
+
+    test('sem retina simulada', () {
+      final layer = camada();
+      expect(source.retina, isFalse);
+      expect(layer.resolvedRetinaMode, RetinaMode.disabled);
+      expect(layer.urlTemplate, isNot(contains('{r}')));
+    });
+
+    test('o filtro de dessaturação é dado do OSM e não altera o pedido', () {
+      expect(source.tileFilter, same(kFiltroTilesOsm));
+      expect(camada().urlTemplate, kOsmTileUrlTemplate);
+    });
+
+    test('fonte sem filtro não define tileBuilder', () {
+      final layer = camada(fonte: fakeTileSource());
+      expect(layer.tileBuilder, isNull);
+    });
+
+    testWidgets('o tileBuilder envolve o tile no filtro, sem tocar na imagem', (
+      tester,
+    ) async {
+      final layer = camada();
+      expect(layer.tileBuilder, isNotNull);
+      const filho = SizedBox(key: Key('tile'));
+      late Widget resultado;
+      await tester.pumpWidget(
+        Builder(
+          builder: (context) {
+            resultado = layer.tileBuilder!(context, filho, _FakeTileImage());
+            return resultado;
+          },
+        ),
+      );
+
+      final filtrado = resultado as ColorFiltered;
+      expect(filtrado.colorFilter, kFiltroTilesOsm);
+      expect(filtrado.child, same(filho));
+    });
+
+    testWidgets('renderizado, o mapa desenha tiles filtrados sem rede', (
+      tester,
+    ) async {
+      final fonte = MapTileSource(
+        urlTemplate: kOsmTileUrlTemplate,
+        userAgentPackageName: kMapUserAgentPackageName,
+        attribution: kOsmAttribution,
+        criarTileProvider: (_) => FakeTileProvider(),
+        tileDisplay: const TileDisplay.instantaneous(),
+        tileFilter: kFiltroTilesOsm,
+      );
+      await tester.pumpWidget(_mapa(fonte, () {}));
+      await tester.pump();
+
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is ColorFiltered && w.colorFilter == kFiltroTilesOsm,
+        ),
+        findsWidgets,
+      );
     });
   });
 
