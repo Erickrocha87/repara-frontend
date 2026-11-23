@@ -7,9 +7,11 @@ import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/map/domain/map_projection.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
+import 'package:repara/features/report/domain/resultado_envio.dart';
 
 void main() {
   // Longe de Porto Alegre: prova que o mock é relativo ao local do rascunho.
@@ -132,18 +134,53 @@ void main() {
     });
   });
 
+  // Chave nova a cada chamada (envios distintos).
+  var proximaChave = 0;
+  Future<ResultadoEnvio> registrar(
+    MockReparaRepository r,
+    NovaOcorrenciaDraft d, {
+    String? demandaExistenteId,
+  }) => r.registrarOcorrencia(
+    d,
+    chaveIdempotencia: 'chave-${proximaChave++}',
+    demandaExistenteId: demandaExistenteId,
+  );
+
   group('registrarOcorrencia', () {
-    test('código REP-DEMO-NNNNNN determinístico e único', () async {
+    test('código Crockford de 8 caracteres determinístico e único', () async {
       final r = repo(MockScenario.success, primeiroNumero: 42);
-      final a = await r.registrarOcorrencia(draft());
-      final b = await r.registrarOcorrencia(draft());
-      expect(a.codigoRastreio, 'REP-DEMO-000042');
-      expect(b.codigoRastreio, 'REP-DEMO-000043');
+      final a = await registrar(r, draft());
+      final b = await registrar(r, draft());
+      expect(a.codigoRastreio, '0000001A');
+      expect(b.codigoRastreio, '0000001B');
       expect(a.registradoEm, agora);
     });
 
-    test('nova demanda: relatosTotais 1 e somadoAExistente falso', () async {
-      final res = await repo(MockScenario.success).registrarOcorrencia(draft());
+    test('mesma chave de idempotência devolve o mesmo resultado, sem '
+        'registrar de novo (replay)', () async {
+      final r = repo(MockScenario.success);
+      final a = await r.registrarOcorrencia(draft(), chaveIdempotencia: 'k');
+      final b = await r.registrarOcorrencia(draft(), chaveIdempotencia: 'k');
+      expect(b, a);
+      expect(r.registros, hasLength(1));
+
+      final c = await r.registrarOcorrencia(draft(), chaveIdempotencia: 'k2');
+      expect(c.codigoRastreio, isNot(a.codigoRastreio));
+      expect(r.registros, hasLength(2));
+    });
+
+    test('falha não guarda a chave: a nova tentativa registra', () async {
+      final r = repo(MockScenario.error);
+      await expectLater(
+        r.registrarOcorrencia(draft(), chaveIdempotencia: 'k'),
+        throwsA(isA<ReparaFailure>()),
+      );
+      expect(r.registros, isEmpty);
+    });
+
+    test('nova demanda: status NOVA_DEMANDA, relatosTotais 1', () async {
+      final res = await registrar(repo(MockScenario.success), draft());
+      expect(res.statusOcorrencia, StatusOcorrencia.novaDemanda);
       expect(res.somadoAExistente, isFalse);
       expect(res.relatosTotais, 1);
       expect(res.demandaId, startsWith('demo-dem-'));
@@ -154,18 +191,13 @@ void main() {
       final semelhantes = await r.demandasSemelhantes(draft());
       final alvo = semelhantes.first;
 
-      final um = await r.registrarOcorrencia(
-        draft(),
-        demandaExistenteId: alvo.id,
-      );
+      final um = await registrar(r, draft(), demandaExistenteId: alvo.id);
       expect(um.somadoAExistente, isTrue);
+      expect(um.statusOcorrencia, StatusOcorrencia.associada);
       expect(um.demandaId, alvo.id);
       expect(um.relatosTotais, alvo.relatos + 1);
 
-      final dois = await r.registrarOcorrencia(
-        draft(),
-        demandaExistenteId: alvo.id,
-      );
+      final dois = await registrar(r, draft(), demandaExistenteId: alvo.id);
       expect(dois.relatosTotais, alvo.relatos + 2);
       expect(dois.codigoRastreio, isNot(um.codigoRastreio));
 
@@ -176,7 +208,7 @@ void main() {
     test('somar a demanda desconhecida falha e não registra', () async {
       final r = repo(MockScenario.success);
       await expectLater(
-        r.registrarOcorrencia(draft(), demandaExistenteId: 'inexistente'),
+        registrar(r, draft(), demandaExistenteId: 'inexistente'),
         throwsA(isA<ReparaFailure>()),
       );
       expect(r.registros, isEmpty);
@@ -184,16 +216,13 @@ void main() {
 
     test('error lança ReparaFailure.envioFalhou e não registra', () async {
       final r = repo(MockScenario.error);
-      await expectLater(
-        r.registrarOcorrencia(draft()),
-        throwsA(isA<ReparaFailure>()),
-      );
+      await expectLater(registrar(r, draft()), throwsA(isA<ReparaFailure>()));
       expect(r.registros, isEmpty);
     });
 
     test('rascunho incompleto falha', () async {
       await expectLater(
-        repo(MockScenario.success).registrarOcorrencia(draft(onde: null)),
+        registrar(repo(MockScenario.success), draft(onde: null)),
         throwsA(isA<ReparaFailure>()),
       );
     });
@@ -201,7 +230,7 @@ void main() {
     test('guarda registro em memória com coordenada aproximada', () async {
       final r = repo(MockScenario.success, primeiroNumero: 7);
       const exata = Coordenada(latitude: -23.550512, longitude: -46.633378);
-      final res = await r.registrarOcorrencia(draft(onde: exata));
+      final res = await registrar(r, draft(onde: exata));
 
       final registro = r.registroPorCodigo(res.codigoRastreio);
       expect(registro, isNotNull);
@@ -214,16 +243,13 @@ void main() {
       expect(registro.coordenadaAproximada.latitude, -23.551);
       expect(registro.coordenadaAproximada.longitude, -46.633);
       expect(r.registros.keys, [res.codigoRastreio]);
-      expect(r.registroPorCodigo('REP-DEMO-999999'), isNull);
+      expect(r.registroPorCodigo('7K2MQ9XT'), isNull);
     });
 
     test('registro somado usa a data da demanda existente', () async {
       final r = repo(MockScenario.success);
       final alvo = (await r.demandasSemelhantes(draft())).first;
-      final res = await r.registrarOcorrencia(
-        draft(),
-        demandaExistenteId: alvo.id,
-      );
+      final res = await registrar(r, draft(), demandaExistenteId: alvo.id);
       final registro = r.registroPorCodigo(res.codigoRastreio)!;
       expect(
         registro.criadaEm,
@@ -241,7 +267,8 @@ void main() {
       final alvo = (await r.demandasSemelhantes(draft())).first;
       const outroLocal = Coordenada(latitude: -10, longitude: -50);
 
-      final res = await r.registrarOcorrencia(
+      final res = await registrar(
+        r,
         draft(onde: outroLocal),
         demandaExistenteId: alvo.id,
       );
@@ -256,7 +283,7 @@ void main() {
 
     test('registros é imutável por fora', () async {
       final r = repo(MockScenario.success);
-      await r.registrarOcorrencia(draft());
+      await registrar(r, draft());
       expect(() => r.registros.clear(), throwsUnsupportedError);
     });
   });
@@ -264,7 +291,7 @@ void main() {
   group('privacidade', () {
     test('toString não expõe coordenadas nem texto livre', () async {
       final r = repo(MockScenario.success);
-      final res = await r.registrarOcorrencia(draft());
+      final res = await registrar(r, draft());
       final registro = r.registroPorCodigo(res.codigoRastreio)!;
       final semelhante = (await r.demandasSemelhantes(draft())).first;
 
@@ -282,12 +309,12 @@ void main() {
 
     test('toString mascara o código de protocolo', () async {
       final r = repo(MockScenario.success, primeiroNumero: 123);
-      final res = await r.registrarOcorrencia(draft());
+      final res = await registrar(r, draft());
       final registro = r.registroPorCodigo(res.codigoRastreio)!;
 
       for (final texto in [registro.toString(), res.toString()]) {
-        expect(texto, contains('REP-…23'));
-        expect(texto, isNot(contains('REP-DEMO-000123')));
+        expect(texto, contains('RPR-…3V'));
+        expect(texto, isNot(contains('0000003V')));
       }
     });
   });

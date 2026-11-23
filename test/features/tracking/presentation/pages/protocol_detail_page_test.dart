@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/app_theme.dart';
+import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/core/widgets/app_error_view.dart';
 import 'package:repara/core/widgets/app_skeleton.dart';
 import 'package:repara/core/widgets/status_chip.dart';
@@ -22,9 +23,11 @@ import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
@@ -32,9 +35,11 @@ import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
 import 'package:repara/features/map/presentation/widgets/demand_sheet.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
-import 'package:repara/features/tracking/application/meus_protocolos_controller.dart';
-import 'package:repara/features/tracking/application/tracking_providers.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/etapas_acompanhamento.dart';
+import 'package:repara/features/tracking/domain/linha_do_tempo.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
+import 'package:repara/features/tracking/presentation/etapa_textos.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 import 'package:repara/features/tracking/presentation/widgets/protocol_summary_card.dart';
@@ -44,7 +49,7 @@ import '../../../../helpers/map_overrides.dart';
 import '../../../../helpers/map_pins.dart';
 import '../../../../helpers/test_screen.dart';
 
-const _codigo = 'REP-DEMO-000001';
+const _codigo = '00000001';
 final _base = DateTime(2026, 11, 10, 9, 5);
 final Categoria _buraco = kFixturesCategorias.first;
 
@@ -52,37 +57,47 @@ const _falhaRede = ReparaFailure.dadosIndisponiveis(
   message: 'Não foi possível carregar o acompanhamento agora.',
 );
 
-/// Acompanhamento pronto, na [etapa] dada. As datas sobem 1 dia por etapa e
-/// as etapas depois de Aberta têm órgão.
+/// Acompanhamento pronto com os status dados. O evento de cada mudança cai 1
+/// dia depois do anterior, a partir de [_base].
 AcompanhamentoDemanda _acompanhamento({
-  EtapaAcompanhamento etapa = EtapaAcompanhamento.encaminhada,
-  String demandaId = 'demo-dem-000001',
-  int relatos = 3,
-  int dias = 9,
-  int fila = 4,
-  StatusDemanda status = StatusDemanda.emAndamento,
+  StatusOcorrencia so = StatusOcorrencia.novaDemanda,
+  StatusDemanda? sd = StatusDemanda.emAndamento,
+  String? demandaId = 'demo-dem-000001',
+  String? numeroProtocolo,
+  bool minha = true,
 }) {
   return AcompanhamentoDemanda(
     codigo: _codigo,
     demandaId: demandaId,
     categoria: _buraco,
-    status: status,
-    relatos: relatos,
-    criadaEm: _base,
-    diasEmAberto: dias,
-    posicaoNaFila: fila,
-    etapaAtual: etapa,
-    timeline: [
-      for (final e in EtapaAcompanhamento.values)
-        if (e.index <= etapa.index)
-          PassoAcompanhamento(
-            etapa: e,
-            alcancada: true,
-            data: _base.add(Duration(days: e.index)),
-            orgao: e == EtapaAcompanhamento.aberta ? null : 'Órgão ${e.name}',
-          )
-        else
-          PassoAcompanhamento(etapa: e, alcancada: false),
+    statusOcorrencia: so,
+    statusDemanda: sd,
+    numeroProtocolo: numeroProtocolo,
+    criadoEm: _base,
+    atualizadoEm: _base.add(const Duration(days: 9)),
+    minha: minha,
+    linhaDoTempo: [
+      EventoLinhaDoTempo(tipo: TipoEventoLinhaDoTempo.recebida, em: _base),
+      if (sd != null)
+        EventoLinhaDoTempo(
+          tipo: TipoEventoLinhaDoTempo.aberta,
+          em: _base.add(const Duration(days: 1)),
+        ),
+      if (sd == StatusDemanda.emAndamento)
+        EventoLinhaDoTempo(
+          tipo: TipoEventoLinhaDoTempo.emAndamento,
+          em: _base.add(const Duration(days: 2)),
+        ),
+      if (sd == StatusDemanda.resolvida)
+        EventoLinhaDoTempo(
+          tipo: TipoEventoLinhaDoTempo.resolvida,
+          em: _base.add(const Duration(days: 3)),
+        ),
+      if (sd == StatusDemanda.rejeitada)
+        EventoLinhaDoTempo(
+          tipo: TipoEventoLinhaDoTempo.rejeitada,
+          em: _base.add(const Duration(days: 3)),
+        ),
     ],
   );
 }
@@ -99,6 +114,9 @@ class _FakeRepository implements ReparaRepository {
 
   final List<Object> respostas;
   final MockReparaRepository _mock;
+
+  /// Itens de "Meus protocolos" (uma única página).
+  List<OcorrenciaResumo> minhas = const [];
   Completer<void>? portao;
   int chamadas = 0;
 
@@ -115,6 +133,10 @@ class _FakeRepository implements ReparaRepository {
   }
 
   @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) async =>
+      PaginaOcorrencias(itens: minhas);
+
+  @override
   Future<List<DemandaProxima>> demandasProximas({
     required Coordenada centro,
     double raioMetros = 2000,
@@ -124,6 +146,10 @@ class _FakeRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() => throw UnimplementedError();
 
   @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError();
+
+  @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(
     NovaOcorrenciaDraft draft,
   ) => throw UnimplementedError();
@@ -131,17 +157,9 @@ class _FakeRepository implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) => throw UnimplementedError();
-}
-
-class _Seeded extends MeusProtocolosController {
-  _Seeded(this._seed);
-
-  final List<String> _seed;
-
-  @override
-  List<String> build() => _seed;
 }
 
 Future<GoRouter> _open(
@@ -150,7 +168,6 @@ Future<GoRouter> _open(
   String location = '/protocolos/$_codigo',
   Size size = kPhoneScreen,
   double textScale = 1.0,
-  List<String> codigos = const [_codigo],
   List<Override> extra = const <Override>[],
 }) async {
   useTestScreen(tester, size: size, textScale: textScale);
@@ -161,7 +178,6 @@ Future<GoRouter> _open(
         // Sem rede nem plugin de localização (AC-20): tiles e GPS falsos.
         ...overridesDoMapa(),
         reparaRepositoryProvider.overrideWithValue(repo),
-        meusProtocolosProvider.overrideWith(() => _Seeded(codigos)),
         ...extra,
       ],
       child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
@@ -208,7 +224,7 @@ void _expectMinTouchTarget(WidgetTester tester, Finder finder) {
 
 void main() {
   group('conteúdo', () {
-    testWidgets('mostra título, código, card da demanda, métricas e timeline', (
+    testWidgets('mostra título, código, card do registro e timeline', (
       tester,
     ) async {
       await _open(tester, repo: _FakeRepository([_acompanhamento()]));
@@ -216,7 +232,7 @@ void main() {
       expect(find.byType(ProtocolDetailPage), findsOneWidget);
       expect(find.text('Acompanhamento'), findsOneWidget);
       expect(find.byKey(ProtocolDetailPage.codeKey), findsOneWidget);
-      expect(find.text(_codigo), findsOneWidget);
+      expect(find.text(formatarCodigo(_codigo)), findsOneWidget);
       expect(find.text(_buraco.nome), findsOneWidget);
       expect(
         find.descendant(
@@ -225,58 +241,28 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Em andamento'), findsOneWidget);
-      expect(find.text('Encaminhada'), findsOneWidget);
-      for (final etapa in EtapaAcompanhamento.values) {
-        expect(find.byKey(_passoFinder(etapa)), findsOneWidget);
-      }
-      expect(find.text('Aberta'), findsOneWidget);
-      expect(find.text('Confirmada'), findsOneWidget);
-      expect(find.text('Resolvida'), findsOneWidget);
+      expect(find.text('Em andamento'), findsWidgets);
       expect(find.text('Ver no mapa'), findsOneWidget);
       // Tela cheia: sem a bottom nav.
       expect(find.byType(NavigationBar), findsNothing);
     });
 
-    testWidgets('métricas: relatos, dias em aberto e #N na fila', (
+    testWidgets('sem fila, órgão, relatos, dias em aberto nem "Encaminhada"', (
       tester,
     ) async {
-      await _open(
-        tester,
-        repo: _FakeRepository([_acompanhamento(relatos: 3, dias: 9, fila: 4)]),
-      );
+      await _open(tester, repo: _FakeRepository([_acompanhamento()]));
 
-      Finder em(Key k, String texto) =>
-          find.descendant(of: find.byKey(k), matching: find.text(texto));
-      expect(em(ProtocolSummaryCard.relatosKey, '3'), findsOneWidget);
-      expect(em(ProtocolSummaryCard.relatosKey, 'relatos'), findsOneWidget);
-      expect(em(ProtocolSummaryCard.diasKey, '9'), findsOneWidget);
-      expect(em(ProtocolSummaryCard.diasKey, 'dias em aberto'), findsOneWidget);
-      expect(em(ProtocolSummaryCard.queueKey, '#4'), findsOneWidget);
-      expect(em(ProtocolSummaryCard.queueKey, 'na fila'), findsOneWidget);
+      expect(find.textContaining('na fila'), findsNothing);
+      expect(find.textContaining('relato'), findsNothing);
+      expect(find.textContaining('dias em aberto'), findsNothing);
+      expect(find.textContaining('rgão'), findsNothing);
+      expect(find.text('Encaminhada'), findsNothing);
+      expect(find.text('Confirmada'), findsNothing);
     });
 
-    testWidgets('singular: 1 relato e 1 dia em aberto', (tester) async {
-      await _open(
-        tester,
-        repo: _FakeRepository([
-          _acompanhamento(
-            etapa: EtapaAcompanhamento.confirmada,
-            relatos: 1,
-            dias: 1,
-            status: StatusDemanda.aberta,
-          ),
-        ]),
-      );
-
-      expect(find.text('relato'), findsOneWidget);
-      expect(find.text('dia em aberto'), findsOneWidget);
-    });
-
-    testWidgets('os dias em aberto vêm do relógio injetado no repositório', (
+    testWidgets('com o mock real, o acompanhamento do envio aparece', (
       tester,
     ) async {
-      // Mock real: registra no "dia 0" e abre o acompanhamento 12 dias depois.
       var agora = DateTime(2026, 11, 1, 10);
       final repo = MockReparaRepository(
         defaultDelay: Duration.zero,
@@ -289,6 +275,7 @@ void main() {
           descricao: 'texto livre',
           criadoEm: agora,
         ),
+        chaveIdempotencia: 'chave-teste',
       );
       agora = DateTime(2026, 11, 13, 10);
 
@@ -296,32 +283,71 @@ void main() {
         tester,
         repo: repo,
         location: '/protocolos/${envio.codigoRastreio}',
-        codigos: [envio.codigoRastreio],
       );
 
-      expect(
-        find.descendant(
-          of: find.byKey(ProtocolSummaryCard.diasKey),
-          matching: find.text('12'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text(envio.codigoRastreio), findsOneWidget);
+      expect(find.text(formatarCodigo(envio.codigoRastreio)), findsOneWidget);
+      // 12 dias depois: demanda em andamento.
+      expect(find.byKey(_passoFinder(TipoEtapa.emAndamento)), findsOneWidget);
     });
   });
 
-  group('card da demanda', () {
-    testWidgets('o órgão aparece no passo da etapa encaminhada', (
+  group('card do registro', () {
+    testWidgets('mostra frase da situação, datas e número do protocolo', (
       tester,
     ) async {
-      await _open(tester, repo: _FakeRepository([_acompanhamento()]));
+      await _open(
+        tester,
+        repo: _FakeRepository([_acompanhamento(numeroProtocolo: '2026/12345')]),
+      );
 
       expect(
+        tester.widget<Text>(find.byKey(ProtocolSummaryCard.situationKey)).data,
+        'A demanda deste registro está em andamento.',
+      );
+      expect(find.byKey(ProtocolSummaryCard.numberKey), findsOneWidget);
+      expect(find.text('2026/12345'), findsOneWidget);
+      expect(
         find.descendant(
-          of: find.byKey(_passoFinder(EtapaAcompanhamento.encaminhada)),
-          matching: find.text('Órgão encaminhada'),
+          of: find.byKey(ProtocolSummaryCard.createdKey),
+          matching: find.text('10/11/2026 às 09:05'),
         ),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(ProtocolSummaryCard.updatedKey),
+          matching: find.text('19/11/2026 às 09:05'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(ProtocolSummaryCard.mineKey), findsOneWidget);
+    });
+
+    testWidgets('numeroProtocolo ausente: a linha não aparece', (tester) async {
+      await _open(tester, repo: _FakeRepository([_acompanhamento()]));
+      expect(find.byKey(ProtocolSummaryCard.numberKey), findsNothing);
+    });
+
+    testWidgets('registro que não é meu: sem a nota "é seu"', (tester) async {
+      await _open(
+        tester,
+        repo: _FakeRepository([_acompanhamento(minha: false)]),
+      );
+      expect(find.byKey(ProtocolSummaryCard.mineKey), findsNothing);
+    });
+
+    testWidgets('sem demanda ainda: sem chip de status', (tester) async {
+      await _open(
+        tester,
+        repo: _FakeRepository([
+          _acompanhamento(so: StatusOcorrencia.recebida, sd: null),
+        ]),
+      );
+
+      expect(find.byKey(ProtocolSummaryCard.statusKey), findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(ProtocolSummaryCard.situationKey)).data,
+        contains('Recebemos seu registro'),
       );
     });
 
@@ -336,71 +362,170 @@ void main() {
       );
     });
 
-    testWidgets('fila escondida quando a etapa é resolvida', (tester) async {
+    testWidgets('RESOLVIDA tem texto próprio do app', (tester) async {
       await _open(
         tester,
-        repo: _FakeRepository([
-          _acompanhamento(
-            etapa: EtapaAcompanhamento.resolvida,
-            status: StatusDemanda.resolvida,
-            dias: 31,
-          ),
-        ]),
+        repo: _FakeRepository([_acompanhamento(sd: StatusDemanda.resolvida)]),
       );
+      expect(
+        tester.widget<Text>(find.byKey(ProtocolSummaryCard.situationKey)).data,
+        'A demanda deste registro foi resolvida.',
+      );
+      expect(find.text('Resolvida'), findsWidgets);
+    });
 
-      expect(find.byKey(ProtocolSummaryCard.queueKey), findsNothing);
-      expect(find.text('na fila'), findsNothing);
-      expect(find.textContaining('#4'), findsNothing);
-      // Resto das métricas segue.
-      expect(find.byKey(ProtocolSummaryCard.relatosKey), findsOneWidget);
-      expect(find.byKey(ProtocolSummaryCard.diasKey), findsOneWidget);
+    testWidgets('REJEITADA tem texto próprio do app', (tester) async {
+      await _open(
+        tester,
+        repo: _FakeRepository([_acompanhamento(sd: StatusDemanda.rejeitada)]),
+      );
+      expect(
+        tester.widget<Text>(find.byKey(ProtocolSummaryCard.situationKey)).data,
+        'A demanda deste registro foi rejeitada.',
+      );
+      expect(find.text('Rejeitada'), findsWidgets);
     });
   });
 
   group('timeline', () {
-    for (final atual in EtapaAcompanhamento.values) {
-      testWidgets('etapa atual ${atual.name}: concluídas, atual e pendentes '
-          'na semântica', (tester) async {
+    // Combinação de status -> (etapas exibidas, etapa atual).
+    final casos =
+        <
+          ({
+            String nome,
+            StatusOcorrencia so,
+            StatusDemanda? sd,
+            List<TipoEtapa> etapas,
+            TipoEtapa atual,
+          })
+        >[
+          (
+            nome: 'recebida',
+            so: StatusOcorrencia.recebida,
+            sd: null,
+            etapas: [
+              TipoEtapa.recebido,
+              TipoEtapa.emAnalise,
+              TipoEtapa.demandaAberta,
+              TipoEtapa.emAndamento,
+              TipoEtapa.resolvida,
+            ],
+            atual: TipoEtapa.recebido,
+          ),
+          (
+            nome: 'processando',
+            so: StatusOcorrencia.processando,
+            sd: null,
+            etapas: [
+              TipoEtapa.recebido,
+              TipoEtapa.emAnalise,
+              TipoEtapa.demandaAberta,
+              TipoEtapa.emAndamento,
+              TipoEtapa.resolvida,
+            ],
+            atual: TipoEtapa.emAnalise,
+          ),
+          (
+            nome: 'associada',
+            so: StatusOcorrencia.associada,
+            sd: StatusDemanda.aberta,
+            etapas: [
+              TipoEtapa.recebido,
+              TipoEtapa.emAnalise,
+              TipoEtapa.somadoADemanda,
+              TipoEtapa.emAndamento,
+              TipoEtapa.resolvida,
+            ],
+            atual: TipoEtapa.somadoADemanda,
+          ),
+          (
+            nome: 'nova demanda em andamento',
+            so: StatusOcorrencia.novaDemanda,
+            sd: StatusDemanda.emAndamento,
+            etapas: [
+              TipoEtapa.recebido,
+              TipoEtapa.emAnalise,
+              TipoEtapa.demandaAberta,
+              TipoEtapa.emAndamento,
+              TipoEtapa.resolvida,
+            ],
+            atual: TipoEtapa.emAndamento,
+          ),
+          (
+            nome: 'resolvida',
+            so: StatusOcorrencia.novaDemanda,
+            sd: StatusDemanda.resolvida,
+            etapas: [
+              TipoEtapa.recebido,
+              TipoEtapa.emAnalise,
+              TipoEtapa.demandaAberta,
+              TipoEtapa.emAndamento,
+              TipoEtapa.resolvida,
+            ],
+            atual: TipoEtapa.resolvida,
+          ),
+          (
+            nome: 'rejeitada',
+            so: StatusOcorrencia.novaDemanda,
+            sd: StatusDemanda.rejeitada,
+            etapas: [
+              TipoEtapa.recebido,
+              TipoEtapa.emAnalise,
+              TipoEtapa.demandaAberta,
+              TipoEtapa.rejeitada,
+            ],
+            atual: TipoEtapa.rejeitada,
+          ),
+        ];
+
+    for (final caso in casos) {
+      testWidgets('${caso.nome}: etapas, atual, concluídas e pendentes na '
+          'semântica', (tester) async {
         final semantics = tester.ensureSemantics();
         await _open(
           tester,
-          repo: _FakeRepository([_acompanhamento(etapa: atual)]),
+          repo: _FakeRepository([_acompanhamento(so: caso.so, sd: caso.sd)]),
         );
 
-        for (final etapa in EtapaAcompanhamento.values) {
+        for (final etapa in TipoEtapa.values) {
+          expect(
+            find.byKey(_passoFinder(etapa)),
+            caso.etapas.contains(etapa) ? findsOneWidget : findsNothing,
+            reason: etapa.name,
+          );
+        }
+        final indiceAtual = caso.etapas.indexOf(caso.atual);
+        for (final (i, etapa) in caso.etapas.indexed) {
           final label = tester
               .getSemantics(find.byKey(_passoFinder(etapa)))
               .label;
           final nome = rotuloEtapa(etapa);
-          if (etapa.index > atual.index) {
+          if (i > indiceAtual) {
             expect(label, contains('$nome, pendente'), reason: etapa.name);
-            expect(label, isNot(contains(' em ')));
-          } else if (etapa == atual) {
+          } else if (i == indiceAtual) {
             expect(label, contains('$nome, etapa atual'), reason: etapa.name);
-            expect(label, contains('em 1'), reason: 'data');
           } else {
             expect(label, contains('$nome, concluída'), reason: etapa.name);
           }
         }
-        // Etapas depois da atual mostram o texto de pendente.
         expect(
           find.text(ProtocolTimeline.pendingText),
-          findsNWidgets(EtapaAcompanhamento.values.length - 1 - atual.index),
+          findsNWidgets(caso.etapas.length - 1 - indiceAtual),
         );
+        expect(find.text('Encaminhada'), findsNothing);
         semantics.dispose();
       });
     }
 
-    testWidgets('mostra data formatada e órgão de cada etapa alcançada', (
+    testWidgets('mostra a data formatada de cada etapa com evento', (
       tester,
     ) async {
       await _open(tester, repo: _FakeRepository([_acompanhamento()]));
 
-      expect(find.text('10/11/2026 às 09:05'), findsOneWidget);
+      // Recebido (dia 10), Demanda aberta (dia 11) e Em andamento (dia 12).
+      expect(find.text('10/11/2026 às 09:05'), findsWidgets);
       expect(find.text('11/11/2026 às 09:05'), findsOneWidget);
       expect(find.text('12/11/2026 às 09:05'), findsOneWidget);
-      expect(find.text('Órgão confirmada'), findsOneWidget);
-      expect(find.text('Órgão encaminhada'), findsOneWidget);
     });
   });
 
@@ -415,10 +540,7 @@ void main() {
       final router = buildAppRouter(initialLocation: '/protocolos/$_codigo');
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            reparaRepositoryProvider.overrideWithValue(repo),
-            meusProtocolosProvider.overrideWith(() => _Seeded(const [])),
-          ],
+          overrides: [reparaRepositoryProvider.overrideWithValue(repo)],
           child: MaterialApp.router(
             theme: AppTheme.light,
             routerConfig: router,
@@ -477,8 +599,7 @@ void main() {
       await _open(
         tester,
         repo: MockReparaRepository(defaultDelay: Duration.zero),
-        location: '/protocolos/REP-DEMO-424242',
-        codigos: const [],
+        location: '/protocolos/7K2MQ9XT',
       );
 
       expect(find.byType(AppErrorView), findsOneWidget);
@@ -486,8 +607,37 @@ void main() {
         find.textContaining('Não encontramos um protocolo com este código'),
         findsOneWidget,
       );
-      expect(find.text('Tentar novamente'), findsOneWidget);
+      // Repetir só aceleraria o bloqueio do servidor: sem "Tentar novamente".
+      expect(find.text('Tentar novamente'), findsNothing);
       expect(find.byKey(ProtocolDetailPage.copyKey), findsNothing);
+    });
+
+    testWidgets('limite de requisições (429) mostra a espera e não oferece '
+        'repetir', (tester) async {
+      final repo = _FakeRepository([
+        const ReparaFailure.limiteExcedido(
+          message: 'Muitas tentativas. Aguarde 30 s.',
+          retryAfter: Duration(seconds: 30),
+        ),
+      ]);
+      await _open(tester, repo: repo);
+
+      expect(find.text('Muitas tentativas. Aguarde 30 s.'), findsOneWidget);
+      expect(find.text('Tentar novamente'), findsNothing);
+      expect(repo.chamadas, 1);
+    });
+
+    testWidgets('sem demandaId não há "Ver no mapa" (consulta real)', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        repo: _FakeRepository([_acompanhamento(demandaId: null)]),
+      );
+
+      expect(find.byKey(ProtocolDetailPage.copyKey), findsOneWidget);
+      expect(_verNoMapa, findsNothing);
+      expect(find.text('Ver no mapa'), findsNothing);
     });
   });
 
@@ -499,7 +649,6 @@ void main() {
         tester,
         repo: repo,
         location: '/protocolos/REP%20DEMO%3Cscript%3Ealert',
-        codigos: const [],
       );
 
       expect(find.byType(AppErrorView), findsOneWidget);
@@ -656,14 +805,21 @@ void main() {
   group('navegação', () {
     testWidgets('voltar do detalhe aberto pela lista retorna à lista com a '
         'nav', (tester) async {
-      await _open(
-        tester,
-        repo: _FakeRepository([_acompanhamento()]),
-        location: AppRoutes.protocolos,
-      );
+      final repo = _FakeRepository([_acompanhamento()])
+        ..minhas = [
+          OcorrenciaResumo(
+            codigo: _codigo,
+            statusOcorrencia: StatusOcorrencia.novaDemanda,
+            statusDemanda: StatusDemanda.aberta,
+            categoria: _buraco,
+            criadoEm: _base,
+            atualizadoEm: _base,
+          ),
+        ];
+      await _open(tester, repo: repo, location: AppRoutes.protocolos);
       expect(find.byType(NavigationBar), findsOneWidget);
 
-      await tester.tap(find.text(_codigo));
+      await tester.tap(find.text(formatarCodigo(_codigo)));
       await tester.pumpAndSettle();
       expect(find.byType(ProtocolDetailPage), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
@@ -693,7 +849,10 @@ void main() {
       final label = tester
           .getSemantics(find.byKey(ProtocolDetailPage.codeKey))
           .label;
-      expect(label, startsWith('Código do protocolo: R E P traço D E M O'));
+      expect(
+        label,
+        startsWith('Código do protocolo: R P R traço 0 0 0 0 traço 0 0 0 1'),
+      );
       semantics.dispose();
     });
 
@@ -709,16 +868,13 @@ void main() {
       semantics.dispose();
     });
 
-    for (final etapa in [
-      EtapaAcompanhamento.aberta,
-      EtapaAcompanhamento.resolvida,
-    ]) {
-      testWidgets('sem overflow em 360x640 com texto 1.3x (${etapa.name}, '
+    for (final sd in [StatusDemanda.aberta, StatusDemanda.resolvida]) {
+      testWidgets('sem overflow em 360x640 com texto 1.3x (${sd.name}, '
           'copiado)', (tester) async {
         _mockClipboard(tester);
         await _open(
           tester,
-          repo: _FakeRepository([_acompanhamento(etapa: etapa)]),
+          repo: _FakeRepository([_acompanhamento(sd: sd)]),
           size: kSmallPhoneScreen,
           textScale: 1.3,
         );

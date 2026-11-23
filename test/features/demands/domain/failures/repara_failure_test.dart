@@ -52,6 +52,65 @@ void main() {
       });
     });
 
+    test('variants da API: toString nomeia o tipo e a espera', () {
+      const falhas = <String, ReparaFailure>{
+        'requisicaoInvalida': ReparaFailure.requisicaoInvalida(message: 'm'),
+        'fotoInvalida': ReparaFailure.fotoInvalida(message: 'm'),
+        'sessaoInvalida': ReparaFailure.sessaoInvalida(message: 'm'),
+        'acessoNegado': ReparaFailure.acessoNegado(message: 'm'),
+        'naoEncontrado': ReparaFailure.naoEncontrado(message: 'm'),
+        'conflito': ReparaFailure.conflito(message: 'm'),
+        'localizacaoDeslocada': ReparaFailure.localizacaoDeslocada(
+          message: 'm',
+        ),
+        'limiteExcedido': ReparaFailure.limiteExcedido(
+          message: 'm',
+          retryAfter: Duration(seconds: 3),
+        ),
+        'servicoIndisponivel': ReparaFailure.servicoIndisponivel(message: 'm'),
+        'loginGoogleFalhou': ReparaFailure.loginGoogleFalhou(message: 'm'),
+        'loginGoogleIndisponivel': ReparaFailure.loginGoogleIndisponivel(
+          message: 'm',
+        ),
+        'servidor': ReparaFailure.servidor(message: 'm'),
+        'semConexao': ReparaFailure.semConexao(message: 'm'),
+        'tempoEsgotado': ReparaFailure.tempoEsgotado(message: 'm'),
+        'respostaInvalida': ReparaFailure.respostaInvalida(message: 'm'),
+      };
+      falhas.forEach((nome, falha) {
+        expect(falha.toString(), startsWith('ReparaFailure.$nome('));
+      });
+      expect(falhas['limiteExcedido'].toString(), contains('3s'));
+    });
+
+    test('getters de classificação e retryAfter', () {
+      const limite = ReparaFailure.limiteExcedido(
+        message: 'm',
+        retryAfter: Duration(seconds: 7),
+      );
+      expect(limite.ehLimiteExcedido, isTrue);
+      expect(limite.retryAfter, const Duration(seconds: 7));
+      expect(
+        const ReparaFailure.servicoIndisponivel(
+          message: 'm',
+          retryAfter: Duration(seconds: 5),
+        ).retryAfter,
+        const Duration(seconds: 5),
+      );
+      expect(
+        const ReparaFailure.servicoIndisponivel(message: 'm').retryAfter,
+        isNull,
+      );
+      const invalida = ReparaFailure.requisicaoInvalida(message: 'm');
+      expect(invalida.ehRequisicaoInvalida, isTrue);
+      expect(invalida.ehLimiteExcedido, isFalse);
+      expect(invalida.retryAfter, isNull);
+      expect(
+        const ReparaFailure.naoEncontrado(message: 'm').ehRequisicaoInvalida,
+        isFalse,
+      );
+    });
+
     test('nenhum variant expõe stack trace ou exception na mensagem', () {
       const failures = <ReparaFailure>[
         ReparaFailure.dadosIndisponiveis(message: 'msg'),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,9 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:repara/app/router/app_routes.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
+import 'package:repara/core/config/app_config_providers.dart';
 import 'package:repara/features/account/application/account_providers.dart';
+import 'package:repara/features/account/application/conta_controller.dart';
+import 'package:repara/features/account/application/conta_providers.dart';
 import 'package:repara/features/account/presentation/widgets/google_button.dart';
 import 'package:repara/features/map/presentation/widgets/category_icon.dart';
+import 'package:repara/features/tracking/presentation/widgets/espera_builder.dart';
 
 /// Tela "Entrar" (design m01): a primeira tela ao abrir o app.
 ///
@@ -23,6 +29,7 @@ class EntrarPage extends ConsumerStatefulWidget {
   static const googleKey = Key('entrar-google');
   static const anonymousKey = Key('entrar-sem-conta');
   static const googleNoticeKey = Key('entrar-google-aviso');
+  static const googleEsperaKey = Key('entrar-google-espera');
 
   static const String wordmark = 'Repara';
   static const String headline = 'Viu um problema na rua? Avise a prefeitura.';
@@ -33,6 +40,10 @@ class EntrarPage extends ConsumerStatefulWidget {
   static const String help =
       'Sem conta, nenhum dado pessoal é pedido. Criar conta ainda não está '
       'disponível nesta versão de demonstração.';
+  // Textos do modo real (sem a palavra "demonstração").
+  static const String helpReal = 'Sem conta, nenhum dado pessoal é pedido.';
+  static const String googleUnavailableReal =
+      'Entrar com Google está indisponível nesta versão.';
   static const String googleUnavailable =
       'Entrar com Google ainda não está disponível nesta versão de '
       'demonstração.';
@@ -50,13 +61,28 @@ class _EntrarPageState extends ConsumerState<EntrarPage> {
   }
 
   void _google() {
-    // Sem fluxo de login: só informa. Não altera o acesso da sessão.
-    setState(() => _avisoGoogle = true);
+    final vincular = ref.read(googleDisponivelProvider)
+        ? ref.read(vincularGoogleProvider)
+        : null;
+    if (vincular == null) {
+      // Sem fluxo de login (modo demonstração, sem client id ou sem adapter):
+      // só informa. Não altera o acesso da sessão.
+      setState(() => _avisoGoogle = true);
+      return;
+    }
+    unawaited(vincular());
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final real = !ref.watch(appConfigProvider).mockMode;
+    final vinculo = ref.watch(vinculoGoogleControllerProvider);
+    // Vínculo concluído: a pessoa passou pela entrada, como em "sem conta".
+    ref.listen(vinculoGoogleControllerProvider, (_, atual) {
+      if (atual is VinculoGoogleSucesso) _continuarSemConta();
+    });
+    final falhaGoogle = vinculo is VinculoGoogleFalhou ? vinculo.falha : null;
     return Scaffold(
       backgroundColor: ReparaColors.surface,
       body: CustomScrollView(
@@ -103,13 +129,43 @@ class _EntrarPageState extends ConsumerState<EntrarPage> {
                     ),
                     const SizedBox(height: ReparaSpacing.xl),
                     const Spacer(),
-                    GoogleButton(key: EntrarPage.googleKey, onPressed: _google),
-                    if (_avisoGoogle) ...[
+                    EsperaBuilder(
+                      ate: ref.watch(vinculoGoogleEsperaProvider),
+                      builder: (context, restante) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          GoogleButton(
+                            key: EntrarPage.googleKey,
+                            onPressed: restante == null ? _google : null,
+                            emAndamento: vinculo is VinculoGoogleEmAndamento,
+                          ),
+                          if (restante != null) ...[
+                            const SizedBox(height: ReparaSpacing.sm),
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                textoEspera(restante),
+                                key: EntrarPage.googleEsperaKey,
+                                textAlign: TextAlign.center,
+                                style: ReparaTypography.bodySmall.copyWith(
+                                  color: ReparaColors.inkMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (_avisoGoogle || falhaGoogle != null) ...[
                       const SizedBox(height: ReparaSpacing.sm),
                       Semantics(
                         liveRegion: true,
                         child: Text(
-                          EntrarPage.googleUnavailable,
+                          falhaGoogle != null
+                              ? falhaGoogle.message
+                              : (real
+                                    ? EntrarPage.googleUnavailableReal
+                                    : EntrarPage.googleUnavailable),
                           key: EntrarPage.googleNoticeKey,
                           textAlign: TextAlign.center,
                           style: ReparaTypography.bodySmall.copyWith(
@@ -144,7 +200,7 @@ class _EntrarPageState extends ConsumerState<EntrarPage> {
                     ),
                     const SizedBox(height: ReparaSpacing.sm),
                     Text(
-                      EntrarPage.help,
+                      real ? EntrarPage.helpReal : EntrarPage.help,
                       textAlign: TextAlign.center,
                       style: ReparaTypography.bodySmall.copyWith(
                         color: ReparaColors.inkFaint,

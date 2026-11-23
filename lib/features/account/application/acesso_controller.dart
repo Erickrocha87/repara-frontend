@@ -14,7 +14,7 @@ enum AcessoSessao {
 
 /// Estado de acesso da sessão: apenas "libera a passagem" da tela Entrar.
 ///
-/// SÓ EM MEMÓRIA, como `MeusProtocolosController`: é perdido ao fechar o app e
+/// SÓ EM MEMÓRIA: é perdido ao fechar o app e
 /// o app volta a abrir na tela Entrar. Não guarda token, credencial nem dado
 /// pessoal, e nada vai a disco.
 ///

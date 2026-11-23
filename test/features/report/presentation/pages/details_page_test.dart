@@ -13,24 +13,28 @@ import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_routes.dart';
 import 'package:repara/app/theme/app_theme.dart';
+import 'package:repara/core/config/app_config.dart';
+import 'package:repara/core/config/app_config_providers.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/step_badge.dart';
 import 'package:repara/core/widgets/step_progress.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
-import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/report/application/report_draft_controller.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/application/report_providers.dart';
+import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/origem_localizacao.dart';
+import 'package:repara/features/report/domain/validacao_foto.dart';
 import 'package:repara/features/report/presentation/pages/details_page.dart';
 import 'package:repara/features/report/presentation/widgets/category_picker_sheet.dart';
 import 'package:repara/features/report/presentation/widgets/details_category_card.dart';
 import 'package:repara/features/report/presentation/widgets/details_location_card.dart';
 import 'package:repara/features/report/presentation/widgets/details_photo_card.dart';
+import 'package:repara/features/report/presentation/widgets/foto_miniaturas.dart';
 
 import '../../../../helpers/test_screen.dart';
 
@@ -56,7 +60,7 @@ class _PreloadedDraft extends ReportDraftController {
 }
 
 ReportDraftState _draft({
-  bool foto = true,
+  int fotos = 1,
   Categoria? categoria,
   String descricao = '',
   bool coordenada = true,
@@ -64,7 +68,7 @@ ReportDraftState _draft({
   OrigemLocalizacao origem = OrigemLocalizacao.gps,
 }) {
   return ReportDraftState(
-    foto: foto ? _foto : null,
+    fotos: [for (var i = 0; i < fotos; i++) _foto],
     categoria: categoria,
     descricao: descricao,
     coordenada: coordenada ? _coordenada : null,
@@ -91,9 +95,13 @@ Future<_Harness> _open(
   Size size = kPhoneScreen,
   double textScale = 1.0,
   bool settle = true,
+  bool mockMode = true,
 }) async {
   useTestScreen(tester, size: size, textScale: textScale);
   final overrides = <Override>[
+    appConfigProvider.overrideWithValue(
+      AppConfig(mockMode: mockMode, mockScenario: MockScenario.success),
+    ),
     reparaRepositoryProvider.overrideWithValue(
       MockReparaRepository(scenario: scenario, defaultDelay: Duration.zero),
     ),
@@ -193,6 +201,79 @@ void main() {
       expect(find.textContaining('borrad', findRichText: true), findsNothing);
       expect(find.textContaining('Rostos', findRichText: true), findsNothing);
       expect(find.textContaining('placas', findRichText: true), findsNothing);
+    });
+  });
+
+  group('modo real: sem sugestão de categoria (H1)', () {
+    testWidgets('não sugere categoria nem mostra confiança; Continuar '
+        'desabilitado', (tester) async {
+      final harness = await _open(
+        tester,
+        draft: _draft(descricao: 'Buraco na rua'),
+        mockMode: false,
+      );
+
+      expect(find.byType(DetailsCategoryCard), findsNothing);
+      expect(find.textContaining('confiança'), findsNothing);
+      expect(find.textContaining('sugerida'), findsNothing);
+      expect(find.byKey(DetailsCategoryPlaceholder.chooseKey), findsOneWidget);
+      expect(_enabled(tester, _continue), isFalse);
+      expect(harness.draft.categoria, isNull);
+    });
+
+    testWidgets('escolher a categoria habilita Continuar e é rotulada como '
+        'escolha do usuário', (tester) async {
+      final harness = await _open(
+        tester,
+        draft: _draft(descricao: 'Buraco na rua'),
+        mockMode: false,
+      );
+
+      await tester.tap(find.byKey(DetailsCategoryPlaceholder.chooseKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_dejeto.nome));
+      await tester.pumpAndSettle();
+
+      expect(harness.draft.categoria, _dejeto);
+      expect(find.text('escolhida por você'), findsOneWidget);
+      expect(find.textContaining('confiança'), findsNothing);
+      expect(_enabled(tester, _continue), isTrue);
+    });
+
+    testWidgets('modo mock mantém a sugestão com confiança', (tester) async {
+      await _open(tester, draft: _draft(descricao: 'Buraco na rua'));
+
+      expect(
+        find.text('sugerida automaticamente · confiança 87%'),
+        findsOneWidget,
+      );
+      expect(_enabled(tester, _continue), isTrue);
+    });
+  });
+
+  group('contador da descrição (acessibilidade)', () {
+    testWidgets('é lido como "N de 2000 caracteres" e só anuncia perto do '
+        'limite', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _open(tester, draft: _draft(descricao: 'abc'));
+
+      expect(find.text('3/2000'), findsOneWidget);
+      var data = tester
+          .getSemantics(find.byKey(DetailsPage.counterKey))
+          .getSemanticsData();
+      expect(data.label, contains('3 de 2000 caracteres'));
+      expect(data.flagsCollection.isLiveRegion, isFalse);
+
+      await tester.enterText(
+        find.byKey(DetailsPage.descriptionKey),
+        'a' * 1900,
+      );
+      await tester.pump();
+      data = tester
+          .getSemantics(find.byKey(DetailsPage.counterKey))
+          .getSemanticsData();
+      expect(data.flagsCollection.isLiveRegion, isTrue);
+      semantics.dispose();
     });
   });
 
@@ -322,6 +403,42 @@ void main() {
 
       expect(_semanticsEnabled(tester, _continue), isTrue);
       handle.dispose();
+    });
+
+    testWidgets('contador mostra N/2000 e acompanha o que é digitado', (
+      tester,
+    ) async {
+      await _open(tester, draft: _draft(categoria: _buraco));
+      expect(find.text('0/2000'), findsOneWidget);
+
+      await tester.enterText(find.byKey(DetailsPage.descriptionKey), 'Buraco');
+      await tester.pump();
+
+      expect(find.text('6/2000'), findsOneWidget);
+    });
+
+    testWidgets('texto digitado ou colado além de 2000 caracteres é cortado', (
+      tester,
+    ) async {
+      final harness = await _open(tester, draft: _draft(categoria: _buraco));
+
+      await tester.enterText(
+        find.byKey(DetailsPage.descriptionKey),
+        'a' * (limiteDescricaoCaracteres + 50),
+      );
+      await tester.pump();
+
+      expect(harness.draft.descricao.length, limiteDescricaoCaracteres);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(DetailsPage.descriptionKey))
+            .controller!
+            .text
+            .length,
+        limiteDescricaoCaracteres,
+      );
+      expect(find.text('2000/2000'), findsOneWidget);
+      expect(_enabled(tester, _continue), isTrue);
     });
 
     testWidgets('descrição só com espaços não habilita', (tester) async {
@@ -509,15 +626,20 @@ void main() {
     });
   });
 
-  group('foto e "Refazer foto" (AC-13, AC-15)', () {
-    testWidgets('preview é anunciado como "Foto da ocorrência"', (
+  group('fotos: miniaturas, adicionar e remover (AC-13, AC-15, AC-18)', () {
+    testWidgets('cada miniatura é anunciada como "Foto N de M"', (
       tester,
     ) async {
       final handle = tester.ensureSemantics();
-      await _open(tester, draft: _draft());
+      await _open(tester, draft: _draft(fotos: 2));
 
-      expect(find.byType(Image), findsOneWidget);
-      expect(find.bySemanticsLabel('Foto da ocorrência'), findsOneWidget);
+      expect(find.byType(Image), findsNWidgets(2));
+      expect(find.bySemanticsLabel('Foto 1 de 2'), findsOneWidget);
+      expect(find.bySemanticsLabel('Foto 2 de 2'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(FotoMiniaturas.contadorKey)).data,
+        '2 de 5 fotos',
+      );
       handle.dispose();
     });
 
@@ -525,7 +647,9 @@ void main() {
       await _open(
         tester,
         draft: ReportDraftState(
-          foto: Uint8List.fromList(const [1, 2, 3]),
+          fotos: [
+            Uint8List.fromList(const [1, 2, 3]),
+          ],
           coordenada: _coordenada,
         ),
       );
@@ -538,22 +662,69 @@ void main() {
       expect(find.byType(DetailsPhotoCard), findsOneWidget);
     });
 
-    testWidgets('"Refazer foto" limpa foto e localização, mantém categoria e '
-        'descrição e volta à captura', (tester) async {
+    testWidgets('remover uma de várias fotos fica em Detalhes e mantém o '
+        'local', (tester) async {
+      final harness = await _open(tester, draft: _draft(fotos: 3));
+
+      await tester.tap(find.byKey(FotoMiniaturas.removerKey(1)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DetailsPage), findsOneWidget);
+      expect(harness.draft.fotos, hasLength(2));
+      expect(harness.draft.coordenada, _coordenada);
+      expect(find.byType(Image), findsNWidgets(2));
+    });
+
+    testWidgets('"Adicionar foto" volta à captura e preserva o rascunho', (
+      tester,
+    ) async {
+      final harness = await _open(
+        tester,
+        draft: _draft(fotos: 2, descricao: 'Mantida'),
+      );
+
+      await tester.tap(find.byKey(FotoMiniaturas.addKey));
+      await tester.pumpAndSettle();
+
+      expect(find.text('captura'), findsOneWidget);
+      expect(harness.draft.fotos, hasLength(2));
+      expect(harness.draft.coordenada, _coordenada);
+      expect(harness.draft.descricao, 'Mantida');
+    });
+
+    testWidgets('com 5 fotos, "Adicionar foto" avisa o limite e não sai', (
+      tester,
+    ) async {
+      final harness = await _open(tester, draft: _draft(fotos: 5));
+
+      // A faixa rola na horizontal: com 5 fotos o "adicionar" fica além da
+      // borda.
+      await tester.ensureVisible(find.byKey(FotoMiniaturas.addKey));
+      await tester.pump();
+      await tester.tap(find.byKey(FotoMiniaturas.addKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DetailsPage), findsOneWidget);
+      expect(find.text(FalhaValidacaoFoto.limiteDeFotos.mensagem), findsOne);
+      expect(harness.draft.fotos, hasLength(5));
+    });
+
+    testWidgets('remover a última foto limpa foto e localização, mantém '
+        'categoria e descrição e volta à captura', (tester) async {
       final harness = await _open(
         tester,
         draft: _draft(categoria: _dejeto, descricao: 'Descrição mantida'),
       );
 
-      final refazer = find.byKey(DetailsPhotoCard.redoKey);
-      _expectMinTouchTarget(tester, refazer);
-      await tester.tap(refazer);
+      final remover = find.byKey(FotoMiniaturas.removerKey(0));
+      _expectMinTouchTarget(tester, remover);
+      await tester.tap(remover);
       await tester.pumpAndSettle();
 
       expect(find.text('captura'), findsOneWidget);
       expect(find.byType(DetailsPage), findsNothing);
       final draft = harness.draft;
-      expect(draft.foto, isNull);
+      expect(draft.fotos, isEmpty);
       expect(draft.categoria, _dejeto);
       expect(draft.descricao, 'Descrição mantida');
       // A foto nova pode ser de outro lugar: a captura relê o GPS.
@@ -563,26 +734,25 @@ void main() {
       expect(draft.origemLocalizacao, OrigemLocalizacao.gps);
     });
 
-    testWidgets('"Refazer foto" depois de ajustar o pino também limpa o '
-        'ajuste', (tester) async {
+    testWidgets('remover a última foto depois de ajustar o pino também limpa '
+        'o ajuste', (tester) async {
       final harness = await _open(
         tester,
         draft: _draft(origem: OrigemLocalizacao.ajustada),
       );
 
-      await tester.tap(find.byKey(DetailsPhotoCard.redoKey));
+      await tester.tap(find.byKey(FotoMiniaturas.removerKey(0)));
       await tester.pumpAndSettle();
 
       expect(harness.draft.coordenada, isNull);
       expect(harness.draft.origemLocalizacao, OrigemLocalizacao.gps);
     });
 
-    testWidgets('"Refazer foto" não dispara o redirecionamento da guarda', (
-      tester,
-    ) async {
+    testWidgets('remover a última foto não dispara o redirecionamento da '
+        'guarda', (tester) async {
       final harness = await _open(tester, draft: _draft());
 
-      await tester.tap(find.byKey(DetailsPhotoCard.redoKey));
+      await tester.tap(find.byKey(FotoMiniaturas.removerKey(0)));
       await tester.pumpAndSettle();
       // Só uma captura na pilha: um pop leva ao mapa.
       harness.router.pop();
@@ -616,7 +786,7 @@ void main() {
 
       expect(find.text('captura'), findsOneWidget);
       final draft = harness.draft;
-      expect(draft.foto, _foto);
+      expect(draft.fotos, [_foto]);
       expect(draft.categoria, _dejeto);
       expect(draft.descricao, 'Dejeto na calçada');
       expect(draft.coordenada, _coordenada);
@@ -644,7 +814,7 @@ void main() {
 
   group('guarda de rascunho incompleto', () {
     testWidgets('sem foto troca a tela pela captura', (tester) async {
-      await _open(tester, draft: _draft(foto: false));
+      await _open(tester, draft: _draft(fotos: 0));
 
       expect(find.byType(DetailsPage), findsNothing);
       expect(find.text('captura'), findsOneWidget);
@@ -661,7 +831,7 @@ void main() {
       await _open(tester, draft: const ReportDraftState());
 
       expect(find.text('Continuar'), findsNothing);
-      expect(find.text('Refazer foto'), findsNothing);
+      expect(find.byType(DetailsPhotoCard), findsNothing);
     });
   });
 
@@ -676,7 +846,8 @@ void main() {
 
       expect(tester.takeException(), isNull);
       _expectMinTouchTarget(tester, find.byTooltip('Voltar'));
-      _expectMinTouchTarget(tester, find.byKey(DetailsPhotoCard.redoKey));
+      _expectMinTouchTarget(tester, find.byKey(FotoMiniaturas.removerKey(0)));
+      _expectMinTouchTarget(tester, find.byKey(FotoMiniaturas.addKey));
       _expectMinTouchTarget(tester, find.byKey(DetailsCategoryCard.alterarKey));
       _expectMinTouchTarget(tester, _continue);
       final ajustar = find.byKey(DetailsLocationCard.ajustarPinoKey);

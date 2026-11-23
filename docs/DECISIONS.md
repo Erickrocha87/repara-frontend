@@ -3,6 +3,26 @@
 Short records of durable decisions, newest first. One entry per decision.
 Task history does not belong here.
 
+## ADR-007: Cliente HTTP do backend e sessão de dispositivo (supersedes ADR-001)
+- Date: 2026-11-22
+- Status: accepted (aprovação do dono em 2026-11-22 para a spec `2026-11-22-integracao-frontend-backend`: QB1 `flutter_secure_storage`, QB2 `google_sign_in`, QB3 reescrita dos testes de demonstração). Nada disto foi executado contra o backend real: ver "Verificação".
+- Context: o backend Spring existe (contrato verificado em `docs/API_CONTRACT.md`, fonte BC) e o app só tinha mock (ADR-001).
+- Decision:
+  - Repositório: `reparaRepositoryProvider` devolve `MockReparaRepository` quando `AppConfig.mockMode` e `HttpReparaRepository` (`features/demands/data/http/`) caso contrário (`demands_providers.dart`). Os controllers e as telas só conhecem `ReparaRepository`. `MOCK_MODE` explícito prevalece; sem ele, mock = `!kReleaseMode` e `API_BASE_URL` vazio. Sem mock e sem `API_BASE_URL` o bootstrap mostra `ConfigurationErrorApp`. O mock continua para testes e demonstração.
+  - Camadas: `lib/core/api/` (`ApiConfig`, `ApiClient` sobre `package:http`, `ApiErro`, tabela `internalCode` para `ReparaFailure` em `falha_de_api.dart`), `lib/core/session/` (`SessionStore`, `SecureSessionStore`, `SessionManager`, `AuthenticatedClient`), DTOs em `features/<feature>/data/api/`. Sem `dio` e sem codegen.
+  - Sessão: sessões de dispositivo (`POST /session/anonymous` com `installationId` UUID v4 gerado no app e `plataforma`). O refresh token, o `installationId` e as marcas "vinculada" e "saída pendente" ficam em `flutter_secure_storage` (`SecureSessionStore`, também em debug); o access token só em memória, com validade medida pelo relógio monotônico e renovação 60 s antes de expirar. `android:allowBackup="false"` no manifest main; no iOS o Keychain não sincroniza e é só deste aparelho. Refresh single-flight (um voo por vez, sob trava): o refresh novo é gravado antes de o voo concluir; um 401 `NAO_AUTENTICADO` numa chamada gera no máximo UMA renovação e UMA repetição, e só o 401 do refresh com esse envelope descarta a sessão e cria outra anônima; 429, 503, 5xx, timeout e 401 sem envelope mantêm os tokens. As rotas `/session/anonymous` e `/session/refresh` nunca levam `Authorization`. 503 não dispara refresh. Logout revoga no servidor (best effort), limpa o store e sobe a `identidade`.
+  - Limitação conhecida (M4): o item M4 da revisão de segurança de 2026-11-22 não foi tratado e fica como limitação aceita (comentário em `SessionManager`; o relatório da revisão é a referência). Também aceito: se o processo morre entre a resposta do refresh e a gravação, a próxima abertura cai numa sessão nova (um vínculo Google se perde neste aparelho).
+  - Idempotência do envio: `POST /ocorrencia` sempre leva `Idempotency-Key` (UUID). A chave é gerada uma vez por envio e reutilizada em "Tentar novamente" e na repetição depois de 401; é trocada quando a impressão digital do rascunho muda (categoria, lat, lng, número de fotos, descrição), após sucesso, após recusa definitiva e quando a `identidade` da sessão muda (sessão nova, vínculo, logout) (`ReportSubmissionController`). Um replay conta como sucesso.
+  - Erros: o app nunca mostra o texto `message`/`description` do servidor, a URL nem o corpo; as mensagens são do app, escolhidas por `internalCode` e contexto. Envelope ausente ou código desconhecido: pelo status. Rede, timeout e JSON malformado têm tipos próprios; `toString` das falhas e dos DTOs não expõe URI, coordenada, token, `installationId`, e-mail nem código inteiro (código mascarado `RPR-…XT`).
+  - Transporte: `https` obrigatório em release. `http` só fora de release e só para `10.0.2.2`, `localhost` e `127.0.0.1` (validação em `AppConfig` e network security config só nos source sets `debug` e `profile` do Android; o manifest main não permite cleartext).
+  - Dados do mock que não existem no backend (fila, órgão, relatos somados, `REP-DEMO-NNNNNN`, foto única, etapa Semelhantes e "Encaminhada" como etapa) deixaram de ser a regra: o modelo real tem 1 a 5 fotos, código de 8 caracteres Crockford (`RPR-XXXX-XXXX` só na exibição), etapas derivadas de `statusOcorrencia`/`statusDemanda`, e "Meus registros" paginado por cursor (`MeusRegistrosController` substitui `MeusProtocolosController`). No modo real a etapa Semelhantes é pulada (`demandasSemelhantes` devolve `[]`).
+  - Google: `GoogleIdTokenGateway` (interface) e vínculo sob a trava do `SessionManager`; o botão só fica habilitado com `GOOGLE_CLIENT_ID` e fora do mock. O adaptador `google_sign_in` é a tarefa T18 (em andamento no momento desta escrita).
+- Consequences:
+  - O app passa a depender de um backend que nunca foi validado por este repositório; todo fato `RT` de `docs/API_CONTRACT.md` segue não verificado pelo app.
+  - Para o release: `API_BASE_URL` https, `GOOGLE_CLIENT_ID` real, `applicationId` definitivo (Google OAuth Android exige pacote e SHA-1) e revisão de privacidade (coordenadas, fotos e `installationId` agora saem do aparelho).
+  - O código de rastreio tem 40 bits (BC) contra os 80 ou mais do ADR-004; o servidor compensa com lockout e o cliente valida o formato antes de consultar.
+  - Verificação: a suíte usa `MockClient` e fakes (sem rede). Contra o backend real, no emulador ou no aparelho, NOT RUN.
+
 ## ADR-006: Map v2: MapTiler raster tiles and geocoding, Dart clustering, anonymous entry (redesign phase A)
 - Date: 2026-11-19
 - Status: accepted (explicit user approval in `/feature` of spec `2026-11-18-redesign-cidadao-mapa`; supersedes the "OSM only" parts of ADR-005 when a key is configured)
@@ -45,7 +65,7 @@ Task history does not belong here.
 
 ## ADR-004: Protocolo de acompanhamento anônimo: requisitos para o backend e limites do protótipo
 - Date: 2026-11-17
-- Status: accepted (requisitos para o backend; nada disto existe hoje, o app roda em mock)
+- Status: accepted (requisitos para o backend). Nota 2026-11-22 (ADR-007): o backend existe e o código real tem 8 caracteres Crockford (40 bits, BC), não 80 bits; `REP-DEMO-NNNNNN` é só do histórico; o `Idempotency-Key` foi implementado. Os limites do cliente abaixo seguem válidos, com o código mascarado `RPR-…XT`.
 - Context: o envio devolve um código de protocolo que é a ÚNICA forma de acompanhar uma ocorrência anônima (spec `2026-11-16-prototipo-fluxo-completo`, T13 a T16; achados de segurança M-1, L-1 a L-7 e de revisão M6, L-4). No protótipo o código é `REP-DEMO-NNNNNN`, sequencial e fictício; isso NÃO é um modelo para o backend.
 - Decision (requisitos para o backend):
   - O código é gerado NO SERVIDOR com CSPRNG, com pelo menos 80 bits de entropia (ex.: base32 de 16 ou mais caracteres). O cliente nunca gera nem deriva o código; o contador do mock é só demonstração.
@@ -68,7 +88,7 @@ Task history does not belong here.
 
 ## ADR-003: Origem do local da ocorrência no fluxo de registro
 - Date: 2026-11-17
-- Status: accepted
+- Status: accepted. Nota 2026-11-22 (spec `2026-11-22-integracao-frontend-backend`): o limite do pino passou a 90 m (margem sobre os 100 m do servidor); no registro real o app envia `origemLocalizacao` e o par `latitudeGps/longitudeGps`; "Refazer foto" deu lugar a 1 a 5 fotos com remoção individual.
 - Context: a captura grava a coordenada junto com a foto (spec `2026-11-16-prototipo-fluxo-completo`, AC-9, AC-10, AC-14, AC-15). Achados de revisão (segurança M-1, M-2, L-1 a L-3) pediram regras explícitas.
 - Decision:
   - A galeria usa a posição ATUAL do aparelho, não a de onde a foto foi tirada; Detalhes avisa isso ("Local: sua posição atual, mesmo em fotos da galeria"). Um backend futuro pode registrar a origem "galeria" no envio.
@@ -102,7 +122,7 @@ Task history does not belong here.
 
 ## ADR-001: Providers do app só têm implementação mock por enquanto
 - Date: 2026-11-16
-- Status: accepted
+- Status: superseded by ADR-007 (2026-11-22). O texto abaixo é histórico.
 - Context: o protótipo (spec `2026-11-16-prototipo-fluxo-completo`) não tem backend, HTTP nem persistência. Os providers de `lib/features/demands/application/demands_providers.dart` (`reparaRepositoryProvider` e os que dependem dele, como `nearbyDemandsControllerProvider`) precisam de uma implementação concreta para o app rodar.
 - Decision: `reparaRepositoryProvider` devolve sempre `MockReparaRepository`, com o cenário vindo de `AppConfig.mockScenario` (`--dart-define`). Não existe implementação HTTP, e os providers não escolhem entre mock e real. Testes sobrescrevem o provider com `overrideWithValue`.
 - Consequences: o app nunca fala com rede; os dados exibidos são fixtures. Quando houver backend (fora do escopo do protótipo), a troca acontece nesse provider, atrás da interface `ReparaRepository`, sem mudar controllers nem telas. Até lá, nada na UI deve sugerir dados reais.

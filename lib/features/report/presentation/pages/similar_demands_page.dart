@@ -90,7 +90,7 @@ class _SimilarDemandsPageState extends ConsumerState<SimilarDemandsPage> {
     final draft = ref.read(reportDraftControllerProvider);
     _redirecting = !draft.completo;
     if (_redirecting) {
-      final destino = draft.foto == null || !draft.temLocalizacao
+      final destino = !draft.temFoto || !draft.temLocalizacao
           ? AppRoutes.reportCapture
           : AppRoutes.reportDetails;
       WidgetsBinding.instance.addPostFrameCallback((_) {

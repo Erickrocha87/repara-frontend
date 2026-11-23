@@ -14,13 +14,13 @@ final class DemandaProxima {
     required this.id,
     required this.categoria,
     required this.tituloExibicao,
-    required this.enderecoFormatado,
     required this.relatos,
     required this.distanciaMetros,
     required this.status,
     required this.posicaoMapa,
     required this.criadoEm,
     required this.historico,
+    this.enderecoFormatado,
     this.numeroProtocolo,
   });
 
@@ -30,8 +30,9 @@ final class DemandaProxima {
   /// Campo de demo — não existe no backend.
   final String tituloExibicao;
 
-  /// Campo de demo — não existe no backend.
-  final String enderecoFormatado;
+  /// Endereço de demonstração; nulo na API real (não há endereço, Q2). A ficha
+  /// então mostra "Local aproximado · N m" e nunca inventa um endereço.
+  final String? enderecoFormatado;
 
   /// Campo de demo — não existe no backend.
   final int relatos;

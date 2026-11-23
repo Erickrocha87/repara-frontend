@@ -34,6 +34,13 @@ void main() {
       expect(cat1.hashCode, equals(cat1b.hashCode));
     });
 
+    test('raioMatchingMetros é opcional (a API real não o expõe)', () {
+      const semRaio = Categoria(id: 1, codigo: 'BURACO', nome: 'Buraco');
+      expect(semRaio.raioMatchingMetros, isNull);
+      expect(semRaio, isNot(equals(cat1)));
+      expect(semRaio.toString(), contains('null'));
+    });
+
     test('toString — contém codigo e raioMatchingMetros', () {
       final s = cat1.toString();
       expect(s, contains('BURACO'));

@@ -89,15 +89,21 @@ void main() {
     Future<XFile?> pick() => picker.pickImage(
       source: ImageSource.gallery,
       requestFullMetadata: false,
+      maxWidth: 2560,
+      maxHeight: 2560,
+      imageQuality: 85,
     );
 
-    test('abre a galeria sem pedir metadados completos', () async {
+    test('abre a galeria sem pedir metadados completos e reduz a foto para '
+        '2560 px e qualidade 85 (AC-18)', () async {
       when(pick).thenAnswer((_) async => null);
 
       final foto = await PluginImagePickerGateway(picker: picker)
           .escolherDaGaleria();
 
       expect(foto, isNull);
+      // `pick` fixa os valores literais do contrato: com outros parâmetros o
+      // `verify` falha.
       verify(pick).called(1);
       verifyNever(() => picker.pickImage(source: ImageSource.camera));
     });

@@ -60,7 +60,7 @@ class AdjustPinPage extends ConsumerStatefulWidget {
   static const double _folgaLimiteMetros = 0.01;
 
   /// Distância inteira mostrada: arredonda para cima acima do limite (nunca
-  /// "A 100 m" com o botão desabilitado), senão para o mais próximo.
+  /// "A 90 m" com o botão desabilitado), senão para o mais próximo.
   static int distanciaMostrada(double metros) {
     if (metros > limiteAjustePinoMetros + _folgaLimiteMetros) {
       return metros.ceil();
@@ -345,7 +345,7 @@ class _StepButton extends StatelessWidget {
   }
 }
 
-/// Aviso do limite de 100 m (cor de status, ícone decorativo).
+/// Aviso do limite de ajuste (cor de status, ícone decorativo).
 class _LimitWarning extends StatelessWidget {
   const _LimitWarning({super.key, required this.text});
 

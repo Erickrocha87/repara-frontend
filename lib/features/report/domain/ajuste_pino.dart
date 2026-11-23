@@ -1,7 +1,11 @@
 import 'dart:math' show sqrt;
 
-/// Deslocamento máximo do pino em relação à leitura original do GPS (AC-14).
-const double limiteAjustePinoMetros = 100;
+/// Deslocamento máximo do pino em relação à leitura original do GPS.
+///
+/// O servidor recusa mais de 100 m (`LOCALIZACAO_DESLOCADA`, valor
+/// configurável no servidor); o app para em 90 m, com margem, como o contrato
+/// recomenda (`docs/API_CONTRACT.md`, `POST /ocorrencia`).
+const double limiteAjustePinoMetros = 90;
 
 /// Passo dos botões alternativos ao arrasto (N/S/L/O).
 const double passoAjustePinoMetros = 10;

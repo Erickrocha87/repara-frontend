@@ -14,12 +14,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:repara/app/app.dart';
+import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
@@ -37,12 +39,15 @@ import 'package:repara/features/report/presentation/pages/details_page.dart';
 import 'package:repara/features/report/presentation/pages/similar_demands_page.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/report/presentation/widgets/capture_controls.dart';
-import 'package:repara/features/report/presentation/widgets/details_photo_card.dart';
+import 'package:repara/features/report/presentation/widgets/foto_miniaturas.dart';
 import 'package:repara/features/report/presentation/widgets/similar_demand_card.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/etapas_acompanhamento.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 import 'package:repara/features/tracking/presentation/pages/my_protocols_page.dart';
 import 'package:repara/features/tracking/presentation/pages/protocol_detail_page.dart';
 import 'package:repara/features/tracking/presentation/widgets/protocol_summary_card.dart';
+import 'package:repara/features/tracking/presentation/widgets/protocol_timeline.dart';
 
 import 'acesso_overrides.dart';
 import 'fakes/fake_camera_session.dart';
@@ -78,7 +83,7 @@ const CameraPronta _cameraComFlash = CameraPronta(
 final DateTime _agora = DateTime(2026, 11, 17, 10);
 
 const String _descricao = 'Buraco fundo na faixa da direita';
-const String _primeiroCodigo = 'REP-DEMO-000001';
+const String _primeiroCodigo = '00000001';
 
 /// Id da semelhante mais próxima gerada pelo mock (≈12 m, 3 relatos, há 2 dias).
 const String _idSemelhante = 'demo-sim-001';
@@ -92,6 +97,9 @@ final class _RepositorioComFalhaNoEnvio implements ReparaRepository {
   int falhas;
   int tentativasDeEnvio = 0;
 
+  /// Chave de idempotência de cada tentativa de envio, na ordem.
+  final List<String> chavesRecebidas = [];
+
   @override
   Future<List<DemandaProxima>> demandasProximas({
     required Coordenada centro,
@@ -102,6 +110,9 @@ final class _RepositorioComFalhaNoEnvio implements ReparaRepository {
   Future<List<Categoria>> categorias() => _base.categorias();
 
   @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) => _base.demandaDetalhe(id);
+
+  @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(
     NovaOcorrenciaDraft draft,
   ) => _base.demandasSemelhantes(draft);
@@ -109,9 +120,11 @@ final class _RepositorioComFalhaNoEnvio implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) async {
     tentativasDeEnvio++;
+    chavesRecebidas.add(chaveIdempotencia);
     if (falhas > 0) {
       falhas--;
       throw const ReparaFailure.envioFalhou(
@@ -120,6 +133,7 @@ final class _RepositorioComFalhaNoEnvio implements ReparaRepository {
     }
     return _base.registrarOcorrencia(
       draft,
+      chaveIdempotencia: chaveIdempotencia,
       demandaExistenteId: demandaExistenteId,
     );
   }
@@ -127,6 +141,10 @@ final class _RepositorioComFalhaNoEnvio implements ReparaRepository {
   @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
       _base.acompanhamento(codigo);
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
+      _base.minhasOcorrencias(cursor: cursor);
 }
 
 /// Tudo o que um cenário controla: fakes de hardware, repositório e clipboard.
@@ -304,7 +322,7 @@ Future<void> _tirarFoto(WidgetTester tester, _Ambiente env) async {
   expect(env.camera.capturas, greaterThanOrEqualTo(1));
   expect(find.byType(DetailsPage), findsOneWidget);
   expect(find.text('2 de 3'), findsOneWidget);
-  expect(_rascunho(tester).foto, isNotNull);
+  expect(_rascunho(tester).fotos, isNotEmpty);
   _semExcecao(tester, 'detalhes: foto tirada');
 }
 
@@ -359,7 +377,10 @@ Future<void> _protocoloCopiarEAcompanhar(
   expect(find.byType(SuccessPage), findsOneWidget);
   expect(find.text(SuccessPage.title), findsOneWidget);
   expect(find.text(frase), findsOneWidget);
-  expect(_codigoNaTela(tester, SuccessPage.codeKey), _primeiroCodigo);
+  expect(
+    _codigoNaTela(tester, SuccessPage.codeKey),
+    formatarCodigo(_primeiroCodigo),
+  );
   expect(find.textContaining(SuccessPage.anonymousEmphasis), findsOneWidget);
 
   expect(find.text(SuccessPage.copyLabel), findsOneWidget);
@@ -381,24 +402,25 @@ Future<void> _protocoloCopiarEAcompanhar(
   _semExcecao(tester, 'acompanhamento: aberto');
 }
 
-/// Texto da métrica [key] do card do acompanhamento.
-void _metrica(WidgetTester tester, Key key, String valor, String rotulo) {
+/// Frase da situação e etapa atual do acompanhamento (o mock registra o
+/// envio, então a etapa atual é [etapaAtual] e não existe fila nem órgão).
+void _situacao(WidgetTester tester, String frase, TipoEtapa etapaAtual) {
   expect(
-    find.descendant(of: find.byKey(key), matching: find.text(valor)),
-    findsOneWidget,
-    reason: 'valor da métrica $rotulo',
+    tester.widget<Text>(find.byKey(ProtocolSummaryCard.situationKey)).data,
+    frase,
   );
-  expect(
-    find.descendant(of: find.byKey(key), matching: find.text(rotulo)),
-    findsOneWidget,
-    reason: 'rótulo da métrica $rotulo',
-  );
+  expect(find.byKey(ProtocolTimeline.stepKey(etapaAtual)), findsOneWidget);
+  expect(find.textContaining('na fila'), findsNothing);
+  expect(find.textContaining('Encaminhada'), findsNothing);
 }
 
 /// Acompanhamento -> "Ver no mapa" -> mapa; aba "Meus protocolos" lista o
 /// código e abre o acompanhamento de novo.
 Future<void> _verNoMapaEListarProtocolo(WidgetTester tester) async {
-  expect(_codigoNaTela(tester, ProtocolDetailPage.codeKey), _primeiroCodigo);
+  expect(
+    _codigoNaTela(tester, ProtocolDetailPage.codeKey),
+    formatarCodigo(_primeiroCodigo),
+  );
   _alvoMinimo(tester, find.byKey(ProtocolDetailPage.copyKey), 'Copiar código');
   await _tocar(tester, find.byKey(ProtocolDetailPage.mapKey));
   expect(find.byType(MapPage), findsOneWidget);
@@ -421,7 +443,10 @@ Future<void> _verNoMapaEListarProtocolo(WidgetTester tester) async {
 
   await _tocar(tester, item);
   expect(find.byType(ProtocolDetailPage), findsOneWidget);
-  expect(_codigoNaTela(tester, ProtocolDetailPage.codeKey), _primeiroCodigo);
+  expect(
+    _codigoNaTela(tester, ProtocolDetailPage.codeKey),
+    formatarCodigo(_primeiroCodigo),
+  );
   _semExcecao(tester, 'acompanhamento: reaberto da lista');
 }
 
@@ -451,10 +476,8 @@ Future<void> _fluxoNovo(
     frase: SuccessPage.sentenceNew,
   );
 
-  // Novo: 1 relato, 0 dias em aberto, fila #2 (demonstração).
-  _metrica(tester, ProtocolSummaryCard.relatosKey, '1', 'relato');
-  _metrica(tester, ProtocolSummaryCard.diasKey, '0', 'dias em aberto');
-  _metrica(tester, ProtocolSummaryCard.queueKey, '#2', 'na fila');
+  // Novo: nova demanda aberta (demonstração), sem fila.
+  _situacao(tester, SuccessPage.sentenceNew, TipoEtapa.demandaAberta);
   // O fluxo terminou: câmera solta e rascunho limpo.
   expect(env.camera.liberacoes, greaterThanOrEqualTo(1));
   expect(_rascunho(tester).sujo, isFalse);
@@ -480,12 +503,10 @@ Future<void> _fluxoMesmoProblema(WidgetTester tester) async {
   await _protocoloCopiarEAcompanhar(
     tester,
     env,
-    frase: SuccessPage.sentenceJoined(4),
+    frase: SuccessPage.sentenceJoined,
   );
 
-  _metrica(tester, ProtocolSummaryCard.relatosKey, '4', 'relatos');
-  _metrica(tester, ProtocolSummaryCard.diasKey, '2', 'dias em aberto');
-  _metrica(tester, ProtocolSummaryCard.queueKey, '#2', 'na fila');
+  _situacao(tester, SuccessPage.sentenceJoined, TipoEtapa.somadoADemanda);
   expect(_rascunho(tester).sujo, isFalse);
 
   await _verNoMapaEListarProtocolo(tester);
@@ -523,7 +544,7 @@ void defineReportFlowScenarios() {
       expect(env.gallery.aberturas, 1);
       expect(env.camera.capturas, 0);
       expect(find.byType(DetailsPage), findsOneWidget);
-      expect(_rascunho(tester).foto, isNotNull);
+      expect(_rascunho(tester).fotos, isNotEmpty);
       _semExcecao(tester, 'galeria');
     });
 
@@ -564,7 +585,7 @@ void defineReportFlowScenarios() {
       await tester.pumpAndSettle();
       expect(find.text('Descartar ocorrência?'), findsNothing);
       expect(find.byType(CapturePage), findsOneWidget);
-      expect(_rascunho(tester).foto, isNotNull);
+      expect(_rascunho(tester).fotos, isNotEmpty);
 
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
@@ -577,7 +598,7 @@ void defineReportFlowScenarios() {
       _semExcecao(tester, 'descartar');
     });
 
-    testWidgets('"Refazer foto" volta à captura, relê a localização e '
+    testWidgets('remover a última foto volta à captura, relê a localização e '
         'preserva a descrição', (tester) async {
       final env = await _abrirApp(tester);
       await _abrirCapturaEAceitarPermissoes(tester, env);
@@ -591,12 +612,12 @@ void defineReportFlowScenarios() {
       );
       await tester.pumpAndSettle();
 
-      await _tocar(tester, find.byKey(DetailsPhotoCard.redoKey));
+      await _tocar(tester, find.byKey(FotoMiniaturas.removerKey(0)));
 
       // Captura de novo, sem foto nem localização; a leitura do GPS recomeça.
       expect(find.byType(CapturePage), findsOneWidget);
       expect(find.byType(DetailsPage), findsNothing);
-      expect(_rascunho(tester).foto, isNull);
+      expect(_rascunho(tester).fotos, isEmpty);
       expect(_rascunho(tester).temLocalizacao, isFalse);
       expect(_rascunho(tester).descricao, _descricao);
       expect(find.text('Obtendo localização…'), findsOneWidget);
@@ -684,8 +705,17 @@ void defineReportFlowScenarios() {
       await _tocar(tester, find.byKey(SimilarDemandsPage.retryKey));
 
       expect(repositorio.tentativasDeEnvio, 2);
+      expect(repositorio.chavesRecebidas, hasLength(2));
+      expect(
+        repositorio.chavesRecebidas.first,
+        repositorio.chavesRecebidas.last,
+        reason: '"Tentar novamente" reutiliza a chave de idempotência',
+      );
       expect(find.byType(SuccessPage), findsOneWidget);
-      expect(_codigoNaTela(tester, SuccessPage.codeKey), _primeiroCodigo);
+      expect(
+        _codigoNaTela(tester, SuccessPage.codeKey),
+        formatarCodigo(_primeiroCodigo),
+      );
       _semExcecao(tester, 'retry do envio');
     });
   });

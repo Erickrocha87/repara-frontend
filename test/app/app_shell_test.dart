@@ -15,6 +15,7 @@ import 'package:repara/features/account/presentation/pages/account_page.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/map/application/map_origin_controller.dart';
 import 'package:repara/features/map/application/map_origin_state.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
@@ -605,11 +606,9 @@ void main() {
         overrides: [
           resultadoEnvioProvider.overrideWithValue(
             ResultadoEnvio(
-              codigoRastreio: 'REP-DEMO-000001',
+              codigoRastreio: '00000001',
+              statusOcorrencia: StatusOcorrencia.recebida,
               registradoEm: DateTime(2026, 11, 17),
-              demandaId: 'demo-dem-000001',
-              relatosTotais: 1,
-              somadoAExistente: false,
             ),
           ),
         ],

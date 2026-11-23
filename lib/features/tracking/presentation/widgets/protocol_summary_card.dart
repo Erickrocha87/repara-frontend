@@ -2,39 +2,42 @@ import 'package:flutter/material.dart';
 
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
+import 'package:repara/core/formatting/data_hora.dart';
 import 'package:repara/core/widgets/status_chip.dart';
 import 'package:repara/core/widgets/surface_card.dart';
 import 'package:repara/features/map/presentation/widgets/category_icon.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/presentation/etapa_textos.dart';
 
-/// Card da demanda no Acompanhamento: categoria, chip de status e as métricas
-/// relatos, dias em aberto e "#N na fila".
+/// Card do registro no Acompanhamento: categoria, frase da situação, chip do
+/// status da demanda (quando existe), número do protocolo da prefeitura
+/// (quando existe) e as datas de registro e atualização.
 ///
-/// A fila (dados do mock) some quando a etapa é `resolvida` (não faz sentido
-/// haver fila depois de resolvida). Os valores vêm do mock sem selo visual.
-///
-/// Os relatos são a foto do envio (o `RegistroMock` guarda o total no momento
-/// do registro e não acompanha relatos de outras pessoas depois) e os dias em
-/// aberto seguem a demanda ligada ao protocolo.
+/// Só mostra o que o backend informa: sem relatos, dias em aberto, fila nem
+/// órgão.
 class ProtocolSummaryCard extends StatelessWidget {
   const ProtocolSummaryCard({super.key, required this.acompanhamento});
 
   final AcompanhamentoDemanda acompanhamento;
 
   static const statusKey = Key('protocol-status');
+  static const situationKey = Key('protocol-situation');
+  static const numberKey = Key('protocol-number');
+  static const createdKey = Key('protocol-created');
+  static const updatedKey = Key('protocol-updated');
+  static const mineKey = Key('protocol-mine');
 
-  static const queueKey = Key('protocol-queue');
-  static const relatosKey = Key('protocol-relatos');
-  static const diasKey = Key('protocol-dias');
-
-  /// Se a fila é exibida: só enquanto a demanda não foi resolvida.
-  static bool mostraFila(AcompanhamentoDemanda a) =>
-      a.etapaAtual != EtapaAcompanhamento.resolvida;
+  static const String numberLabel = 'Protocolo da prefeitura';
+  static const String createdLabel = 'Registrado em';
+  static const String updatedLabel = 'Atualizado em';
+  static const String mineText = 'Este registro é seu.';
 
   @override
   Widget build(BuildContext context) {
     final a = acompanhamento;
     final categoria = a.categoria;
+    final statusDemanda = a.statusDemanda;
+    final numero = a.numeroProtocolo;
     return SurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -68,92 +71,74 @@ class ProtocolSummaryCard extends StatelessWidget {
                         style: ReparaTypography.title,
                       ),
                     ),
-                    const SizedBox(height: ReparaSpacing.xs),
-                    StatusChip(key: statusKey, status: a.status),
+                    if (statusDemanda != null) ...[
+                      const SizedBox(height: ReparaSpacing.xs),
+                      StatusChip(key: statusKey, status: statusDemanda),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: ReparaSpacing.md),
+          Text(
+            fraseDaSituacao(a.statusOcorrencia, a.statusDemanda),
+            key: situationKey,
+            style: ReparaTypography.body,
+          ),
+          const SizedBox(height: ReparaSpacing.md),
           const Divider(height: ReparaSizes.hairline),
           const SizedBox(height: ReparaSpacing.sm),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Metric(
-                  key: relatosKey,
-                  value: '${a.relatos}',
-                  label: a.relatos == 1 ? 'relato' : 'relatos',
-                ),
-                const _MetricDivider(),
-                _Metric(
-                  key: diasKey,
-                  value: '${a.diasEmAberto}',
-                  label: a.diasEmAberto == 1
-                      ? 'dia em aberto'
-                      : 'dias em aberto',
-                ),
-                if (mostraFila(a)) ...[
-                  const _MetricDivider(),
-                  _Metric(
-                    key: queueKey,
-                    value: '#${a.posicaoNaFila}',
-                    label: 'na fila',
-                  ),
-                ],
-              ],
-            ),
+          if (numero != null)
+            _Linha(key: numberKey, rotulo: numberLabel, valor: numero),
+          _Linha(
+            key: createdKey,
+            rotulo: createdLabel,
+            valor: formatarDataHora(a.criadoEm),
           ),
+          _Linha(
+            key: updatedKey,
+            rotulo: updatedLabel,
+            valor: formatarDataHora(a.atualizadoEm),
+          ),
+          if (a.minha) ...[
+            const SizedBox(height: ReparaSpacing.xs),
+            Text(
+              mineText,
+              key: mineKey,
+              style: ReparaTypography.caption.copyWith(
+                color: ReparaColors.inkMuted,
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _MetricDivider extends StatelessWidget {
-  const _MetricDivider();
+class _Linha extends StatelessWidget {
+  const _Linha({super.key, required this.rotulo, required this.valor});
+
+  final String rotulo;
+  final String valor;
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
-      width: ReparaSizes.hairline,
-      child: ColoredBox(color: ReparaColors.border),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({super.key, required this.value, required this.label});
-
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: MergeSemantics(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: ReparaSpacing.xxs),
-          child: Column(
-            children: [
-              Text(
-                value,
-                textAlign: TextAlign.center,
-                style: ReparaTypography.h2.copyWith(
-                  color: ReparaColors.brandInk,
-                ),
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: ReparaSpacing.xxs),
+        child: Wrap(
+          spacing: ReparaSpacing.xs,
+          children: [
+            Text(
+              '$rotulo:',
+              style: ReparaTypography.bodySmall.copyWith(
+                color: ReparaColors.inkMuted,
               ),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: ReparaTypography.caption.copyWith(
-                  color: ReparaColors.inkMuted,
-                ),
-              ),
-            ],
-          ),
+            ),
+            Text(valor, style: ReparaTypography.bodySmall),
+          ],
         ),
       ),
     );

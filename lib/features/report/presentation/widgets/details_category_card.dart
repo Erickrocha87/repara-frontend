@@ -108,17 +108,23 @@ class DetailsCategoryPlaceholder extends StatelessWidget {
     required this.message,
     this.loading = false,
     this.onRetry,
+    this.onChoose,
   });
 
   static const retryKey = Key('details-category-retry');
+  static const chooseKey = Key('details-category-choose');
 
   final String message;
   final bool loading;
   final VoidCallback? onRetry;
 
+  /// Abre o seletor quando a lista carregou e nada foi escolhido ainda.
+  final VoidCallback? onChoose;
+
   @override
   Widget build(BuildContext context) {
     final retry = onRetry;
+    final choose = onChoose;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -160,6 +166,15 @@ class DetailsCategoryPlaceholder extends StatelessWidget {
                     minimumSize: const Size.square(ReparaSizes.minTouchTarget),
                   ),
                   child: const Text('Tentar novamente'),
+                ),
+              if (choose != null)
+                TextButton(
+                  key: chooseKey,
+                  onPressed: choose,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.square(ReparaSizes.minTouchTarget),
+                  ),
+                  child: const Text('Escolher'),
                 ),
             ],
           ),

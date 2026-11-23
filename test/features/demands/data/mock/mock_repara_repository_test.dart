@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
@@ -122,24 +123,27 @@ void main() {
       criadoEm: DateTime(2025, 1, 15),
     );
 
-    test('success → código no formato REP-DEMO-NNNNNN', () async {
+    test('success → código canônico Crockford de 8 caracteres', () async {
       final resultado = await makeRepo(MockScenario.success)
-          .registrarOcorrencia(draft);
-      expect(resultado.codigoRastreio, startsWith('REP-DEMO-'));
-      // 'REP-DEMO-' (9) + '000001' (6) = 15 chars
-      expect(resultado.codigoRastreio, hasLength(15));
+          .registrarOcorrencia(draft, chaveIdempotencia: 'k1');
+      expect(resultado.codigoRastreio, hasLength(8));
+      expect(
+        normalizarCodigo(resultado.codigoRastreio),
+        resultado.codigoRastreio,
+      );
     });
 
     test('success → IDs incrementais a cada chamada', () async {
       final repo = makeRepo(MockScenario.success);
-      final r1 = await repo.registrarOcorrencia(draft);
-      final r2 = await repo.registrarOcorrencia(draft);
+      final r1 = await repo.registrarOcorrencia(draft, chaveIdempotencia: 'a');
+      final r2 = await repo.registrarOcorrencia(draft, chaveIdempotencia: 'b');
       expect(r1.codigoRastreio, isNot(r2.codigoRastreio));
     });
 
     test('error → lança ReparaFailure', () async {
       await expectLater(
-        makeRepo(MockScenario.error).registrarOcorrencia(draft),
+        makeRepo(MockScenario.error)
+            .registrarOcorrencia(draft, chaveIdempotencia: 'k1'),
         throwsA(isA<ReparaFailure>()),
       );
     });

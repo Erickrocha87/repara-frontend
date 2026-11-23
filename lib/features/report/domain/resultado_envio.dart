@@ -1,33 +1,40 @@
 import 'package:repara/core/formatting/codigo_protocolo.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 
 /// Resultado de um envio de ocorrência registrado com sucesso.
 ///
-/// ATENÇÃO: este modelo é mock — a resposta real do backend é desconhecida
-/// e será atualizada quando a integração HTTP for implementada. Em especial,
-/// [demandaId], [relatosTotais] e [somadoAExistente] são simulados pelo mock.
+/// O backend devolve só `{status, codigoRastreio}` (`docs/API_CONTRACT.md`,
+/// `POST /ocorrencia`); [statusOcorrencia] e [codigoRastreio] são o contrato.
+/// [registradoEm] é o relógio do app. [demandaId], [relatosTotais] e
+/// [somadoAExistente] só existem no mock de demonstração (nulos no modo real).
 final class ResultadoEnvio {
   const ResultadoEnvio({
     required this.codigoRastreio,
+    required this.statusOcorrencia,
     required this.registradoEm,
-    required this.demandaId,
-    required this.relatosTotais,
-    required this.somadoAExistente,
+    this.demandaId,
+    this.relatosTotais,
+    this.somadoAExistente,
   });
 
-  /// Código de rastreio gerado. Ex: 'REP-DEMO-000123'.
+  /// Código de rastreio gerado. Ex: '7K2MQ9XT' (forma canônica).
   final String codigoRastreio;
+
+  /// Status da ocorrência no momento da resposta (num replay idempotente pode
+  /// ser diferente de `RECEBIDA`).
+  final StatusOcorrencia statusOcorrencia;
 
   final DateTime registradoEm;
 
-  /// Demanda à qual a ocorrência ficou ligada (simulado no mock).
-  final String demandaId;
+  /// Demanda à qual a ocorrência ficou ligada (só o mock).
+  final String? demandaId;
 
-  /// Total de relatos da demanda depois deste envio (simulado no mock).
-  final int relatosTotais;
+  /// Total de relatos da demanda depois deste envio (só o mock).
+  final int? relatosTotais;
 
-  /// Verdadeiro quando o relato foi somado a uma demanda existente; falso
-  /// quando abriu uma nova demanda (simulado no mock).
-  final bool somadoAExistente;
+  /// Verdadeiro quando o relato foi somado a uma demanda existente (só o
+  /// mock).
+  final bool? somadoAExistente;
 
   @override
   bool operator ==(Object other) =>
@@ -35,6 +42,7 @@ final class ResultadoEnvio {
       other is ResultadoEnvio &&
           runtimeType == other.runtimeType &&
           codigoRastreio == other.codigoRastreio &&
+          statusOcorrencia == other.statusOcorrencia &&
           registradoEm == other.registradoEm &&
           demandaId == other.demandaId &&
           relatosTotais == other.relatosTotais &&
@@ -43,6 +51,7 @@ final class ResultadoEnvio {
   @override
   int get hashCode => Object.hash(
     codigoRastreio,
+    statusOcorrencia,
     registradoEm,
     demandaId,
     relatosTotais,
@@ -53,6 +62,7 @@ final class ResultadoEnvio {
   @override
   String toString() =>
       'ResultadoEnvio(codigoRastreio: ${mascararCodigo(codigoRastreio)}, '
+      'statusOcorrencia: ${statusOcorrencia.name}, '
       'registradoEm: $registradoEm, demandaId: $demandaId, '
       'relatosTotais: $relatosTotais, somadoAExistente: $somadoAExistente)';
 }

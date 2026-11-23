@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Cleartext so para 10.0.2.2, localhost e 127.0.0.1 (AC-3); main nao permite. -->
+    <application android:networkSecurityConfig="@xml/network_security_config"/>
 </manifest>

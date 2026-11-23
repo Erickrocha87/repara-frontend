@@ -1,15 +1,25 @@
 // Widget tests for DemandSheet (ficha, AC-14) and DemandListSheet (AC-7).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/widgets/status_chip.dart';
+import 'package:repara/features/demands/application/demands_providers.dart';
+import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
+import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/mudanca_status.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/failures/repara_failure.dart';
+import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/presentation/widgets/demand_sheet.dart';
 
 import '../../../../helpers/test_screen.dart';
@@ -37,15 +47,17 @@ DemandaProxima _demanda({
   StatusDemanda status = StatusDemanda.emAndamento,
   String? protocolo = 'SMMU 2026/018734',
   List<MudancaStatus>? historico,
+  bool semEndereco = false,
+  double distancia = 100,
 }) {
   final criadoEm = _agora.subtract(Duration(days: idadeDias));
   return DemandaProxima(
     id: id,
     categoria: categoria,
     tituloExibicao: 'Título',
-    enderecoFormatado: 'Local de demonstração',
+    enderecoFormatado: semEndereco ? null : 'Local de demonstração',
     relatos: relatos,
-    distanciaMetros: 100,
+    distanciaMetros: distancia,
     status: status,
     posicaoMapa: const Coordenada(latitude: -30.03, longitude: -51.23),
     criadoEm: criadoEm,
@@ -63,28 +75,68 @@ DemandaProxima _demanda({
   );
 }
 
+class _MockRepository extends Mock implements ReparaRepository {}
+
+/// Detalhe coerente com a demanda da lista (histórico e protocolo).
+DemandaDetalhe _detalheDe(DemandaProxima d) => DemandaDetalhe(
+  id: d.id,
+  categoria: d.categoria,
+  status: d.status,
+  relatos: d.relatos,
+  posicao: d.posicaoMapa,
+  criadoEm: d.criadoEm,
+  numeroProtocolo: d.numeroProtocolo,
+  historico: d.historico,
+);
+
+/// Repositório cujo `demandaDetalhe` devolve [detalhe] (padrão: o da demanda
+/// do próprio [sheet]).
+ReparaRepository _repositorio(Widget sheet, DemandaDetalhe? detalhe) {
+  final repo = _MockRepository();
+  final alvo =
+      detalhe ?? (sheet is DemandSheet ? _detalheDe(sheet.demanda) : null);
+  when(() => repo.demandaDetalhe(any())).thenAnswer(
+    (_) async => alvo ?? (throw StateError('sem detalhe para este teste')),
+  );
+  return repo;
+}
+
 Future<void> _pump(
   WidgetTester tester,
   Widget sheet, {
   Size size = kPhoneScreen,
   double textScale = 1.0,
   bool disableAnimations = false,
+  DemandaDetalhe? detalhe,
+  ReparaRepository? repositorio,
+  bool aguardar = true,
 }) async {
   useTestScreen(tester, size: size, textScale: textScale);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: AppTheme.light,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(disableAnimations: disableAnimations),
-        child: child!,
-      ),
-      home: Scaffold(
-        body: Align(alignment: Alignment.bottomCenter, child: sheet),
+    ProviderScope(
+      overrides: [
+        reparaRepositoryProvider.overrideWithValue(
+          repositorio ?? _repositorio(sheet, detalhe),
+        ),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(disableAnimations: disableAnimations),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Align(alignment: Alignment.bottomCenter, child: sheet),
+        ),
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (aguardar) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }
 
 DemandSheet _ficha(
@@ -254,7 +306,7 @@ void main() {
       tester,
     ) async {
       final d = _demanda();
-      final entradas = DemandSheet.entradasDaLinhaDoTempo(d);
+      final entradas = DemandSheet.entradasDaLinhaDoTempo(_detalheDe(d));
       expect(entradas.map((e) => e.statusNovo), [
         StatusDemanda.emAndamento,
         StatusDemanda.aberta,
@@ -282,6 +334,221 @@ void main() {
         findsOne,
       );
       expect(_em(DemandSheet.protocoloKey, 'Ainda não emitido'), findsOne);
+    });
+  });
+
+  group('local (Q2)', () {
+    testWidgets('sem endereço: "Local aproximado · N m", sem inventar', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(
+        tester,
+        _ficha(_demanda(semEndereco: true, distancia: 342.6)),
+      );
+
+      expect(find.text('Local aproximado · 343 m'), findsOneWidget);
+      expect(find.text('Local de demonstração'), findsNothing);
+      expect(
+        find.bySemanticsLabel(
+          'Demanda: Buraco na Via, Local aproximado · 343 m',
+        ),
+        findsOneWidget,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('com endereço: mostra o endereço', (tester) async {
+      await _pump(tester, _ficha(_demanda(distancia: 342.6)));
+
+      expect(find.text('Local de demonstração'), findsOneWidget);
+      expect(find.textContaining('Local aproximado'), findsNothing);
+    });
+  });
+
+  group('detalhe: loading, erro e sucesso (AC-17)', () {
+    testWidgets('loading: indicador e nada de histórico nem protocolo', (
+      tester,
+    ) async {
+      final gate = Completer<DemandaDetalhe>();
+      final repo = _MockRepository();
+      when(() => repo.demandaDetalhe('d-1')).thenAnswer((_) => gate.future);
+      await _pump(
+        tester,
+        _ficha(_demanda()),
+        repositorio: repo,
+        aguardar: false,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(DemandSheet.carregandoKey), findsOneWidget);
+      expect(find.byKey(DemandSheet.linhaDoTempoKey), findsNothing);
+      expect(find.byKey(DemandSheet.protocoloKey), findsNothing);
+      // O que vem da lista já aparece.
+      expect(find.text('Buraco na Via'), findsOneWidget);
+      expect(find.byKey(DemandSheet.tambemViKey), findsOneWidget);
+      verify(() => repo.demandaDetalhe('d-1')).called(1);
+
+      gate.complete(_detalheDe(_demanda()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(DemandSheet.carregandoKey), findsNothing);
+      expect(find.byKey(DemandSheet.linhaDoTempoKey), findsOneWidget);
+    });
+
+    testWidgets('sucesso: histórico e protocolo vêm do detalhe', (
+      tester,
+    ) async {
+      // A lista não sabe nada; o detalhe traz histórico e protocolo.
+      final lista = _demanda(protocolo: null, historico: const []);
+      final detalhe = DemandaDetalhe(
+        id: 'd-1',
+        categoria: _buraco,
+        status: StatusDemanda.resolvida,
+        relatos: 7,
+        posicao: const Coordenada(latitude: -30.03, longitude: -51.23),
+        criadoEm: DateTime(2026, 11, 1),
+        numeroProtocolo: 'SMMU 2026/000123',
+        historico: [
+          MudancaStatus(
+            statusNovo: StatusDemanda.aberta,
+            alteradoEm: DateTime(2026, 11, 1),
+          ),
+          MudancaStatus(
+            statusAnterior: StatusDemanda.aberta,
+            statusNovo: StatusDemanda.resolvida,
+            alteradoEm: DateTime(2026, 11, 9),
+          ),
+        ],
+      );
+      await _pump(tester, _ficha(lista), detalhe: detalhe);
+
+      expect(_em(DemandSheet.protocoloKey, 'SMMU 2026/000123'), findsOne);
+      expect(_em(DemandSheet.linhaDoTempoKey, 'Resolvida'), findsOneWidget);
+      expect(_em(DemandSheet.linhaDoTempoKey, '09 nov'), findsOneWidget);
+      expect(_em(DemandSheet.linhaDoTempoKey, 'Aberta'), findsOneWidget);
+      expect(_em(DemandSheet.linhaDoTempoKey, '01 nov'), findsOneWidget);
+    });
+
+    testWidgets('sucesso sem protocolo: "Ainda não emitido"', (tester) async {
+      await _pump(tester, _ficha(_demanda(protocolo: null)));
+
+      expect(_em(DemandSheet.protocoloKey, 'Ainda não emitido'), findsOne);
+    });
+
+    testWidgets('status desconhecido (nulo) sem histórico: sem passos, sem '
+        'falha', (tester) async {
+      final detalhe = DemandaDetalhe(
+        id: 'd-1',
+        categoria: _buraco,
+        relatos: 7,
+        posicao: const Coordenada(latitude: -30.03, longitude: -51.23),
+        criadoEm: DateTime(2026, 11, 1),
+        historico: const [],
+      );
+      await _pump(tester, _ficha(_demanda()), detalhe: detalhe);
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(DemandSheet.linhaDoTempoKey), findsOneWidget);
+      expect(find.byKey(const ValueKey('demand-sheet-step-0')), findsNothing);
+      expect(_em(DemandSheet.protocoloKey, 'Ainda não emitido'), findsOne);
+    });
+
+    testWidgets('erro: mensagem do app e "Tentar novamente" busca de novo', (
+      tester,
+    ) async {
+      final repo = _MockRepository();
+      var chamadas = 0;
+      when(() => repo.demandaDetalhe('d-1')).thenAnswer((_) async {
+        chamadas++;
+        if (chamadas == 1) {
+          throw const ReparaFailure.semConexao(
+            message: 'Sem conexão. Verifique a internet e tente novamente.',
+          );
+        }
+        return _detalheDe(_demanda());
+      });
+      await _pump(tester, _ficha(_demanda()), repositorio: repo);
+
+      expect(find.byKey(DemandSheet.erroKey), findsOneWidget);
+      expect(
+        find.text('Sem conexão. Verifique a internet e tente novamente.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(DemandSheet.linhaDoTempoKey), findsNothing);
+      expect(find.byKey(DemandSheet.indisponivelKey), findsNothing);
+
+      await tester.ensureVisible(find.byKey(DemandSheet.tentarNovamenteKey));
+      await tester.tap(find.byKey(DemandSheet.tentarNovamenteKey));
+      await tester.pumpAndSettle();
+
+      expect(chamadas, 2);
+      expect(find.byKey(DemandSheet.erroKey), findsNothing);
+      expect(find.byKey(DemandSheet.linhaDoTempoKey), findsOneWidget);
+    });
+
+    testWidgets('erro que não é ReparaFailure: texto genérico, sem expor a '
+        'exceção', (tester) async {
+      final repo = _MockRepository();
+      when(() => repo.demandaDetalhe('d-1'))
+          .thenAnswer((_) async => throw StateError('segredo interno'));
+      await _pump(tester, _ficha(_demanda()), repositorio: repo);
+
+      expect(find.text(DemandSheet.erroGenerico), findsOneWidget);
+      expect(find.textContaining('segredo'), findsNothing);
+      expect(find.byKey(DemandSheet.tentarNovamenteKey), findsOneWidget);
+    });
+
+    testWidgets('404: "Esta demanda não está mais disponível", sem retry', (
+      tester,
+    ) async {
+      final repo = _MockRepository();
+      when(() => repo.demandaDetalhe('d-1')).thenAnswer(
+        (_) async => throw const ReparaFailure.naoEncontrado(
+          message: 'texto do servidor que não deve aparecer',
+        ),
+      );
+      await _pump(tester, _ficha(_demanda()), repositorio: repo);
+
+      expect(
+        find.text('Esta demanda não está mais disponível'),
+        findsOneWidget,
+      );
+      expect(find.byKey(DemandSheet.indisponivelKey), findsOneWidget);
+      expect(find.byKey(DemandSheet.tentarNovamenteKey), findsNothing);
+      expect(find.textContaining('servidor'), findsNothing);
+      expect(find.byKey(DemandSheet.linhaDoTempoKey), findsNothing);
+    });
+
+    testWidgets('com o mock: demanda das fixtures traz histórico e protocolo; '
+        'id desconhecido vira 404; cenário error vira erro', (tester) async {
+      final mock = MockReparaRepository(defaultDelay: Duration.zero);
+      final conhecida = (await mock.demandasProximas(
+        centro: const Coordenada(latitude: -30.0277, longitude: -51.2287),
+      )).firstWhere((d) => d.numeroProtocolo != null);
+      await _pump(tester, _ficha(conhecida), repositorio: mock);
+      expect(
+        _em(DemandSheet.protocoloKey, conhecida.numeroProtocolo!),
+        findsOne,
+      );
+      expect(find.byKey(DemandSheet.linhaDoTempoKey), findsOneWidget);
+
+      await _pump(
+        tester,
+        _ficha(_demanda(id: 'nao-existe')),
+        repositorio: mock,
+      );
+      expect(find.byKey(DemandSheet.indisponivelKey), findsOneWidget);
+
+      await _pump(
+        tester,
+        _ficha(conhecida),
+        repositorio: MockReparaRepository(
+          scenario: MockScenario.error,
+          defaultDelay: Duration.zero,
+        ),
+      );
+      expect(find.byKey(DemandSheet.erroKey), findsOneWidget);
+      expect(find.byKey(DemandSheet.tentarNovamenteKey), findsOneWidget);
     });
   });
 
@@ -356,17 +623,22 @@ void main() {
       tester,
     ) async {
       useTestScreen(tester);
+      final ficha = _ficha(_demanda());
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: _ficha(_demanda()),
+        ProviderScope(
+          overrides: [
+            reparaRepositoryProvider.overrideWithValue(
+              _repositorio(ficha, null),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Align(alignment: Alignment.bottomCenter, child: ficha),
             ),
           ),
         ),
@@ -384,13 +656,18 @@ void main() {
       tester,
     ) async {
       useTestScreen(tester);
+      final ficha = _ficha(_demanda());
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light,
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: _ficha(_demanda()),
+        ProviderScope(
+          overrides: [
+            reparaRepositoryProvider.overrideWithValue(
+              _repositorio(ficha, null),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: Align(alignment: Alignment.bottomCenter, child: ficha),
             ),
           ),
         ),

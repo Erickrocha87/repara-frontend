@@ -1,10 +1,12 @@
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 
 /// Contrato do repositório principal do Repara.
 ///
@@ -18,6 +20,13 @@ abstract interface class ReparaRepository {
     required Coordenada centro,
     double raioMetros = 2000,
   });
+
+  /// Detalhe da demanda [id]: histórico de status, protocolo da prefeitura,
+  /// relatos e posição arredondada (ficha do mapa).
+  ///
+  /// Demanda inexistente ou indisponível: `ReparaFailure.naoEncontrado`.
+  /// Outras falhas: [ReparaFailure].
+  Future<DemandaDetalhe> demandaDetalhe(String id);
 
   /// Retorna todas as categorias de ocorrência disponíveis.
   ///
@@ -37,17 +46,30 @@ abstract interface class ReparaRepository {
 
   /// Registra uma ocorrência a partir do [draft].
   ///
-  /// Com [demandaExistenteId], o relato é somado a essa demanda; sem ele,
-  /// abre uma nova. Lança [ReparaFailure] em caso de falha.
+  /// [chaveIdempotencia] identifica esta submissão do usuário: a mesma chave é
+  /// reutilizada em toda nova tentativa do mesmo rascunho (o servidor responde
+  /// com o resultado já guardado em vez de duplicar). Nunca é logada.
+  ///
+  /// [demandaExistenteId] só existe no mock (somar a uma demanda); o backend
+  /// real não recebe esse dado. Sem ele abre uma nova. Lança [ReparaFailure]
+  /// em caso de falha.
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   });
 
-  /// Acompanhamento da ocorrência de [codigo] (código de protocolo).
+  /// Acompanhamento da ocorrência de [codigo] (código de rastreio canônico).
   ///
-  /// UNKNOWN do backend: etapas, fila e órgão; o mock devolve valores de
-  /// demonstração. Código desconhecido ou falha: [ReparaFailure] (a resposta
-  /// para código inexistente é uniforme, ADR-004).
+  /// Código desconhecido ou falha: [ReparaFailure] (a resposta para código
+  /// inexistente é uniforme, ADR-004).
   Future<AcompanhamentoDemanda> acompanhamento(String codigo);
+
+  /// Uma página das ocorrências do chamador (`GET /me/ocorrencias`), da mais
+  /// recente para a mais antiga. [cursor] é o `proximoCursor` da página
+  /// anterior, opaco e sem alteração; sem ele devolve a primeira página.
+  ///
+  /// Um [cursor] inválido é `ReparaFailure.requisicaoInvalida`. Lança
+  /// [ReparaFailure] em caso de falha.
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor});
 }

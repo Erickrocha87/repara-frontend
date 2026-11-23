@@ -23,21 +23,20 @@ import 'package:repara/features/tracking/presentation/widgets/protocol_timeline.
 /// Tela 06 do fluxo: Acompanhamento de um protocolo.
 ///
 /// Abre em tela cheia (sem a bottom nav) pela rota `/protocolos/:codigo`.
-/// Mostra o código do protocolo com "Copiar código", o card da demanda com as
-/// métricas (relatos, dias em aberto e "#N na fila") e a timeline de etapas.
+/// Mostra o código do protocolo com "Copiar código", o card do registro
+/// (categoria, situação, número do protocolo e datas) e a timeline de etapas
+/// derivada dos status do backend (sem fila nem órgão).
 ///
-/// - Tudo o que o mock inventa (fila, etapa Confirmada, órgão e datas) vem sem
-///   selo visual; a fila some quando a demanda está resolvida.
-/// - Estados: carregando (skeleton com semântica), erro curado com "Tentar
-///   novamente" (invalida o provider; só a mensagem de `ReparaFailure` é
-///   exibida) e sucesso. Código desconhecido é um erro curado como os outros.
-/// - "Ver no mapa" abre a aba Mapa (`go`) e, se a demanda do protocolo estiver
-///   na lista já carregada do mapa, a seleciona; a seleção abre a ficha da
-///   demanda no mapa, como o toque no pino (AC-15). LIMITAÇÃO: a lista do mapa e o
-///   registro do acompanhamento vêm de mocks separados; só demandas que o mock
-///   do acompanhamento reaproveitou das fixtures (relato somado a uma demanda
-///   existente) coincidem. Sem coincidência (ou com o mapa ainda não carregado)
-///   o mapa só é aberto, sem selecionar nada.
+/// - Estados: carregando (skeleton com semântica), erro curado (só a mensagem
+///   de `ReparaFailure` é exibida) e sucesso. "Tentar novamente" só existe
+///   quando repetir faz sentido: um código desconhecido e o limite de
+///   requisições (429) não o oferecem, para não acelerar o bloqueio do
+///   servidor.
+/// - "Ver no mapa" só aparece quando o acompanhamento traz a demanda (a
+///   consulta real não traz; só o mock). Abre a aba Mapa (`go`) e, se a
+///   demanda estiver na lista já carregada do mapa, a seleciona; a seleção
+///   abre a ficha da demanda no mapa, como o toque no pino (AC-15). Sem
+///   coincidência (ou com o mapa ainda não carregado) o mapa só é aberto.
 /// - Privacidade: o código só vai ao clipboard por ação explícita; nada é
 ///   logado.
 class ProtocolDetailPage extends ConsumerWidget {
@@ -104,14 +103,25 @@ class ProtocolDetailPage extends ConsumerWidget {
                       ? error.message
                       : genericError,
                   isRetrying: async.isLoading,
-                  onRetry: () => ref.invalidate(acompanhamentoProvider(codigo)),
+                  // Sem "Tentar novamente" quando repetir só piora: um código
+                  // desconhecido conta para o bloqueio do servidor (5 falhas)
+                  // e o limite de requisições manda esperar.
+                  onRetry:
+                      error is ReparaFailure &&
+                          (error.ehNaoEncontrado || error.ehLimiteExcedido)
+                      ? null
+                      : () => ref.invalidate(acompanhamentoProvider(codigo)),
                 ),
-                data: (acompanhamento) => _Content(
-                  codigo: codigo,
-                  acompanhamento: acompanhamento,
-                  onVerNoMapa: () =>
-                      _verNoMapa(context, ref, acompanhamento.demandaId),
-                ),
+                data: (acompanhamento) {
+                  final demandaId = acompanhamento.demandaId;
+                  return _Content(
+                    codigo: codigo,
+                    acompanhamento: acompanhamento,
+                    onVerNoMapa: demandaId == null
+                        ? null
+                        : () => _verNoMapa(context, ref, demandaId),
+                  );
+                },
               ),
             ),
           ],
@@ -155,7 +165,9 @@ class _Content extends StatelessWidget {
 
   final String codigo;
   final AcompanhamentoDemanda acompanhamento;
-  final VoidCallback onVerNoMapa;
+
+  /// Nulo quando a consulta não informa a demanda: sem "Ver no mapa".
+  final VoidCallback? onVerNoMapa;
 
   @override
   Widget build(BuildContext context) {
@@ -182,7 +194,7 @@ class _Content extends StatelessWidget {
                   label: rotuloSemanticoCodigo(codigo),
                   excludeSemantics: true,
                   child: SelectableText(
-                    codigo,
+                    formatarCodigo(codigo),
                     key: ProtocolDetailPage.codeKey,
                     style: ReparaTypography.h2.copyWith(
                       color: ReparaColors.brandInk,
@@ -220,22 +232,21 @@ class _Content extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: ReparaSpacing.md),
-                ProtocolTimeline(
-                  passos: acompanhamento.timeline,
-                  etapaAtual: acompanhamento.etapaAtual,
-                ),
+                ProtocolTimeline(passos: acompanhamento.passos),
               ],
             ),
           ),
-          const SizedBox(height: ReparaSpacing.md),
-          PrimaryButton(
-            key: ProtocolDetailPage.mapKey,
-            variant: PrimaryButtonVariant.outline,
-            label: ProtocolDetailPage.mapLabel,
-            icon: Icons.map_outlined,
-            expand: true,
-            onPressed: onVerNoMapa,
-          ),
+          if (onVerNoMapa case final verNoMapa?) ...[
+            const SizedBox(height: ReparaSpacing.md),
+            PrimaryButton(
+              key: ProtocolDetailPage.mapKey,
+              variant: PrimaryButtonVariant.outline,
+              label: ProtocolDetailPage.mapLabel,
+              icon: Icons.map_outlined,
+              expand: true,
+              onPressed: verNoMapa,
+            ),
+          ],
         ],
       ),
     );

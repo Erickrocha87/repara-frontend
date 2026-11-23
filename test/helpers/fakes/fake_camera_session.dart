@@ -2,12 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:repara/features/report/data/camera_session.dart';
 
+import '../fotos_para_testes.dart';
+
 /// [CameraSession] fake: o teste escolhe o estado final da inicialização.
 class FakeCameraSession implements CameraSession {
   FakeCameraSession({
     this.estadoAposInicializar = const CameraPronta(),
     Uint8List? bytesCapturados,
-  }) : bytesCapturados = bytesCapturados ?? Uint8List.fromList(<int>[1, 2, 3]);
+  }) : bytesCapturados = bytesCapturados ?? jpegParaTestes(1);
 
   /// Estado assumido quando [inicializar] termina.
   CameraState estadoAposInicializar;

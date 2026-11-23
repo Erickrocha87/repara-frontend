@@ -9,6 +9,7 @@ import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
@@ -20,6 +21,7 @@ import 'package:repara/features/report/data/location_service.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 
 import '../../../helpers/fakes/fake_location_service.dart';
 
@@ -799,6 +801,10 @@ class _RecordingRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() async => kFixturesCategorias;
 
   @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError();
+
+  @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(
     NovaOcorrenciaDraft draft,
   ) => throw UnimplementedError('não usado neste teste');
@@ -806,10 +812,15 @@ class _RecordingRepository implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) => throw UnimplementedError('não usado neste teste');
 
   @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
       throw UnimplementedError('não usado neste teste');
 }

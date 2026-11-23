@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
@@ -8,8 +9,11 @@ import 'package:repara/core/formatting/data_hora.dart';
 import 'package:repara/core/formatting/plural.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/status_chip.dart';
+import 'package:repara/features/demands/application/demands_providers.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/mudanca_status.dart';
+import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/map/presentation/widgets/category_icon.dart';
 
 /// Ficha da demanda selecionada (design m03): sheet com raio 28 no topo, com
@@ -20,13 +24,16 @@ import 'package:repara/features/map/presentation/widgets/category_icon.dart';
 ///
 /// Só apresenta: quem a monta (a `MapPage`) decide quando abrir, o que
 /// "Fechar" limpa e o que "Também vi" faz. Os dados são do mock, sem selo
-/// visual; o endereço é o `enderecoFormatado` da demanda, sem geocodificação.
+/// visual; o endereço é o `enderecoFormatado` da demanda, sem geocodificação, ou
+/// "Local aproximado · N m" quando não há (Q2). Histórico e protocolo vêm do
+/// detalhe (`demandaDetalheProvider`), com loading, erro e "Tentar novamente";
+/// um 404 mostra "Esta demanda não está mais disponível" (AC-17).
 ///
 /// O conteúdo rola dentro de [maxHeight] (texto grande, tela baixa); o cabeçalho
 /// (alça e título) e o botão ficam fora do trecho que rola para o gesto de
 /// arrastar para baixo (AC-15) nunca brigar com a rolagem. A entrada anima, a
 /// menos que `MediaQuery.disableAnimations`.
-class DemandSheet extends StatelessWidget {
+class DemandSheet extends ConsumerWidget {
   const DemandSheet({
     required this.demanda,
     required this.agora,
@@ -43,8 +50,18 @@ class DemandSheet extends StatelessWidget {
   static const Key protocoloKey = ValueKey('demand-sheet-protocol');
   static const Key linhaDoTempoKey = ValueKey('demand-sheet-timeline');
   static const Key arrastarKey = ValueKey('demand-sheet-drag');
+  static const Key carregandoKey = ValueKey('demand-sheet-loading');
+  static const Key erroKey = ValueKey('demand-sheet-error');
+  static const Key indisponivelKey = ValueKey('demand-sheet-unavailable');
+  static const Key tentarNovamenteKey = ValueKey('demand-sheet-retry');
 
   static const String fecharRotulo = 'Fechar';
+  static const String carregandoRotulo = 'Carregando detalhes';
+  static const String tentarNovamenteRotulo = 'Tentar novamente';
+  static const String indisponivelRotulo =
+      'Esta demanda não está mais disponível';
+  static const String erroGenerico =
+      'Não foi possível carregar os detalhes da demanda.';
   static const String tambemViRotulo = 'Também vi este problema';
   static const String notaFotos = 'As fotos enviadas não ficam públicas.';
   static const String protocoloRotulo = 'Protocolo da prefeitura';
@@ -69,18 +86,28 @@ class DemandSheet extends StatelessWidget {
       ? ('Hoje', 'primeiro relato')
       : (pluralDias(dias), 'desde o primeiro relato');
 
+  /// Texto do local: o endereço, quando existe; senão a distância aproximada
+  /// (Q2), sem inventar endereço.
+  static String textoDoLocal(DemandaProxima d) =>
+      d.enderecoFormatado ??
+      'Local aproximado · ${d.distanciaMetros.round()} m';
+
   /// Mudanças de status da mais recente para a mais antiga; sem histórico, o
-  /// status atual desde a criação.
-  static List<MudancaStatus> entradasDaLinhaDoTempo(DemandaProxima d) {
+  /// status atual desde a criação (e nada, se o status é desconhecido).
+  static List<MudancaStatus> entradasDaLinhaDoTempo(DemandaDetalhe d) {
     if (d.historico.isEmpty) {
-      return [MudancaStatus(statusNovo: d.status, alteradoEm: d.criadoEm)];
+      final status = d.status;
+      if (status == null) return const [];
+      return [MudancaStatus(statusNovo: status, alteradoEm: d.criadoEm)];
     }
     return d.historico.reversed.toList(growable: false);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final d = demanda;
+    final local = textoDoLocal(d);
+    final detalhe = ref.watch(demandaDetalheProvider(d.id));
     final estilo = categoriaEstilo(d.categoria.codigo);
     final relatos = textoRelatos(d.relatos);
     final dias = textoDias(diasDesde(d.criadoEm, agora));
@@ -99,14 +126,14 @@ class DemandSheet extends StatelessWidget {
     );
 
     return _SheetFrame(
-      semanticLabel: 'Demanda: ${d.categoria.nome}, ${d.enderecoFormatado}',
+      semanticLabel: 'Demanda: ${d.categoria.nome}, $local',
       maxHeight: maxHeight,
       onFechar: onFechar,
       header: _CabecalhoDaFicha(
         codigo: d.categoria.codigo,
         estilo: estilo,
         titulo: d.categoria.nome,
-        endereco: d.enderecoFormatado,
+        endereco: local,
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -127,12 +154,28 @@ class DemandSheet extends StatelessWidget {
               ),
             ),
           const SizedBox(height: ReparaSpacing.lg),
-          _LinhaDoTempo(
-            key: linhaDoTempoKey,
-            entradas: entradasDaLinhaDoTempo(d),
+          ...detalhe.when(
+            loading: () => const [_Carregando()],
+            error: (erro, _) => [
+              if (erro is ReparaFailure && erro.ehNaoEncontrado)
+                const _Indisponivel()
+              else
+                _ErroNoDetalhe(
+                  mensagem: erro is ReparaFailure
+                      ? erro.message
+                      : DemandSheet.erroGenerico,
+                  onTentar: () => ref.invalidate(demandaDetalheProvider(d.id)),
+                ),
+            ],
+            data: (det) => [
+              _LinhaDoTempo(
+                key: linhaDoTempoKey,
+                entradas: entradasDaLinhaDoTempo(det),
+              ),
+              const SizedBox(height: ReparaSpacing.md),
+              _LinhaDoProtocolo(numero: det.numeroProtocolo),
+            ],
           ),
-          const SizedBox(height: ReparaSpacing.md),
-          _LinhaDoProtocolo(numero: d.numeroProtocolo),
           const SizedBox(height: ReparaSpacing.lg),
           PrimaryButton(
             key: tambemViKey,
@@ -694,6 +737,75 @@ class _Passo extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _Carregando extends StatelessWidget {
+  const _Carregando();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      key: DemandSheet.carregandoKey,
+      container: true,
+      label: DemandSheet.carregandoRotulo,
+      excludeSemantics: true,
+      child: const Padding(
+        padding: EdgeInsets.symmetric(vertical: ReparaSpacing.md),
+        child: Center(
+          child: SizedBox.square(
+            dimension: 24,
+            child: CircularProgressIndicator(strokeWidth: 3),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Indisponivel extends StatelessWidget {
+  const _Indisponivel();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: DemandSheet.indisponivelKey,
+      padding: const EdgeInsets.symmetric(vertical: ReparaSpacing.xs),
+      child: Text(
+        DemandSheet.indisponivelRotulo,
+        style: ReparaTypography.body.copyWith(color: ReparaColors.inkMuted),
+      ),
+    );
+  }
+}
+
+class _ErroNoDetalhe extends StatelessWidget {
+  const _ErroNoDetalhe({required this.mensagem, required this.onTentar});
+
+  final String mensagem;
+  final VoidCallback onTentar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: DemandSheet.erroKey,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          mensagem,
+          style: ReparaTypography.body.copyWith(color: ReparaColors.inkMuted),
+        ),
+        const SizedBox(height: ReparaSpacing.xs),
+        TextButton(
+          key: DemandSheet.tentarNovamenteKey,
+          onPressed: onTentar,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, ReparaSizes.minTouchTarget),
+          ),
+          child: const Text(DemandSheet.tentarNovamenteRotulo),
+        ),
+      ],
     );
   }
 }

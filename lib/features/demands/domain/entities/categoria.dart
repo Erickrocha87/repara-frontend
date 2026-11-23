@@ -1,16 +1,19 @@
-/// Categoria de ocorrência com raio de matching configurado no backend.
+/// Categoria de ocorrência.
+///
+/// O raio de matching é interno do backend e `GET /categorias` não o expõe:
+/// só o mock o preenche; na API real fica nulo.
 final class Categoria {
   const Categoria({
     required this.id,
     required this.codigo,
     required this.nome,
-    required this.raioMatchingMetros,
+    this.raioMatchingMetros,
   });
 
   final int id;
   final String codigo;
   final String nome;
-  final int raioMatchingMetros;
+  final int? raioMatchingMetros;
 
   @override
   bool operator ==(Object other) =>

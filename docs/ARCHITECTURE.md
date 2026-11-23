@@ -76,8 +76,9 @@ lib/
         pages/                    # capture, details, adjust_pin, similar_demands, success
         widgets/                  # capture_*, details_*, category_picker_sheet, similar_demand_card
     tracking/                     # acompanhamento de protocolo e "Meus protocolos"
-      domain/                     # AcompanhamentoDemanda (read model de demonstração)
-      application/                # MeusProtocolosController, tracking_providers
+      domain/                     # AcompanhamentoDemanda, StatusOcorrencia, etapas derivadas, OcorrenciaResumo
+      application/                # MeusRegistrosController (paginado por cursor; substituiu MeusProtocolosController), tracking_providers
+      # Camada HTTP: lib/core/api (ApiClient, falhas), lib/core/session (sessão de dispositivo), demands/data/http (HttpReparaRepository), ADR-007
       presentation/
         pages/                    # my_protocols_page, protocol_detail_page
         widgets/                  # protocol_summary_card, protocol_timeline

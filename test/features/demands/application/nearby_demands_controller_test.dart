@@ -11,6 +11,7 @@ import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
@@ -22,6 +23,7 @@ import 'package:repara/features/map/domain/map_region.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 
 import '../../../helpers/map_overrides.dart';
 
@@ -763,6 +765,10 @@ class _ControlledRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() async => kFixturesCategorias;
 
   @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError();
+
+  @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(
     NovaOcorrenciaDraft draft,
   ) => throw UnimplementedError('não usado neste teste');
@@ -770,11 +776,16 @@ class _ControlledRepository implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) => throw UnimplementedError('não usado neste teste');
 
   @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
       throw UnimplementedError('não usado neste teste');
 }
 
@@ -799,6 +810,10 @@ class _ThrowingRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() async => kFixturesCategorias;
 
   @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError();
+
+  @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(
     NovaOcorrenciaDraft draft,
   ) => throw UnimplementedError('não usado neste teste');
@@ -806,10 +821,15 @@ class _ThrowingRepository implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) => throw UnimplementedError('não usado neste teste');
 
   @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
       throw UnimplementedError('não usado neste teste');
 }

@@ -10,7 +10,7 @@ import 'package:repara/features/report/domain/origem_localizacao.dart';
 /// [toString] não as expõe.
 final class ReportDraftState {
   const ReportDraftState({
-    this.foto,
+    this.fotos = const <Uint8List>[],
     this.categoria,
     this.descricao = '',
     this.coordenada,
@@ -19,7 +19,9 @@ final class ReportDraftState {
     this.origemLocalizacao = OrigemLocalizacao.gps,
   });
 
-  final Uint8List? foto;
+  /// De 0 a 5 fotos (`maxFotosPorOcorrencia`) já validadas, na ordem de captura.
+  /// Quem troca a lista deve passar por `ReportDraftController`, que valida.
+  final List<Uint8List> fotos;
   final Categoria? categoria;
   final String descricao;
   final Coordenada? coordenada;
@@ -36,13 +38,13 @@ final class ReportDraftState {
   /// Cópia com os campos informados trocados; os demais são mantidos.
   ///
   /// Parâmetros nulos significam "manter", então não dá para limpar um campo
-  /// anulável passando `null`: use [removerFoto] para tirar a foto e
-  /// [removerLocalizacao] para tirar a localização inteira (coordenada, leitura
-  /// do GPS, precisão e origem, que volta ao padrão). A categoria só é limpa
-  /// por um [ReportDraftState] novo (descartar).
+  /// anulável passando `null`: use [removerLocalizacao] para tirar a
+  /// localização inteira (coordenada, leitura do GPS, precisão e origem, que
+  /// volta ao padrão). A lista [fotos] é trocada inteira (uma lista vazia a
+  /// esvazia). A categoria só é limpa por um [ReportDraftState] novo
+  /// (descartar).
   ReportDraftState copyWith({
-    Uint8List? foto,
-    bool removerFoto = false,
+    List<Uint8List>? fotos,
     Categoria? categoria,
     String? descricao,
     Coordenada? coordenada,
@@ -52,7 +54,7 @@ final class ReportDraftState {
     bool removerLocalizacao = false,
   }) {
     return ReportDraftState(
-      foto: removerFoto ? null : (foto ?? this.foto),
+      fotos: fotos == null ? this.fotos : List<Uint8List>.unmodifiable(fotos),
       categoria: categoria ?? this.categoria,
       descricao: descricao ?? this.descricao,
       coordenada: removerLocalizacao ? null : (coordenada ?? this.coordenada),
@@ -77,14 +79,17 @@ final class ReportDraftState {
   /// Verdadeiro se qualquer dado foi preenchido (AC-12: pede confirmação
   /// antes de descartar).
   bool get sujo =>
-      foto != null ||
+      fotos.isNotEmpty ||
       categoria != null ||
       descricao.isNotEmpty ||
       coordenada != null;
 
-  /// Foto, categoria, descrição não vazia e localização presentes.
+  bool get temFoto => fotos.isNotEmpty;
+
+  /// Ao menos uma foto, categoria, descrição não vazia e localização
+  /// presentes.
   bool get completo =>
-      foto != null &&
+      fotos.isNotEmpty &&
       categoria != null &&
       descricao.trim().isNotEmpty &&
       coordenada != null;
@@ -92,7 +97,7 @@ final class ReportDraftState {
   @override
   String toString() =>
       'ReportDraftState('
-      'temFoto: ${foto != null}, '
+      'fotos: ${fotos.length}, '
       'categoria: ${categoria?.codigo}, '
       'descricaoVazia: ${descricao.trim().isEmpty}, '
       'temLocalizacao: $temLocalizacao, '

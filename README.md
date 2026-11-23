@@ -1,75 +1,89 @@
-# Mobile Engineering Harness — Flutter + Dart + Java API
+# Repara
 
-Harness de engenharia para usar OpenCode com DeepSeek V4.1 Flash em projetos Flutter.
-O backend é uma aplicação Java externa; este repositório contém somente padrões e ferramentas do frontend.
+Aplicativo do cidadão para registrar problemas urbanos (buraco, esgoto, poste caído, dejeto). Este repositório é só o frontend Flutter; o backend é um app Spring separado (outro repositório).
 
-## O que vem incluído
+O cidadão vê um mapa com demandas próximas, registra uma ocorrência com 1 a 5 fotos, descrição e local, recebe um código de acompanhamento (`RPR-XXXX-XXXX`) e consulta o andamento. O acesso é anônimo (sessão de dispositivo); o vínculo com uma conta Google depende de configuração (ver abaixo). A interface é em pt-BR.
 
-- `AGENTS.md`: regras permanentes do projeto.
-- `.opencode/agents/`: orquestrador e especialistas.
-- `.opencode/skills/`: conhecimento operacional carregado sob demanda.
-- `opencode.json`: agente principal e permissões de delegação.
-- `analysis_options.yaml`: baseline de análise Dart.
-- `tool/quality.*`: quality gates locais (Bash e PowerShell).
-- `.github/workflows/flutter-quality.yml`: CI para Flutter.
-- `docs/`: arquitetura, contrato HTTP, Definition of Done e fluxo de trabalho.
+## Requisitos
 
-## Instalação
+- Flutter estável com Dart `^3.13.1` (ver `pubspec.yaml`). Alvos: Android e iOS (web e desktop não são alvos da captura).
+- Para o modo real: o backend rodando localmente (porta 8090) ou uma URL https.
 
-1. Faça backup/commit do projeto Flutter atual.
-2. Extraia este pacote na raiz do projeto Flutter. Mescle pastas existentes; não sobrescreva configurações próprias sem revisar.
-3. Ajuste `pubspec.yaml` conforme `docs/DEPENDENCIES.md`. O pacote não substitui seu `pubspec.yaml`.
-4. Execute `flutter pub get`.
-5. Execute `dart format .`.
-6. Execute `bash tool/quality.sh` (macOS/Linux/Git Bash) ou `pwsh -File tool/quality.ps1` (Windows).
-7. Abra OpenCode na raiz do projeto e confirme:
-   - `/connect` → DeepSeek → selecione `deepseek-flash` (nome atual do DeepSeek V4.1 Flash).
-   - `/agents` ou `opencode agent list` para verificar agentes disponíveis.
-   - Use `@orchestrator` ou deixe-o como agente padrão.
+## Como rodar
 
-## Modelo e API
+Instale as dependências:
 
-A configuração do modelo é feita pelo fluxo `/connect` do OpenCode, não por chave gravada no repositório.
-Nunca coloque API keys em `opencode.json`, `.env` versionado ou arquivos de skill.
-DeepSeek API usa atualmente o model ID `deepseek-flash`. Confira preço, limites e compatibilidade na documentação oficial antes de uso intensivo.
-
-## Modo mock (dados falsos)
-
-O backend ainda não existe, então o app roda por padrão em modo mock nos builds de
-desenvolvimento: `MOCK_MODE` assume `true` em debug/profile. O cenário de dados é
-escolhido em tempo de compilação com `--dart-define`:
-
-```bash
-flutter run                                        # success (padrão)
-flutter run --dart-define=MOCK_SCENARIO=empty      # lista vazia
-flutter run --dart-define=MOCK_SCENARIO=error      # erro
-flutter run --dart-define=MOCK_SCENARIO=slow      # lentidão
+```
+flutter pub get
 ```
 
-Cenário inválido falha na inicialização com mensagem listando os valores aceitos.
-Em release, `MOCK_MODE` é `false` por padrão e o app mostra uma tela de erro de
-configuração em vez de dados falsos; uma build de demonstração exige opt-in
-explícito com `--dart-define=MOCK_MODE=true` e não deve ser distribuída como
-produção. Implementação: `lib/core/config/app_config.dart`.
+Modo mock (padrão em debug sem `API_BASE_URL`; dados de demonstração, sem backend):
 
-## Primeiro uso sugerido
+```
+flutter run
+flutter run --dart-define=MOCK_SCENARIO=empty
+```
 
-Peça:
+Cenários aceitos: `success` (padrão), `empty`, `error`, `slow`.
 
-> @orchestrator Analise este projeto sem alterar arquivos. Identifique arquitetura atual, pontos de risco, comandos de validação disponíveis e proponha um plano de adoção incremental deste harness. Não invente endpoints da API Java.
+Modo real, emulador Android (o emulador enxerga a máquina em `10.0.2.2`):
 
-Depois de revisar o plano:
+```
+flutter run --dart-define=MOCK_MODE=false --dart-define=API_BASE_URL=http://10.0.2.2:8090
+```
 
-> @orchestrator Implemente somente a primeira etapa aprovada. Delegue implementação, revisão e QA. Não altere contratos de API sem evidência/documentação.
+Modo real, aparelho Android físico (o `adb reverse` faz o aparelho enxergar o backend local):
 
-## Princípios de segurança
+```
+adb reverse tcp:8090 tcp:8090
+flutter run --dart-define=MOCK_MODE=false --dart-define=API_BASE_URL=http://localhost:8090
+```
 
-- Agentes revisores são somente leitura.
-- Comandos destrutivos, deploy, publicação, push e alterações fora do workspace exigem aprovação humana.
-- Não compartilhar segredos com o modelo.
-- Nunca desabilitar testes ou enfraquecer regras para fazer o pipeline passar.
-- O harness é um sistema de apoio: revise diffs e aprove decisões sensíveis.
+Build de release com o backend (só `https`):
 
-## Importante
+```
+flutter build apk --release --dart-define=API_BASE_URL=https://api.exemplo.com.br
+```
 
-Este pacote é um baseline reutilizável, não conhece ainda os endpoints, autenticação, arquitetura ou convenções reais da sua aplicação Java. Preencha `docs/API_CONTRACT.md` com o contrato verdadeiro antes de implementar integrações.
+Build de demonstração em release (dados mock, não distribuir como produção):
+
+```
+flutter build apk --release --dart-define=MOCK_MODE=true
+```
+
+## Variáveis de compilação (`--dart-define`)
+
+Só em tempo de compilação, sem `.env`. Tudo o que vai no binário é público: nunca commite chaves.
+
+| Variável | Para que serve |
+|---|---|
+| `MOCK_MODE` | `true` usa dados mock; `false` usa o backend. Se definida, sempre prevalece. Sem ela: mock quando não é release e `API_BASE_URL` está vazio |
+| `API_BASE_URL` | Base do backend. Ignorada em mock. `http` só fora de release e só para `10.0.2.2`, `localhost` e `127.0.0.1`. Sem mock e sem ela, o app mostra uma tela de configuração em vez de abrir |
+| `GOOGLE_CLIENT_ID` | Client id Web do Google (opcional). Sem ele, o botão Google fica desabilitado |
+| `MOCK_SCENARIO` | Cenário do mock |
+| `MAP_TILE_KEY` | Chave do MapTiler para os tiles do mapa. Sem ela, usa tiles de demonstração do OpenStreetMap (não distribuir assim) |
+| `GEOCODING_KEY` | Chave da busca de endereços; usa `MAP_TILE_KEY` se faltar. Sem nenhuma chave, a busca fica oculta |
+
+## Qualidade
+
+```
+bash .claude/harness/quality.sh --skip build
+```
+
+Roda formatação (`dart format`), análise (`flutter analyze`) e testes (`flutter test`). Os comandos ficam em `.harness/quality.conf`. A suíte não faz requisição de rede: HTTP, câmera, GPS e mapa são simulados. O fluxo de ponta a ponta contra o backend real e a validação em aparelho ainda não foram executados (`docs/DEVICE_CHECKLIST.md`).
+
+## Estrutura
+
+- `lib/app/`: bootstrap, tema e rotas (go_router).
+- `lib/core/`: configuração (`config/`), cliente HTTP (`api/`), sessão de dispositivo (`session/`), formatação e widgets comuns.
+- `lib/features/<feature>/{domain,data,application,presentation}`: `demands`, `map`, `report`, `tracking`, `account`.
+- `test/`: espelha `lib/`.
+
+## Documentação
+
+- `docs/PROJECT_CONTEXT.md`: arquitetura, comandos, riscos e pendências.
+- `docs/DECISIONS.md`: decisões de arquitetura (ADR-007 cobre o cliente HTTP e a sessão).
+- `docs/API_CONTRACT.md`: fatos verificados do contrato com o backend.
+- `docs/specs/`: specs das mudanças (integração com o backend em `2026-11-22-integracao-frontend-backend.md`).
+- `docs/DEVICE_CHECKLIST.md`: verificações manuais em aparelho.
+- `docs/DEPENDENCIES.md`: dependências aprovadas e permissões.

@@ -6,6 +6,7 @@ import 'package:repara/app/app.dart';
 import 'package:repara/app/bootstrap.dart';
 import 'package:repara/app/configuration_error_app.dart';
 import 'package:repara/core/config/app_config.dart';
+import 'package:repara/core/config/app_config_providers.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 
@@ -65,7 +66,46 @@ void main() {
     expect(find.byType(ReparaApp), findsNothing);
     expect(find.text('Configuração inválida'), findsOneWidget);
     expect(find.textContaining('MOCK_MODE=true'), findsOneWidget);
-    expect(find.textContaining('não existe'), findsOneWidget);
+    expect(find.textContaining('API_BASE_URL'), findsOneWidget);
+  });
+
+  testWidgets('non-mock mode with API_BASE_URL boots the app with the config', (
+    WidgetTester tester,
+  ) async {
+    final config = AppConfig(
+      mockMode: false,
+      mockScenario: MockScenario.success,
+      apiBaseUrl: Uri.parse('https://api.exemplo.com.br'),
+    );
+    await _pumpRootApp(tester, buildRootAppFor(config));
+
+    expect(find.byType(ReparaApp), findsOneWidget);
+    expect(find.byType(ConfigurationErrorApp), findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReparaApp)),
+    );
+    expect(container.read(appConfigProvider), same(config));
+    await unmountApp(tester);
+  });
+
+  testWidgets('invalid API_BASE_URL renders the configuration error', (
+    WidgetTester tester,
+  ) async {
+    await _pumpRootApp(
+      tester,
+      buildRootAppFromConfig(
+        () => AppConfig.fromDefines(
+          mockMode: false,
+          scenarioName: 'success',
+          apiBaseUrl: 'http://api.exemplo.com.br',
+          release: true,
+        ),
+      ),
+    );
+
+    expect(find.byType(ConfigurationErrorApp), findsOneWidget);
+    expect(find.text(AppConfig.apiBaseUrlInvalidMessage), findsOneWidget);
+    expect(find.byType(ReparaApp), findsNothing);
   });
 
   // L-3: the bootstrap try/catch glue is exercised through the pure factory

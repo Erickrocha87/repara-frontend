@@ -1,5 +1,11 @@
 # Repara — Spec de implementação frontend
 
+> **SUPERSEDIDO EM PARTE (2026-11-22):** spec histórica do protótipo em mock, mantida sem reescrita.
+> Hoje o app tem cliente HTTP e sessão (ADR-007, `docs/specs/2026-11-22-integracao-frontend-backend.md`).
+> Não valem mais para o modo real: "o backend não existe", `REP-DEMO-NNNNNN`, "Refazer foto", foto única,
+> `MeusProtocolosController` (agora `MeusRegistrosController`), a etapa "Encaminhada" (o backend não a tem)
+> e a etapa Semelhantes (pulada no modo real). `docs/API_CONTRACT.md` é a fonte dos fatos de contrato.
+
 > **Versão:** 1.0 · **Data:** 2026-11-11 · **Status:** proposta para aprovação
 >
 > **Escopo desta spec:** cliente Flutter apenas. O backend Java ainda não existe; toda a

@@ -6,9 +6,13 @@ import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
+import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/etapas_acompanhamento.dart';
+import 'package:repara/features/tracking/domain/linha_do_tempo.dart';
 
 void main() {
   const local = Coordenada(latitude: -23.5505, longitude: -46.6333);
@@ -27,200 +31,157 @@ void main() {
     MockScenario scenario, {
     Duration slowDelay = Duration.zero,
     int primeiroNumero = 1,
+    int tamanhoPagina = 20,
   }) => MockReparaRepository(
     scenario: scenario,
     defaultDelay: Duration.zero,
     slowDelay: slowDelay,
     agora: () => agora,
     primeiroNumero: primeiroNumero,
+    tamanhoPagina: tamanhoPagina,
+  );
+
+  // Chave nova a cada chamada (envios distintos).
+  var proximaChave = 0;
+  Future<ResultadoEnvio> registrar(
+    MockReparaRepository r,
+    NovaOcorrenciaDraft d, {
+    String? demandaExistenteId,
+  }) => r.registrarOcorrencia(
+    d,
+    chaveIdempotencia: 'chave-${proximaChave++}',
+    demandaExistenteId: demandaExistenteId,
   );
 
   setUp(() => agora = inicio);
 
-  group('código conhecido', () {
-    test('ocorrência nova: aberta, 1 relato, 0 dias', () async {
+  group('acompanhamento de código conhecido', () {
+    test('ocorrência nova: NOVA_DEMANDA, demanda aberta, minha', () async {
       final r = repo(MockScenario.success);
-      final envio = await r.registrarOcorrencia(draft());
+      final envio = await registrar(r, draft());
 
       final a = await r.acompanhamento(envio.codigoRastreio);
 
       expect(a.codigo, envio.codigoRastreio);
       expect(a.demandaId, envio.demandaId);
       expect(a.categoria, buraco);
-      expect(a.status, StatusDemanda.aberta);
-      expect(a.etapaAtual, EtapaAcompanhamento.aberta);
-      expect(a.relatos, 1);
-      expect(a.diasEmAberto, 0);
-      expect(a.criadaEm, inicio);
-    });
-
-    test('somado a existente: mostra a demanda existente (A-3)', () async {
-      final r = repo(MockScenario.success);
-      final semelhantes = await r.demandasSemelhantes(draft());
-      final alvo = semelhantes.first; // demo-sim-001: 3 relatos, 2 dias
-      final envio = await r.registrarOcorrencia(
-        draft(),
-        demandaExistenteId: alvo.id,
-      );
-
-      final a = await r.acompanhamento(envio.codigoRastreio);
-
-      expect(a.demandaId, alvo.id);
-      expect(a.relatos, alvo.relatos + 1);
-      expect(a.diasEmAberto, alvo.criadaHaDias);
-      expect(a.criadaEm, inicio.subtract(Duration(days: alvo.criadaHaDias)));
-      expect(a.etapaAtual, EtapaAcompanhamento.confirmada);
-      expect(a.status, StatusDemanda.aberta);
+      expect(a.statusOcorrencia, StatusOcorrencia.novaDemanda);
+      expect(a.statusDemanda, StatusDemanda.aberta);
+      expect(a.etapa, TipoEtapa.demandaAberta);
+      expect(a.criadoEm, inicio);
+      expect(a.minha, isTrue);
+      expect(a.numeroProtocolo, isNull);
     });
 
     test(
-      'demanda de fixture (14 dias) está encaminhada = emAndamento',
+      'somado a existente: ASSOCIADA e etapa Somado a uma demanda',
       () async {
         final r = repo(MockScenario.success);
-        final d001 = kFixturesDemandas.first;
-        final semelhantes = await r.demandasSemelhantes(
-          NovaOcorrenciaDraft(
-            categoria: d001.categoria,
-            localizacao: d001.posicaoMapa,
-            descricao: 'texto livre',
-            criadoEm: inicio,
-          ),
-        );
-        final fixture = semelhantes.firstWhere((s) => s.id == d001.id);
-        final envio = await r.registrarOcorrencia(
-          NovaOcorrenciaDraft(
-            categoria: d001.categoria,
-            localizacao: d001.posicaoMapa,
-            descricao: 'texto livre',
-            criadoEm: inicio,
-          ),
-          demandaExistenteId: fixture.id,
-        );
+        final semelhantes = await r.demandasSemelhantes(draft());
+        final alvo = semelhantes.first;
+        final envio = await registrar(r, draft(), demandaExistenteId: alvo.id);
 
         final a = await r.acompanhamento(envio.codigoRastreio);
 
-        expect(a.diasEmAberto, 14);
-        expect(a.etapaAtual, EtapaAcompanhamento.encaminhada);
-        expect(a.status, StatusDemanda.emAndamento);
+        expect(a.demandaId, alvo.id);
+        expect(a.statusOcorrencia, StatusOcorrencia.associada);
+        expect(a.etapa, TipoEtapa.somadoADemanda);
+        expect(a.statusDemanda, StatusDemanda.aberta);
       },
     );
 
     test('é determinístico: duas consultas dão o mesmo resultado', () async {
       final r = repo(MockScenario.success);
-      final envio = await r.registrarOcorrencia(draft());
+      final envio = await registrar(r, draft());
 
       final a = await r.acompanhamento(envio.codigoRastreio);
       final b = await r.acompanhamento(envio.codigoRastreio);
 
-      expect(b.posicaoNaFila, a.posicaoNaFila);
-      expect(b.etapaAtual, a.etapaAtual);
-      expect(b.diasEmAberto, a.diasEmAberto);
+      expect(b.etapa, a.etapa);
+      expect(b.statusDemanda, a.statusDemanda);
+      expect(b.passos.length, a.passos.length);
     });
 
-    test('posicaoNaFila deriva do número do código, de 1 a 9', () async {
-      final r = repo(MockScenario.success);
-      final posicoes = <int>[];
-      for (var i = 0; i < 10; i++) {
-        final envio = await r.registrarOcorrencia(draft());
-        posicoes.add(
-          (await r.acompanhamento(envio.codigoRastreio)).posicaoNaFila,
-        );
-      }
-      // Números 1..10 -> (n % 9) + 1.
-      expect(posicoes, [2, 3, 4, 5, 6, 7, 8, 9, 1, 2]);
+    test('scenario empty também acompanha', () async {
+      final r = repo(MockScenario.empty);
+      final envio = await registrar(r, draft());
+      final a = await r.acompanhamento(envio.codigoRastreio);
+      expect(a.codigo, envio.codigoRastreio);
     });
-
-    test(
-      'scenario empty também acompanha (só a lista de próximas some)',
-      () async {
-        final r = repo(MockScenario.empty);
-        final envio = await r.registrarOcorrencia(draft());
-        final a = await r.acompanhamento(envio.codigoRastreio);
-        expect(a.codigo, envio.codigoRastreio);
-      },
-    );
   });
 
-  group('dias em aberto e etapas (relógio injetado)', () {
+  group('status pelos dias em aberto (relógio injetado)', () {
     Future<AcompanhamentoDemanda> comDias(int dias) async {
       agora = inicio;
       final r = repo(MockScenario.success);
-      final envio = await r.registrarOcorrencia(draft());
+      final envio = await registrar(r, draft());
       agora = inicio.add(Duration(days: dias, hours: 3));
       return r.acompanhamento(envio.codigoRastreio);
     }
 
-    test('0 dia é aberta; só a primeira etapa foi alcançada', () async {
-      final a = await comDias(0);
-      expect(a.diasEmAberto, 0);
-      expect(a.etapaAtual, EtapaAcompanhamento.aberta);
-      expect(a.timeline.map((p) => p.alcancada), [true, false, false, false]);
+    test('menos de 7 dias é ABERTA', () async {
+      final a = await comDias(6);
+      expect(a.statusDemanda, StatusDemanda.aberta);
+      expect(a.etapa, TipoEtapa.demandaAberta);
     });
 
-    test('1 dia é confirmada', () async {
-      final a = await comDias(1);
-      expect(a.diasEmAberto, 1);
-      expect(a.etapaAtual, EtapaAcompanhamento.confirmada);
-      expect(a.status, StatusDemanda.aberta);
-    });
-
-    test('6 dias ainda é confirmada; 7 é encaminhada', () async {
-      expect((await comDias(6)).etapaAtual, EtapaAcompanhamento.confirmada);
+    test('7 dias é EM_ANDAMENTO, com o evento na linha do tempo', () async {
       final a = await comDias(7);
-      expect(a.etapaAtual, EtapaAcompanhamento.encaminhada);
-      expect(a.status, StatusDemanda.emAndamento);
+      expect(a.statusDemanda, StatusDemanda.emAndamento);
+      expect(a.etapa, TipoEtapa.emAndamento);
+      expect(
+        a.linhaDoTempo.map((e) => e.tipo),
+        contains(TipoEventoLinhaDoTempo.emAndamento),
+      );
     });
 
-    test('29 dias é encaminhada; 30 é resolvida', () async {
-      expect((await comDias(29)).etapaAtual, EtapaAcompanhamento.encaminhada);
+    test('30 dias é RESOLVIDA e todas as etapas estão alcançadas', () async {
       final a = await comDias(30);
-      expect(a.etapaAtual, EtapaAcompanhamento.resolvida);
-      expect(a.status, StatusDemanda.resolvida);
+      expect(a.statusDemanda, StatusDemanda.resolvida);
+      expect(a.passos.every((p) => p.alcancada), isTrue);
+      expect(a.passos.last.tipo, TipoEtapa.resolvida);
+      expect(a.passos.last.data, isNotNull);
     });
 
-    test('a timeline tem as 4 etapas em ordem, com datas e órgão só nas '
-        'alcançadas', () async {
-      final a = await comDias(8); // encaminhada
-      expect(a.timeline.map((p) => p.etapa), EtapaAcompanhamento.values);
-      expect(a.timeline.map((p) => p.alcancada), [true, true, true, false]);
-
-      expect(a.timeline[0].data, a.criadaEm);
-      expect(a.timeline[0].orgao, isNull);
-      expect(a.timeline[1].data, a.criadaEm.add(const Duration(days: 1)));
-      expect(a.timeline[1].orgao, isNotNull);
-      expect(a.timeline[2].data, a.criadaEm.add(const Duration(days: 7)));
-      expect(a.timeline[2].orgao, isNotNull);
-      expect(a.timeline[3].data, isNull);
-      expect(a.timeline[3].orgao, isNull);
+    test('nunca expõe fila, órgão ou "Encaminhada" nas etapas', () async {
+      final a = await comDias(8);
+      expect(a.passos.map((p) => p.tipo.name), isNot(contains('encaminhada')));
+      expect(a.toString(), isNot(contains('fila')));
     });
 
-    test('a timeline é imutável', () async {
+    test('a linha do tempo exposta é imutável', () async {
       final a = await comDias(0);
-      expect(() => a.timeline.add(a.timeline.first), throwsUnsupportedError);
+      expect(
+        () => a.linhaDoTempo.add(a.linhaDoTempo.first),
+        throwsUnsupportedError,
+      );
     });
   });
 
-  group('falhas', () {
-    test('código desconhecido vira ReparaFailure sem vazar o código', () async {
-      final r = repo(MockScenario.success);
-      await r.registrarOcorrencia(draft());
+  group('falhas do acompanhamento', () {
+    test(
+      'código desconhecido vira a falha curada, sem vazar o código',
+      () async {
+        final r = repo(MockScenario.success);
+        await registrar(r, draft());
 
-      await expectLater(
-        r.acompanhamento('REP-DEMO-999999'),
-        throwsA(
-          isA<ReparaFailure>().having(
-            (f) => f.message,
-            'message',
-            allOf(contains('protocolo'), isNot(contains('999999'))),
+        await expectLater(
+          r.acompanhamento('7K2MQ9XT'),
+          throwsA(
+            isA<ReparaFailure>().having(
+              (f) => f.message,
+              'message',
+              allOf(contains('protocolo'), isNot(contains('7K2MQ9XT'))),
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
 
     test('cenário error falha mesmo com código conhecido', () async {
       final r = repo(MockScenario.error);
       await expectLater(
-        r.acompanhamento('REP-DEMO-000001'),
+        r.acompanhamento('00000001'),
         throwsA(
           isA<ReparaFailure>().having(
             (f) => f.message,
@@ -234,9 +195,7 @@ void main() {
     testWidgets('slow só responde depois do atraso injetado', (tester) async {
       final r = repo(MockScenario.slow, slowDelay: const Duration(seconds: 2));
       String? envio;
-      unawaited(
-        r.registrarOcorrencia(draft()).then((e) => envio = e.codigoRastreio),
-      );
+      unawaited(registrar(r, draft()).then((e) => envio = e.codigoRastreio));
       await tester.pump(const Duration(seconds: 2));
       expect(envio, isNotNull);
 
@@ -255,61 +214,94 @@ void main() {
       'toString mascara o código e não traz coordenadas nem texto',
       () async {
         final r = repo(MockScenario.success);
-        final envio = await r.registrarOcorrencia(draft());
+        final envio = await registrar(r, draft());
         final a = await r.acompanhamento(envio.codigoRastreio);
 
         final texto = a.toString();
         expect(texto, isNot(contains(envio.codigoRastreio)));
-        expect(texto, contains('REP-…'));
+        expect(texto, contains('RPR-…'));
         expect(texto, isNot(contains('-23.55')));
         expect(texto, isNot(contains('secreto')));
       },
     );
-
-    test('o read model não expõe coordenadas', () {
-      // Garantia estrutural: nenhum campo de AcompanhamentoDemanda é Coordenada.
-      final a = AcompanhamentoDemanda(
-        codigo: 'REP-DEMO-000001',
-        demandaId: 'x',
-        categoria: buraco,
-        status: StatusDemanda.aberta,
-        relatos: 1,
-        criadaEm: inicio,
-        diasEmAberto: 0,
-        posicaoNaFila: 1,
-        etapaAtual: EtapaAcompanhamento.aberta,
-        timeline: const [],
-      );
-      expect(a.toString(), isNot(contains('latitude')));
-    });
   });
 
-  group('calcularDiasEmAberto', () {
-    test('conta dias inteiros com o relógio injetado', () {
-      expect(
-        AcompanhamentoDemanda.calcularDiasEmAberto(
-          criadaEm: DateTime(2026, 11, 1, 12),
-          agora: DateTime(2026, 11, 4, 11),
-        ),
-        2,
-      );
-      expect(
-        AcompanhamentoDemanda.calcularDiasEmAberto(
-          criadaEm: DateTime(2026, 11, 1, 12),
-          agora: DateTime(2026, 11, 4, 12),
-        ),
-        3,
+  group('minhasOcorrencias (mesmo contrato do GET /me/ocorrencias)', () {
+    test('sem registros devolve página vazia e sem cursor', () async {
+      final pagina = await repo(MockScenario.success).minhasOcorrencias();
+      expect(pagina.itens, isEmpty);
+      expect(pagina.proximoCursor, isNull);
+    });
+
+    test('lista do mais recente para o mais antigo, com status', () async {
+      final r = repo(MockScenario.success);
+      final primeiro = await registrar(r, draft());
+      final segundo = await registrar(r, draft());
+
+      final pagina = await r.minhasOcorrencias();
+
+      expect(pagina.itens.map((i) => i.codigo), [
+        segundo.codigoRastreio,
+        primeiro.codigoRastreio,
+      ]);
+      expect(pagina.itens.first.statusOcorrencia, StatusOcorrencia.novaDemanda);
+      expect(pagina.itens.first.statusDemanda, StatusDemanda.aberta);
+      expect(pagina.itens.first.categoria, buraco);
+      expect(pagina.itens.first.criadoEm, inicio);
+      expect(pagina.proximoCursor, isNull);
+    });
+
+    test('pagina com cursor opaco até o fim, sem repetir nem perder', () async {
+      final r = repo(MockScenario.success, tamanhoPagina: 2);
+      final codigos = <String>[];
+      for (var i = 0; i < 5; i++) {
+        codigos.add((await registrar(r, draft())).codigoRastreio);
+      }
+
+      final vistos = <String>[];
+      String? cursor;
+      var paginas = 0;
+      do {
+        final pagina = await r.minhasOcorrencias(cursor: cursor);
+        vistos.addAll(pagina.itens.map((i) => i.codigo));
+        cursor = pagina.proximoCursor;
+        paginas++;
+      } while (cursor != null);
+
+      expect(paginas, 3);
+      expect(vistos, codigos.reversed.toList());
+    });
+
+    test('cursor inválido é requisição inválida', () async {
+      final r = repo(MockScenario.success);
+      await registrar(r, draft());
+      for (final ruim in ['abc', 'mock-x', 'mock--1']) {
+        await expectLater(
+          r.minhasOcorrencias(cursor: ruim),
+          throwsA(
+            isA<ReparaFailure>().having(
+              (f) => f.ehRequisicaoInvalida,
+              'ehRequisicaoInvalida',
+              isTrue,
+            ),
+          ),
+          reason: ruim,
+        );
+      }
+    });
+
+    test('cenário error falha com ReparaFailure', () async {
+      await expectLater(
+        repo(MockScenario.error).minhasOcorrencias(),
+        throwsA(isA<ReparaFailure>()),
       );
     });
 
-    test('nunca é negativo', () {
-      expect(
-        AcompanhamentoDemanda.calcularDiasEmAberto(
-          criadaEm: DateTime(2026, 11, 5),
-          agora: DateTime(2026, 11, 1),
-        ),
-        0,
-      );
+    test('toString do resumo mascara o código', () async {
+      final r = repo(MockScenario.success);
+      final envio = await registrar(r, draft());
+      final item = (await r.minhasOcorrencias()).itens.single;
+      expect(item.toString(), isNot(contains(envio.codigoRastreio)));
     });
   });
 }

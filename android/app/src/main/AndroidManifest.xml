@@ -27,7 +27,12 @@
          (possivelmente implícita por WRITE_EXTERNAL_STORAGE). A galeria usa o
          photo picker e não precisa de leitura de armazenamento. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
+    <!-- allowBackup=false: o refresh token e o installationId ficam no
+         armazenamento seguro (flutter_secure_storage) e nao podem ir para o
+         backup do Google nem para transferencia entre aparelhos (a chave do
+         Keystore nao migra, e restaurar o arquivo criaria uma sessao morta). -->
     <application
+        android:allowBackup="false"
         android:label="repara"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

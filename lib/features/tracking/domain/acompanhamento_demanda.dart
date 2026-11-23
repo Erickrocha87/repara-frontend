@@ -1,108 +1,78 @@
 import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
+import 'package:repara/features/tracking/domain/etapas_acompanhamento.dart';
+import 'package:repara/features/tracking/domain/linha_do_tempo.dart';
 
 /// Falha curada de "código desconhecido": a MESMA para um código inexistente
 /// e para um código malformado (resposta uniforme, ADR-004), sem ecoar a
-/// entrada. O contrato real é UNKNOWN: um tipo de falha próprio ("não
-/// encontrado") só entra com o backend; até lá usa `dadosIndisponiveis`, e a
-/// UI mostra "Tentar novamente" também aqui (cosmético).
-const ReparaFailure kProtocoloNaoEncontrado = ReparaFailure.dadosIndisponiveis(
+/// entrada.
+const ReparaFailure kProtocoloNaoEncontrado = ReparaFailure.naoEncontrado(
   message:
       'Não encontramos um protocolo com este código. '
       'Confira o código e tente novamente.',
 );
 
-/// Etapas da timeline de acompanhamento.
+/// Read model do acompanhamento de uma ocorrência pelo código de rastreio
+/// (`POST /ocorrencia/consulta`).
 ///
-/// ENUM DE APRESENTAÇÃO DE DEMONSTRAÇÃO, não de domínio: "Confirmada" não
-/// existe em [StatusDemanda] e o backend (UNKNOWN) pode não ter essa etapa.
-/// "Encaminhada" é o rótulo de [StatusDemanda.emAndamento] (A-13).
-enum EtapaAcompanhamento { aberta, confirmada, encaminhada, resolvida }
-
-/// Um passo da timeline.
-///
-/// DEMONSTRAÇÃO: [data] e [orgao] são inventados pelo mock (sem selo visual na
-/// UI). Um passo ainda não
-/// alcançado ([alcancada] falso) não tem data nem órgão.
-final class PassoAcompanhamento {
-  const PassoAcompanhamento({
-    required this.etapa,
-    required this.alcancada,
-    this.data,
-    this.orgao,
-  });
-
-  final EtapaAcompanhamento etapa;
-  final bool alcancada;
-
-  /// MOCK. Nulo se a etapa não foi alcançada.
-  final DateTime? data;
-
-  /// MOCK. Órgão responsável na etapa; nulo se não se aplica ou não foi
-  /// alcançada.
-  final String? orgao;
-}
-
-/// Read model do acompanhamento de uma ocorrência pelo código de protocolo.
-///
-/// Sem coordenadas, foto nem descrição: só o que a tela de acompanhamento
-/// mostra (privacidade, ADR-004).
-///
-/// Campos de DEMONSTRAÇÃO, sem selo visual na UI (o backend não existe e nada
-/// disto é contrato): [posicaoNaFila], a etapa
-/// [EtapaAcompanhamento.confirmada], o `orgao` e as datas dos [timeline].
-/// [codigo], [categoria], [status], [relatos] e [diasEmAberto] seguem a
-/// demanda ligada ao protocolo (inclusive a existente, quando o relato foi
-/// somado a ela, A-3).
+/// Só o que o backend devolve: sem fila, órgão, relatos, descrição, fotos nem
+/// coordenadas (privacidade, ADR-004). As etapas exibidas saem de [passos].
 final class AcompanhamentoDemanda {
   AcompanhamentoDemanda({
     required this.codigo,
-    required this.demandaId,
+    required this.statusOcorrencia,
     required this.categoria,
-    required this.status,
-    required this.relatos,
-    required this.criadaEm,
-    required this.diasEmAberto,
-    required this.posicaoNaFila,
-    required this.etapaAtual,
-    required List<PassoAcompanhamento> timeline,
-  }) : timeline = List.unmodifiable(timeline);
+    required this.criadoEm,
+    required this.atualizadoEm,
+    required List<EventoLinhaDoTempo> linhaDoTempo,
+    required this.minha,
+    this.statusDemanda,
+    this.numeroProtocolo,
+    this.demandaId,
+  }) : linhaDoTempo = List.unmodifiable(linhaDoTempo);
 
-  /// Dias inteiros entre [criadaEm] e [agora] (nunca negativo). O relógio é
-  /// sempre injetado por quem chama.
-  static int calcularDiasEmAberto({
-    required DateTime criadaEm,
-    required DateTime agora,
-  }) {
-    final dias = agora.difference(criadaEm).inDays;
-    return dias < 0 ? 0 : dias;
-  }
-
-  /// Código de protocolo consultado (credencial: nunca em logs inteiro).
+  /// Código de rastreio consultado (credencial: nunca inteiro em logs).
   final String codigo;
-  final String demandaId;
+
+  final StatusOcorrencia statusOcorrencia;
+
+  /// Nulo até a ocorrência ter uma demanda (ou se o status for desconhecido).
+  final StatusDemanda? statusDemanda;
+
+  /// Número do protocolo da prefeitura; ausente até um gestor preenchê-lo.
+  final String? numeroProtocolo;
+
   final Categoria categoria;
+  final DateTime criadoEm;
+  final DateTime atualizadoEm;
+  final List<EventoLinhaDoTempo> linhaDoTempo;
 
-  /// Status de domínio da demanda. A UI exibe [StatusDemanda.emAndamento] como
-  /// "Encaminhada".
-  final StatusDemanda status;
-  final int relatos;
-  final DateTime criadaEm;
-  final int diasEmAberto;
+  /// O registro é do chamador (conta ou dispositivo).
+  final bool minha;
 
-  /// MOCK. Posição de demonstração na fila (>= 1).
-  final int posicaoNaFila;
-  final EtapaAcompanhamento etapaAtual;
+  /// Id da demanda no mapa. A consulta real não o devolve (nulo): só o mock o
+  /// preenche. Sem ele a tela não oferece "Ver no mapa".
+  final String? demandaId;
 
-  /// Sempre as 4 etapas, em ordem; imutável.
-  final List<PassoAcompanhamento> timeline;
+  /// Etapa em que o registro está agora.
+  TipoEtapa get etapa => etapaAtual(statusOcorrencia, statusDemanda);
+
+  /// Passos da linha do tempo (ver [derivarPassos]).
+  List<PassoAcompanhamento> get passos => derivarPassos(
+    statusOcorrencia: statusOcorrencia,
+    statusDemanda: statusDemanda,
+    linhaDoTempo: linhaDoTempo,
+    criadoEm: criadoEm,
+    atualizadoEm: atualizadoEm,
+  );
 
   @override
   // Sem localização, e o código é mascarado: pode ir a logs.
   String toString() =>
       'AcompanhamentoDemanda(codigo: ${mascararCodigo(codigo)}, '
-      'demandaId: $demandaId, status: ${status.name}, '
-      'etapaAtual: ${etapaAtual.name})';
+      'statusOcorrencia: ${statusOcorrencia.name}, '
+      'statusDemanda: ${statusDemanda?.name})';
 }

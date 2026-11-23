@@ -22,8 +22,10 @@ import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/report/application/report_draft_controller.dart';
@@ -36,6 +38,7 @@ import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/report/presentation/pages/similar_demands_page.dart';
 import 'package:repara/features/report/presentation/widgets/similar_demand_card.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 
 import '../../../../helpers/test_screen.dart';
 
@@ -106,8 +109,13 @@ class _FakeRepository implements ReparaRepository {
       throw UnimplementedError('não usado neste teste');
 
   @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
+      throw UnimplementedError('não usado neste teste');
+
+  @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) async {
     envioIds.add(demandaExistenteId);
@@ -118,11 +126,11 @@ class _FakeRepository implements ReparaRepository {
       return Future<ResultadoEnvio>.error(falha);
     }
     return ResultadoEnvio(
-      codigoRastreio: 'REP-DEMO-000001',
+      codigoRastreio: '00000001',
+      statusOcorrencia: demandaExistenteId != null
+          ? StatusOcorrencia.associada
+          : StatusOcorrencia.novaDemanda,
       registradoEm: DateTime(2026, 11, 17),
-      demandaId: demandaExistenteId ?? 'demo-dem-000001',
-      relatosTotais: 1,
-      somadoAExistente: demandaExistenteId != null,
     );
   }
 
@@ -134,6 +142,10 @@ class _FakeRepository implements ReparaRepository {
 
   @override
   Future<List<Categoria>> categorias() async => const [];
+
+  @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError();
 }
 
 /// Controller que entrega `SemelhantesProntos([])` sem registrar como novo,
@@ -155,7 +167,7 @@ class _PreloadedDraft extends ReportDraftController {
 }
 
 ReportDraftState _draftCompleto() => ReportDraftState(
-  foto: _foto,
+  fotos: [_foto],
   categoria: _buraco,
   descricao: 'Buraco fundo na faixa da direita',
   coordenada: _coordenada,
@@ -479,7 +491,7 @@ void main() {
       expect(_habilitado(tester, _registrarNovo), isTrue);
       expect(find.byType(SimilarDemandsPage), findsOneWidget);
       expect(h.draft.completo, isTrue);
-      expect(h.draft.foto, isNotNull);
+      expect(h.draft.fotos, isNotEmpty);
       expect(h.draft.descricao, 'Buraco fundo na faixa da direita');
 
       await tester.tap(find.byKey(SimilarDemandsPage.retryKey));
@@ -809,7 +821,7 @@ void main() {
         tester,
         repo: repo,
         draft: ReportDraftState(
-          foto: _foto,
+          fotos: [_foto],
           coordenada: _coordenada,
           descricao: 'x',
         ),

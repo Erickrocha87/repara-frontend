@@ -1,6 +1,11 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:repara/features/report/data/foto_temporaria.dart';
 
+/// Redução aplicada às fotos da galeria (AC-18): lado maior de 2560 px e
+/// qualidade 85, para caber nos 10 MiB por foto.
+const double dimensaoMaximaGaleria = 2560;
+const int qualidadeGaleria = 85;
+
 /// Fronteira fina com o plugin `image_picker`, para isolá-lo nos testes.
 abstract interface class ImagePickerGateway {
   /// Abre o seletor de fotos do sistema. `null` se o usuário cancelar. Em
@@ -29,6 +34,9 @@ final class PluginImagePickerGateway implements ImagePickerGateway {
     final arquivo = await _picker.pickImage(
       source: ImageSource.gallery,
       requestFullMetadata: false,
+      maxWidth: dimensaoMaximaGaleria,
+      maxHeight: dimensaoMaximaGaleria,
+      imageQuality: qualidadeGaleria,
     );
     if (arquivo == null) {
       return null;

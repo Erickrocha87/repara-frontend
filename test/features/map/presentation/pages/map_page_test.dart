@@ -6,7 +6,6 @@
 // (`kLeituraDeTeste`).
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
@@ -28,6 +27,7 @@ import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
@@ -52,9 +52,11 @@ import 'package:repara/features/report/data/location_service.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 
 import '../../../../helpers/fakes/fake_location_service.dart';
 import '../../../../helpers/fakes/fake_tile_provider.dart';
+import '../../../../helpers/fotos_para_testes.dart';
 import '../../../../helpers/map_overrides.dart';
 import '../../../../helpers/map_pins.dart';
 import '../../../../helpers/test_screen.dart';
@@ -91,6 +93,26 @@ class _SwitchableRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() async => kFixturesCategorias;
 
   @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) async {
+    for (final d in kFixturesDemandas) {
+      if (d.id != id) continue;
+      return DemandaDetalhe(
+        id: d.id,
+        categoria: d.categoria,
+        status: d.status,
+        relatos: d.relatos,
+        posicao: d.posicaoMapa,
+        criadoEm: d.criadoEm,
+        numeroProtocolo: d.numeroProtocolo,
+        historico: d.historico,
+      );
+    }
+    throw const ReparaFailure.naoEncontrado(
+      message: 'Esta demanda não está mais disponível.',
+    );
+  }
+
+  @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(
     NovaOcorrenciaDraft draft,
   ) => throw UnimplementedError('não usado neste teste');
@@ -98,11 +120,16 @@ class _SwitchableRepository implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) => throw UnimplementedError('não usado neste teste');
 
   @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
       throw UnimplementedError('não usado neste teste');
 }
 
@@ -193,7 +220,7 @@ void main() {
       final env = await _pumpMap(tester);
       final container = env.container;
       container.read(reportDraftControllerProvider.notifier)
-        ..definirFoto(Uint8List.fromList([1, 2, 3]))
+        ..adicionarFoto(jpegParaTestes())
         ..definirCategoria(kFixturesCategorias.first)
         ..definirDescricao('relato velho')
         ..definirLocalizacao(
@@ -1138,7 +1165,7 @@ void main() {
         'GPS', (tester) async {
       final env = await _pumpFixas(tester);
       env.container.read(reportDraftControllerProvider.notifier)
-        ..definirFoto(Uint8List.fromList([1, 2, 3]))
+        ..adicionarFoto(jpegParaTestes())
         ..definirCategoria(kFixturesCategorias.first)
         ..definirDescricao('relato velho');
       _selecionar(env, 'd-001');

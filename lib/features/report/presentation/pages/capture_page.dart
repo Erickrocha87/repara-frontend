@@ -13,22 +13,28 @@ import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/data/camera_session.dart';
 import 'package:repara/features/report/data/location_service.dart';
+import 'package:repara/features/report/domain/validacao_foto.dart';
 import 'package:repara/features/report/presentation/widgets/capture_controls.dart';
 import 'package:repara/features/report/presentation/widgets/capture_frame_marks.dart';
 import 'package:repara/features/report/presentation/widgets/capture_location_status.dart';
 import 'package:repara/features/report/presentation/widgets/capture_message_panel.dart';
+import 'package:repara/features/report/presentation/widgets/foto_miniaturas.dart';
 
 /// Tela 02 do fluxo de registro: captura (etapa 1 de 3).
 ///
 /// - Câmera e GPS só são iniciados aqui, depois do texto explicativo e do
 ///   "Continuar" (ou direto, se ele já foi aceito nesta execução do app): nunca
 ///   no bootstrap (AC-7).
-/// - A foto (da câmera ou da galeria) e a coordenada vão para o rascunho e a
-///   tela faz um único `push` para Detalhes (AC-9, AC-10). Durante o `push` a
+/// - Cada foto (da câmera ou da galeria) é validada (JPEG/PNG, 10 MiB, 45 MiB
+///   no total, no máximo 5; recusa com mensagem) e vai com a coordenada para o
+///   rascunho, e a tela faz um único `push` para Detalhes (AC-9, AC-10,
+///   AC-18). Voltando de Detalhes, uma faixa de miniaturas (com remover) e o
+///   "Continuar" aparecem enquanto houver fotos. Durante o `push` a
 ///   câmera é liberada e o GPS, cancelado. Na volta pelo "voltar" de Detalhes a
 ///   câmera é reaberta e a coordenada do rascunho vale (sem nova assinatura,
-///   AC-15). Na volta por "Refazer foto" o rascunho já não tem coordenada
-///   (`limparFoto` a limpa, porque a foto nova pode ser de outro lugar): a tela
+///   AC-15). Na volta por remover a última foto o rascunho já não tem
+///   coordenada (`limparFotos` a limpa, porque a foto nova pode ser de outro
+///   lugar): a tela
 ///   assina o GPS de novo e a nova leitura vale.
 /// - Câmera e GPS são soltos ao sair da tela (AC-11). Foto e coordenadas nunca
 ///   são logadas.
@@ -42,6 +48,9 @@ class CapturePage extends ConsumerStatefulWidget {
   /// Chaves para os testes.
   static const shutterKey = Key('capture-shutter');
   static const continueKey = Key('capture-continue');
+
+  /// "Continuar" para Detalhes, visível quando o rascunho já tem fotos.
+  static const advanceKey = Key('capture-advance');
 
   /// Aviso quando a foto chega sem localização utilizável (nada é gravado).
   static const noLocationMessage =
@@ -175,9 +184,19 @@ class _CapturePageState extends ConsumerState<CapturePage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// Avisa e devolve `true` se o rascunho já tem o máximo de fotos (AC-18).
+  bool _blockedByLimit() {
+    if (ref.read(reportDraftControllerProvider).fotos.length <
+        maxFotosPorOcorrencia) {
+      return false;
+    }
+    _notify(FalhaValidacaoFoto.limiteDeFotos.mensagem);
+    return true;
+  }
+
   Future<void> _takePhoto() async {
     final camera = _camera;
-    if (camera == null || _busy) {
+    if (camera == null || _busy || _blockedByLimit()) {
       return;
     }
     setState(() => _busy = true);
@@ -199,7 +218,7 @@ class _CapturePageState extends ConsumerState<CapturePage> {
   }
 
   Future<void> _openGallery(ReportDraftState draft) async {
-    if (_busy) {
+    if (_busy || _blockedByLimit()) {
       return;
     }
     final location = _effectiveLocation(draft);
@@ -232,11 +251,14 @@ class _CapturePageState extends ConsumerState<CapturePage> {
     await _commitAndAdvance(bytes);
   }
 
-  /// Fixa foto e coordenada no rascunho e segue para Detalhes (um único push).
+  /// Valida e fixa a foto e a coordenada no rascunho e segue para Detalhes (um
+  /// único push).
   ///
   /// Sem localização pronta nem no rascunho (o GPS falhou durante a captura ou
   /// a escolha), não avança nem grava a foto: Detalhes sem coordenada se
-  /// trocaria pela captura e empilharia outra `CapturePage`.
+  /// trocaria pela captura e empilharia outra `CapturePage`. Uma foto recusada
+  /// pela validação local (formato, tamanho, limite) também não avança: mostra
+  /// a mensagem e mantém a tela.
   Future<void> _commitAndAdvance(Uint8List bytes) async {
     final draftController = ref.read(reportDraftControllerProvider.notifier);
     final location = _location;
@@ -246,13 +268,24 @@ class _CapturePageState extends ConsumerState<CapturePage> {
       _notify(CapturePage.noLocationMessage);
       return;
     }
-    draftController.definirFoto(bytes);
+    final falha = draftController.adicionarFoto(bytes);
+    if (falha != null) {
+      setState(() => _busy = false);
+      _notify(falha.mensagem);
+      return;
+    }
     if (location is LocationPronto) {
       draftController.definirLocalizacao(
         location.coordenada,
         location.precisaoMetros,
       );
     }
+    await _advance();
+  }
+
+  /// Vai para Detalhes (um único push) com o rascunho como está.
+  Future<void> _advance() async {
+    setState(() => _busy = true);
     // Coordenada fixada: o GPS contínuo não é mais necessário.
     _cancelLocation();
     // A câmera fica solta enquanto Detalhes está aberta.
@@ -264,6 +297,16 @@ class _CapturePageState extends ConsumerState<CapturePage> {
     setState(() => _busy = false);
     unawaited(_camera?.inicializar());
     if (!ref.read(reportDraftControllerProvider).temLocalizacao) {
+      _retryLocation();
+    }
+  }
+
+  /// Remove uma foto da faixa. Sem fotos o local também sai do rascunho, então
+  /// o GPS é assinado de novo.
+  void _removePhoto(int indice) {
+    ref.read(reportDraftControllerProvider.notifier).removerFoto(indice);
+    if (!ref.read(reportDraftControllerProvider).temLocalizacao &&
+        _camera != null) {
       _retryLocation();
     }
   }
@@ -416,6 +459,34 @@ class _CapturePageState extends ConsumerState<CapturePage> {
             ),
           ),
         ),
+        if (draft.temFoto)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ReparaSpacing.sm,
+              ReparaSpacing.sm,
+              ReparaSpacing.sm,
+              0,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FotoMiniaturas(
+                    fotos: draft.fotos,
+                    enabled: !_busy,
+                    corTexto: ReparaColors.captureText,
+                    onRemover: _removePhoto,
+                  ),
+                ),
+                const SizedBox(width: ReparaSpacing.sm),
+                PrimaryButton(
+                  key: CapturePage.advanceKey,
+                  label: 'Continuar',
+                  variant: PrimaryButtonVariant.flow,
+                  onPressed: _busy ? null : () => unawaited(_advance()),
+                ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             ReparaSpacing.xl,

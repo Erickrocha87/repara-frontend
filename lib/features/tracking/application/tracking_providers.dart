@@ -1,13 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
-import 'package:repara/features/tracking/application/meus_protocolos_controller.dart';
+import 'package:repara/features/demands/domain/failures/repara_failure.dart';
+import 'package:repara/features/tracking/application/espera_requisicao.dart';
+import 'package:repara/features/tracking/application/meus_registros_controller.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 
-/// Códigos enviados na sessão (só em memória, A-7).
-final meusProtocolosProvider =
-    NotifierProvider<MeusProtocolosController, List<String>>(
-      MeusProtocolosController.new,
+/// Lista paginada de "Meus registros" (`GET /me/ocorrencias`).
+///
+/// `retry` nulo: o Riverpod 3 repetiria sozinho e a UI ficaria em "carregando"
+/// em vez de mostrar o erro com "Tentar novamente".
+final meusRegistrosProvider =
+    AsyncNotifierProvider<MeusRegistrosController, MeusRegistros>(
+      MeusRegistrosController.new,
+      retry: (_, _) => null,
     );
 
 /// Acompanhamento de [codigo]. `autoDispose`: cada abertura consulta de novo e
@@ -17,26 +23,37 @@ final meusProtocolosProvider =
 /// `retry` nulo: o Riverpod 3 repetiria sozinho, com espera crescente, e a UI
 /// ficaria em "carregando" em vez de mostrar o erro com "Tentar novamente".
 ///
-/// O relógio dos "dias em aberto" é o do repositório (`MockReparaRepository`
-/// recebe `agora` no construtor); testes fazem override de
-/// `reparaRepositoryProvider`, então não há um provider de relógio separado.
-///
-/// O formato do código (vindo da rota) é validado ANTES de consultar o
-/// repositório; um código malformado devolve a mesma falha curada de "código
-/// desconhecido", sem ecoar a entrada.
+/// O código (vindo da rota) aceita a forma canônica e a de exibição
+/// (`RPR-XXXX-XXXX`); é normalizado ANTES de consultar o repositório, que
+/// recebe sempre a forma canônica. Um código malformado devolve a mesma falha
+/// curada de "código desconhecido", sem requisição e sem ecoar a entrada.
 ///
 /// PRIVACIDADE: o argumento da family é o código de protocolo, a única
 /// credencial de consulta (ADR-004). Qualquer `ProviderObserver`, crash
 /// reporter ou log de DevTools futuro que imprima o argumento deve mascará-lo
 /// com `mascararCodigo`; nunca o registre inteiro.
 ///
-/// O status e a etapa do acompanhamento são de demonstração (derivados dos
-/// dias em aberto), e os relatos são a foto do envio (`RegistroMock`); ver
-/// `ProtocolSummaryCard` e o ADR-004.
+/// No modo mock os dados são de demonstração (`MockReparaRepository`); no modo
+/// real vêm de `POST /ocorrencia/consulta`.
+///
+/// Cada resposta alimenta `consultaCodigoProvider` (404/400 seguidos, espera do
+/// 429) para a tela evitar o bloqueio do servidor. Um código malformado não faz
+/// requisição e não conta.
 final acompanhamentoProvider = FutureProvider.autoDispose
-    .family<AcompanhamentoDemanda, String>((ref, codigo) {
-      if (!codigoProtocoloValido(codigo)) {
+    .family<AcompanhamentoDemanda, String>((ref, codigo) async {
+      final canonico = normalizarCodigo(codigo);
+      if (canonico == null) {
         throw kProtocoloNaoEncontrado;
       }
-      return ref.watch(reparaRepositoryProvider).acompanhamento(codigo);
+      // Capturado antes do `await`: o provider é autoDispose.
+      final consulta = ref.read(consultaCodigoProvider.notifier);
+      final repo = ref.watch(reparaRepositoryProvider);
+      try {
+        final resultado = await repo.acompanhamento(canonico);
+        consulta.registrarSucesso();
+        return resultado;
+      } on ReparaFailure catch (falha) {
+        consulta.registrarFalha(falha);
+        rethrow;
+      }
     }, retry: (_, _) => null);

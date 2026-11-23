@@ -1,18 +1,23 @@
+import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
 import 'package:repara/features/demands/data/mock/registro_mock.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/domain/map_projection.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/linha_do_tempo.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 
 /// Implementação mock em memória de [ReparaRepository].
 ///
@@ -28,15 +33,20 @@ import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
 final class MockReparaRepository implements ReparaRepository {
   /// [slowDelay], [agora] e [primeiroNumero] existem para testes
   /// determinísticos: atraso do cenário `slow` nos métodos de semelhantes e
-  /// envio, relógio e número do primeiro código `REP-DEMO-NNNNNN`.
+  /// envio, relógio e número do primeiro código (base32 Crockford de 8
+  /// caracteres, ex.: 1 vira `00000001`).
   MockReparaRepository({
     this.scenario = MockScenario.success,
     this.defaultDelay = const Duration(milliseconds: 350),
     this.slowDelay = const Duration(seconds: 2),
     DateTime Function()? agora,
     int primeiroNumero = 1,
+    this.tamanhoPagina = 20,
   }) : _now = agora ?? DateTime.now,
        _proximoNumero = primeiroNumero;
+
+  /// Itens por página de [minhasOcorrencias] (o real usa `limite` 20).
+  final int tamanhoPagina;
 
   final MockScenario scenario;
   final Duration defaultDelay;
@@ -47,6 +57,7 @@ final class MockReparaRepository implements ReparaRepository {
   final Map<String, RegistroMock> _registros = {};
   final Map<String, _Conhecida> _conhecidas = {};
   final Map<String, int> _relatosExtras = {};
+  final Map<String, ResultadoEnvio> _resultadosPorChave = {};
 
   @override
   Future<List<DemandaProxima>> demandasProximas({
@@ -110,6 +121,55 @@ final class MockReparaRepository implements ReparaRepository {
     }
   }
 
+  /// Detalhe de demonstração das demandas do mapa (ids das fixtures).
+  ///
+  /// Datas reancoradas no relógio do mock. A posição é a da região de
+  /// demonstração, arredondada na grade de ~55 m (o mock não guarda a posição
+  /// do usuário). Id desconhecido (inclusive as demandas geradas só para o
+  /// fluxo de semelhantes) e cenário `empty`: `naoEncontrado`.
+  @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) async {
+    switch (scenario) {
+      case MockScenario.error:
+        await _aguardar(defaultDelay);
+        throw const ReparaFailure.dadosIndisponiveis(
+          message:
+              'Não foi possível carregar os detalhes da demanda. '
+              'Verifique sua conexão e tente novamente.',
+        );
+      case MockScenario.slow:
+        await _aguardar(slowDelay);
+      case MockScenario.success || MockScenario.empty:
+        await _aguardar(defaultDelay);
+    }
+    const naoEncontrado = ReparaFailure.naoEncontrado(
+      message: 'Esta demanda não está mais disponível.',
+    );
+    if (scenario == MockScenario.empty) throw naoEncontrado;
+    final demandas = demandasDemonstracaoAoRedor(
+      regiaoDemonstracao.centro,
+      double.infinity,
+      agora: _now(),
+    );
+    for (final d in demandas) {
+      if (d.id != id) continue;
+      return DemandaDetalhe(
+        id: d.id,
+        categoria: d.categoria,
+        status: d.status,
+        relatos: d.relatos + (_relatosExtras[d.id] ?? 0),
+        posicao: Coordenada(
+          latitude: _arredondarNaGrade(d.posicaoMapa.latitude),
+          longitude: _arredondarNaGrade(d.posicaoMapa.longitude),
+        ),
+        criadoEm: d.criadoEm,
+        numeroProtocolo: d.numeroProtocolo,
+        historico: d.historico,
+      );
+    }
+    throw naoEncontrado;
+  }
+
   /// Semelhantes de demonstração (UNKNOWN do backend, ver A-2 da spec).
   ///
   /// Regra: mesma categoria, demanda ativa (aberta ou em andamento), dentro de
@@ -155,14 +215,16 @@ final class MockReparaRepository implements ReparaRepository {
     ];
     final encontradas =
         <({_Candidata candidata, double distancia})>[
-            for (final c in candidatas)
-              if (c.demanda.categoria.id == categoria.id &&
-                  _ativa(c.demanda.status))
-                (
-                  candidata: c,
-                  distancia: distanceMeters(local, c.demanda.posicaoMapa),
-                ),
-          ].where((e) => e.distancia <= categoria.raioMatchingMetros).toList()
+              for (final c in candidatas)
+                if (c.demanda.categoria.id == categoria.id &&
+                    _ativa(c.demanda.status))
+                  (
+                    candidata: c,
+                    distancia: distanceMeters(local, c.demanda.posicaoMapa),
+                  ),
+            ]
+            .where((e) => e.distancia <= (categoria.raioMatchingMetros ?? 0))
+            .toList()
           ..sort((a, b) => a.distancia.compareTo(b.distancia));
 
     for (final e in encontradas) {
@@ -191,13 +253,15 @@ final class MockReparaRepository implements ReparaRepository {
 
   /// Registra a ocorrência (simulado) e a guarda em memória em [registros].
   ///
-  /// Código `REP-DEMO-NNNNNN`, claramente fictício e único por ocorrência.
+  /// Código canônico de 8 caracteres Crockford (base32 do contador, preenchido
+  /// com zeros: determinístico e único por ocorrência; o real é aleatório).
   /// Com [demandaExistenteId], soma 1 relato à demanda (que precisa ter sido
   /// devolvida antes por [demandasSemelhantes]); sem ele, abre uma nova com 1
   /// relato.
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) async {
     final categoria = draft.categoria;
@@ -221,9 +285,14 @@ final class MockReparaRepository implements ReparaRepository {
         await _aguardar(defaultDelay);
     }
 
+    // Replay idempotente (como o servidor): a mesma chave devolve o resultado
+    // já guardado, sem registrar de novo.
+    final anterior = _resultadosPorChave[chaveIdempotencia];
+    if (anterior != null) return anterior;
+
     final agora = _now();
     final numero = _proximoNumero++;
-    final codigo = 'REP-DEMO-${numero.toString().padLeft(6, '0')}';
+    final codigo = _codigoCrockford(numero);
 
     final String demandaId;
     final int relatosTotais;
@@ -264,23 +333,28 @@ final class MockReparaRepository implements ReparaRepository {
       relatos: relatosTotais,
       somadoAExistente: somar,
     );
-    return ResultadoEnvio(
+    final resultado = ResultadoEnvio(
       codigoRastreio: codigo,
+      statusOcorrencia: somar
+          ? StatusOcorrencia.associada
+          : StatusOcorrencia.novaDemanda,
       registradoEm: agora,
       demandaId: demandaId,
       relatosTotais: relatosTotais,
       somadoAExistente: somar,
     );
+    _resultadosPorChave[chaveIdempotencia] = resultado;
+    return resultado;
   }
 
   /// Acompanhamento de demonstração, derivado do [RegistroMock] de [codigo].
   ///
   /// Regra determinística pelos dias em aberto da demanda (relógio do mock):
-  /// 0 = aberta, 1 a 6 = confirmada, 7 a 29 = encaminhada
-  /// ([StatusDemanda.emAndamento]), 30 ou mais = resolvida. A fila é
-  /// `(número do código % 9) + 1`. Se o relato foi somado a uma demanda
-  /// existente, mostra essa demanda (A-3). Código desconhecido tem a mesma
-  /// falha e o mesmo atraso de um conhecido (ADR-004).
+  /// menos de 7 = `ABERTA`, 7 a 29 = `EM_ANDAMENTO`, 30 ou mais = `RESOLVIDA`.
+  /// O status da ocorrência é `ASSOCIADA` se o relato foi somado a uma demanda
+  /// existente (A-3) e `NOVA_DEMANDA` se não. Sem fila nem órgão (o backend
+  /// real não os tem). Código desconhecido tem a mesma falha e o mesmo atraso
+  /// de um conhecido (ADR-004).
   @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) async {
     switch (scenario) {
@@ -302,35 +376,135 @@ final class MockReparaRepository implements ReparaRepository {
       throw kProtocoloNaoEncontrado;
     }
 
-    final dias = AcompanhamentoDemanda.calcularDiasEmAberto(
-      criadaEm: registro.criadaEm,
-      agora: _now(),
-    );
-    final etapa = _etapaParaDias(dias);
+    final agora = _now();
+    final dias = _diasEmAberto(registro.criadaEm, agora);
     return AcompanhamentoDemanda(
       codigo: registro.codigoRastreio,
       demandaId: registro.demandaId,
       categoria: registro.categoria,
-      status: switch (etapa) {
-        EtapaAcompanhamento.aberta ||
-        EtapaAcompanhamento.confirmada => StatusDemanda.aberta,
-        EtapaAcompanhamento.encaminhada => StatusDemanda.emAndamento,
-        EtapaAcompanhamento.resolvida => StatusDemanda.resolvida,
-      },
-      relatos: registro.relatos,
-      criadaEm: registro.criadaEm,
-      diasEmAberto: dias,
-      posicaoNaFila: _posicaoNaFila(registro.codigoRastreio),
-      etapaAtual: etapa,
-      timeline: _montarTimeline(registro.criadaEm, etapa),
+      statusOcorrencia: _statusOcorrencia(registro),
+      statusDemanda: _statusDemandaParaDias(dias),
+      criadoEm: registro.registradoEm,
+      atualizadoEm: agora,
+      linhaDoTempo: _eventos(registro, dias),
+      minha: true,
     );
   }
 
-  /// Ocorrências registradas nesta sessão, por código (para a T16).
+  /// Ocorrências registradas nesta sessão, da mais recente para a mais antiga,
+  /// em páginas de [tamanhoPagina] com cursor opaco (mesmo contrato do
+  /// `GET /me/ocorrencias`). Cursor inválido: `requisicaoInvalida`.
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) async {
+    switch (scenario) {
+      case MockScenario.error:
+        await _aguardar(defaultDelay);
+        throw const ReparaFailure.dadosIndisponiveis(
+          message:
+              'Não foi possível carregar seus registros. '
+              'Verifique sua conexão e tente novamente.',
+        );
+      case MockScenario.slow:
+        await _aguardar(slowDelay);
+      case MockScenario.success || MockScenario.empty:
+        await _aguardar(defaultDelay);
+    }
+
+    final inicio = _inicioDoCursor(cursor);
+    final todos = _registros.values.toList().reversed.toList();
+    final fim = inicio + tamanhoPagina > todos.length
+        ? todos.length
+        : inicio + tamanhoPagina;
+    final agora = _now();
+    return PaginaOcorrencias(
+      itens: [
+        for (final r in todos.sublist(
+          inicio > todos.length ? todos.length : inicio,
+          fim,
+        ))
+          OcorrenciaResumo(
+            codigo: r.codigoRastreio,
+            statusOcorrencia: _statusOcorrencia(r),
+            statusDemanda: _statusDemandaParaDias(
+              _diasEmAberto(r.criadaEm, agora),
+            ),
+            categoria: r.categoria,
+            criadoEm: r.registradoEm,
+            atualizadoEm: agora,
+          ),
+      ],
+      proximoCursor: fim < todos.length ? '$_prefixoCursor$fim' : null,
+    );
+  }
+
+  static const String _prefixoCursor = 'mock-';
+
+  static int _inicioDoCursor(String? cursor) {
+    if (cursor == null) return 0;
+    final numero = cursor.startsWith(_prefixoCursor)
+        ? int.tryParse(cursor.substring(_prefixoCursor.length))
+        : null;
+    if (numero == null || numero < 0) {
+      throw const ReparaFailure.requisicaoInvalida(
+        message: 'Algum dado não foi aceito. Revise e tente novamente.',
+      );
+    }
+    return numero;
+  }
+
+  static StatusOcorrencia _statusOcorrencia(RegistroMock r) =>
+      r.somadoAExistente
+      ? StatusOcorrencia.associada
+      : StatusOcorrencia.novaDemanda;
+
+  static int _diasEmAberto(DateTime criadaEm, DateTime agora) {
+    final dias = agora.difference(criadaEm).inDays;
+    return dias < 0 ? 0 : dias;
+  }
+
+  static StatusDemanda _statusDemandaParaDias(int dias) {
+    if (dias >= _kDiasResolvida) return StatusDemanda.resolvida;
+    if (dias >= _kDiasEmAndamento) return StatusDemanda.emAndamento;
+    return StatusDemanda.aberta;
+  }
+
+  /// Eventos de demonstração: o relato, a abertura da demanda e as mudanças de
+  /// status já alcançadas.
+  static List<EventoLinhaDoTempo> _eventos(RegistroMock r, int dias) {
+    return [
+      EventoLinhaDoTempo(
+        tipo: TipoEventoLinhaDoTempo.recebida,
+        em: r.registradoEm,
+      ),
+      EventoLinhaDoTempo(tipo: TipoEventoLinhaDoTempo.aberta, em: r.criadaEm),
+      if (dias >= _kDiasEmAndamento)
+        EventoLinhaDoTempo(
+          tipo: TipoEventoLinhaDoTempo.emAndamento,
+          em: r.criadaEm.add(const Duration(days: _kDiasEmAndamento)),
+        ),
+      if (dias >= _kDiasResolvida)
+        EventoLinhaDoTempo(
+          tipo: TipoEventoLinhaDoTempo.resolvida,
+          em: r.criadaEm.add(const Duration(days: _kDiasResolvida)),
+        ),
+    ];
+  }
+
+  /// Ocorrências registradas nesta sessão, por código.
   Map<String, RegistroMock> get registros => Map.unmodifiable(_registros);
 
   /// Registro de [codigo], ou nulo se desconhecido.
   RegistroMock? registroPorCodigo(String codigo) => _registros[codigo];
+
+  static String _codigoCrockford(int numero) {
+    final chars = List<String>.filled(tamanhoCodigoRastreio, '0');
+    var resto = numero;
+    for (var i = tamanhoCodigoRastreio - 1; i >= 0 && resto > 0; i--) {
+      chars[i] = alfabetoCodigoRastreio[resto % 32];
+      resto ~/= 32;
+    }
+    return chars.join();
+  }
 
   Future<void> _aguardar(Duration duracao) async {
     if (duracao == Duration.zero) return;
@@ -380,57 +554,13 @@ final class MockReparaRepository implements ReparaRepository {
 
   static double _arredondar(double v) => (v * 1000).roundToDouble() / 1000;
 
-  static EtapaAcompanhamento _etapaParaDias(int dias) {
-    if (dias >= _kDiasResolvida) return EtapaAcompanhamento.resolvida;
-    if (dias >= _kDiasEncaminhada) return EtapaAcompanhamento.encaminhada;
-    if (dias >= _kDiasConfirmada) return EtapaAcompanhamento.confirmada;
-    return EtapaAcompanhamento.aberta;
-  }
-
-  /// Fila de demonstração: 1 a 9, derivada dos dígitos finais do código.
-  static int _posicaoNaFila(String codigo) {
-    final digitos = RegExp(r'\d+$').stringMatch(codigo);
-    final numero = digitos == null ? 0 : int.tryParse(digitos) ?? 0;
-    return (numero % 9) + 1;
-  }
-
-  /// Datas e órgãos inventados: cada etapa alcançada fica N dias depois de
-  /// [criadaEm]. Etapas futuras ficam sem data nem órgão.
-  static List<PassoAcompanhamento> _montarTimeline(
-    DateTime criadaEm,
-    EtapaAcompanhamento atual,
-  ) {
-    const diasPorEtapa = {
-      EtapaAcompanhamento.aberta: 0,
-      EtapaAcompanhamento.confirmada: _kDiasConfirmada,
-      EtapaAcompanhamento.encaminhada: _kDiasEncaminhada,
-      EtapaAcompanhamento.resolvida: _kDiasResolvida,
-    };
-    const orgaos = {
-      EtapaAcompanhamento.confirmada: 'Central de triagem (demonstração)',
-      EtapaAcompanhamento.encaminhada:
-          'Secretaria de Zeladoria Urbana (demonstração)',
-      EtapaAcompanhamento.resolvida:
-          'Secretaria de Zeladoria Urbana (demonstração)',
-    };
-    return [
-      for (final etapa in EtapaAcompanhamento.values)
-        if (etapa.index <= atual.index)
-          PassoAcompanhamento(
-            etapa: etapa,
-            alcancada: true,
-            data: criadaEm.add(Duration(days: diasPorEtapa[etapa] ?? 0)),
-            orgao: orgaos[etapa],
-          )
-        else
-          PassoAcompanhamento(etapa: etapa, alcancada: false),
-    ];
-  }
+  /// Grade de 0,0005 grau (~55 m), a mesma da API real.
+  static double _arredondarNaGrade(double v) =>
+      (v * 2000).roundToDouble() / 2000;
 }
 
-/// Limiares (dias em aberto) de demonstração para cada etapa.
-const int _kDiasConfirmada = 1;
-const int _kDiasEncaminhada = 7;
+/// Limiares (dias em aberto) de demonstração para cada status da demanda.
+const int _kDiasEmAndamento = 7;
 const int _kDiasResolvida = 30;
 
 /// Idade de demonstração das demandas das fixtures ("há N dias").

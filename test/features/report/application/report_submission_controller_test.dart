@@ -1,23 +1,31 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
+import 'package:repara/features/map/domain/map_projection.dart';
+import 'package:repara/features/report/application/report_draft_controller.dart';
+import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/application/report_submission_controller.dart';
 import 'package:repara/features/report/application/report_submission_state.dart';
+import 'package:repara/features/report/domain/ajuste_pino.dart';
 import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
+import 'package:repara/features/report/domain/origem_localizacao.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
-import 'package:repara/features/tracking/application/meus_protocolos_controller.dart';
 import 'package:repara/features/tracking/application/tracking_providers.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
+
+import '../../../helpers/fotos_para_testes.dart';
 
 /// Repositório espião: conta chamadas e responde por `Completer`s, sem atrasos
 /// reais.
@@ -26,6 +34,8 @@ class _SpyRepository implements ReparaRepository {
   final List<Completer<ResultadoEnvio>> envioPedidos = [];
   final List<NovaOcorrenciaDraft> draftsEnviados = [];
   final List<String?> idsExistentes = [];
+  final List<String> chaves = [];
+  int paginasPedidas = 0;
 
   @override
   Future<List<DemandaSemelhante>> demandasSemelhantes(
@@ -39,8 +49,10 @@ class _SpyRepository implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) {
+    chaves.add(chaveIdempotencia);
     draftsEnviados.add(draft);
     idsExistentes.add(demandaExistenteId);
     final c = Completer<ResultadoEnvio>();
@@ -58,15 +70,29 @@ class _SpyRepository implements ReparaRepository {
   Future<List<Categoria>> categorias() => throw UnimplementedError();
 
   @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError();
+
+  @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
       throw UnimplementedError();
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) async {
+    paginasPedidas++;
+    return PaginaOcorrencias(itens: const []);
+  }
 }
 
-/// Store de protocolos cuja gravação falha, para provar que o erro não é
-/// engolido depois de `Enviado`.
-class _MeusQueFalha extends MeusProtocolosController {
+/// Rascunho montado direto, sem passar pelo clamp de `ajustarLocalizacao`:
+/// prova a última guarda do envio contra um pino além do limite.
+class _RascunhoPronto extends ReportDraftController {
+  _RascunhoPronto(this._estado);
+
+  final ReportDraftState _estado;
+
   @override
-  void adicionar(String codigo) => throw StateError('store indisponível');
+  ReportDraftState build() => _estado;
 }
 
 void main() {
@@ -79,11 +105,9 @@ void main() {
   const gps = Coordenada(latitude: -23.5505, longitude: -46.6333);
   final agora = DateTime(2026, 11, 17, 9);
   final resultado = ResultadoEnvio(
-    codigoRastreio: 'REP-DEMO-000001',
+    codigoRastreio: '00000001',
+    statusOcorrencia: StatusOcorrencia.recebida,
     registradoEm: agora,
-    demandaId: 'demo-dem-000001',
-    relatosTotais: 1,
-    somadoAExistente: false,
   );
   const semelhante = DemandaSemelhante(
     id: 'demo-sim-001',
@@ -96,6 +120,8 @@ void main() {
 
   late _SpyRepository repo;
   late ProviderContainer container;
+  var contadorChave = 0;
+  var identidade = 0;
 
   void preencherRascunho({bool completo = true}) {
     final draft = container.read(reportDraftControllerProvider.notifier)
@@ -103,7 +129,7 @@ void main() {
       ..definirDescricao('Buraco fundo');
     if (completo) {
       draft
-        ..definirFoto(Uint8List.fromList([1, 2, 3]))
+        ..adicionarFoto(jpegParaTestes())
         ..definirLocalizacao(gps, 5);
     }
   }
@@ -115,10 +141,16 @@ void main() {
 
   setUp(() {
     repo = _SpyRepository();
+    contadorChave = 0;
+    identidade = 0;
     container = ProviderContainer(
       overrides: [
         reparaRepositoryProvider.overrideWithValue(repo),
         reportClockProvider.overrideWithValue(() => agora),
+        chaveIdempotenciaGeradorProvider.overrideWithValue(
+          () => 'chave-${++contadorChave}',
+        ),
+        identidadeEnvioProvider.overrideWithValue(() => identidade),
       ],
     );
     addTearDown(container.dispose);
@@ -234,7 +266,7 @@ void main() {
       expect(draft.localizacao, gps);
       expect(draft.descricao, 'Buraco fundo');
       expect(draft.criadoEm, agora);
-      expect(draft.foto, isNotNull);
+      expect(draft.fotos, isNotEmpty);
     });
 
     test('dois toques chamam o repositório UMA vez', () async {
@@ -259,95 +291,43 @@ void main() {
       expect(repo.envioPedidos, hasLength(1));
     });
 
-    group('Meus protocolos (A-7)', () {
-      List<String> meus() => container.read(meusProtocolosProvider);
+    group('Meus registros após o envio', () {
+      test('o envio concluído recarrega "Meus registros"; falha não', () async {
+        final sub = container.listen(meusRegistrosProvider, (_, _) {});
+        addTearDown(sub.close);
+        await container.read(meusRegistrosProvider.future);
+        expect(repo.paginasPedidas, 1);
 
-      test('o envio concluído guarda o código, e só ele', () async {
         preencherRascunho();
-        expect(meus(), isEmpty);
-        final f = ctrl().enviar();
-        expect(meus(), isEmpty, reason: 'ainda enviando');
-        repo.envioPedidos.single.complete(resultado);
-        await f;
-        expect(meus(), ['REP-DEMO-000001']);
-      });
-
-      test('falha não guarda; retry com sucesso guarda uma vez', () async {
-        preencherRascunho();
-        final f = ctrl().enviar();
+        final falho = ctrl().enviar();
         repo.envioPedidos.single.completeError(
           const ReparaFailure.envioFalhou(message: 'Falhou.'),
         );
-        await f;
-        expect(meus(), isEmpty);
+        await falho;
+        await container.read(meusRegistrosProvider.future);
+        expect(repo.paginasPedidas, 1, reason: 'falha não recarrega');
 
         final retry = ctrl().tentarNovamente();
         repo.envioPedidos.last.complete(resultado);
         await retry;
-        await ctrl().enviar();
-        expect(meus(), ['REP-DEMO-000001']);
+        await container.read(meusRegistrosProvider.future);
+        expect(repo.paginasPedidas, 2);
       });
 
-      test(
-        'o código sobrevive a reiniciar (SuccessPage limpa o envio)',
-        () async {
-          preencherRascunho();
-          final f = ctrl().enviar();
-          repo.envioPedidos.single.complete(resultado);
-          await f;
+      test('envio cancelado por reiniciar não recarrega a lista', () async {
+        final sub = container.listen(meusRegistrosProvider, (_, _) {});
+        addTearDown(sub.close);
+        await container.read(meusRegistrosProvider.future);
 
-          ctrl().reiniciar();
-          expect(container.read(resultadoEnvioProvider), isNull);
-          expect(meus(), ['REP-DEMO-000001']);
-        },
-      );
-
-      test('envio cancelado por reiniciar não guarda código', () async {
         preencherRascunho();
         final f = ctrl().enviar();
         ctrl().reiniciar();
         repo.envioPedidos.single.complete(resultado);
         await f;
-        expect(meus(), isEmpty);
-      });
+        await container.read(meusRegistrosProvider.future);
 
-      test('o mesmo código enviado de novo na sessão fica uma vez só (o '
-          'contains do store, não só a guarda de ocupado)', () async {
-        preencherRascunho();
-        final primeiro = ctrl().enviar();
-        repo.envioPedidos.last.complete(resultado);
-        await primeiro;
-        expect(meus(), ['REP-DEMO-000001']);
-
-        // Libera a guarda de ocupado e repete o envio com o MESMO código.
-        ctrl().reiniciar();
-        final segundo = ctrl().enviar();
-        repo.envioPedidos.last.complete(resultado);
-        await segundo;
-
-        expect(repo.envioPedidos, hasLength(2));
-        expect(estado(), isA<Enviado>());
-        expect(meus(), ['REP-DEMO-000001']);
-      });
-
-      test('falha ao guardar o código não é engolida: vira falha visível, '
-          'não Enviado', () async {
-        container = ProviderContainer(
-          overrides: [
-            reparaRepositoryProvider.overrideWithValue(repo),
-            reportClockProvider.overrideWithValue(() => agora),
-            meusProtocolosProvider.overrideWith(_MeusQueFalha.new),
-          ],
-        );
-        addTearDown(container.dispose);
-        preencherRascunho();
-
-        final f = ctrl().enviar();
-        repo.envioPedidos.single.complete(resultado);
-        await f;
-
-        expect(estado(), isA<FalhaEnvio>());
-        expect(container.read(resultadoEnvioProvider), isNull);
+        expect(estado(), isA<EnvioOcioso>());
+        expect(repo.paginasPedidas, 1);
       });
     });
 
@@ -444,7 +424,7 @@ void main() {
 
         // O usuário completa o rascunho e tenta de novo.
         container.read(reportDraftControllerProvider.notifier)
-          ..definirFoto(Uint8List.fromList([1, 2, 3]))
+          ..adicionarFoto(jpegParaTestes())
           ..definirLocalizacao(gps, 5);
         final retry = ctrl().tentarNovamente();
         repo.envioPedidos.single.complete(resultado);
@@ -493,30 +473,28 @@ void main() {
       ctrl().reiniciar();
       final segundo = ctrl().enviar();
       expect(estado(), isA<Enviando>());
-      expect(repo.envioPedidos, hasLength(2));
+      // L1: o segundo envio espera o primeiro (mesma chave) terminar.
+      expect(repo.envioPedidos, hasLength(1));
 
       final resultadoSegundo = ResultadoEnvio(
-        codigoRastreio: 'REP-DEMO-000002',
+        codigoRastreio: '00000002',
+        statusOcorrencia: StatusOcorrencia.recebida,
         registradoEm: agora,
-        demandaId: 'demo-dem-000002',
-        relatosTotais: 1,
-        somadoAExistente: false,
       );
-      // A primeira resposta chega com a segunda ainda em voo: é descartada e
-      // não tira o estado de Enviando.
+      // A primeira resposta chega: é descartada e não tira o estado de
+      // Enviando; só então o segundo pedido segue ao repositório.
       repo.envioPedidos.first.complete(resultado);
       await primeiro;
+      await Future<void>.delayed(Duration.zero);
       expect(estado(), isA<Enviando>());
+      expect(repo.envioPedidos, hasLength(2));
 
       repo.envioPedidos.last.complete(resultadoSegundo);
       await segundo;
 
       final atual = estado();
       expect(atual, isA<Enviado>());
-      expect((atual as Enviado).resultado.codigoRastreio, 'REP-DEMO-000002');
-      expect(container.read(meusProtocolosProvider), [
-        'REP-DEMO-000002',
-      ], reason: 'o código velho não entra em Meus protocolos');
+      expect((atual as Enviado).resultado.codigoRastreio, '00000002');
     });
 
     test('falha tardia de um envio cancelado também é descartada', () async {
@@ -635,6 +613,483 @@ void main() {
     );
   });
 
+  group('chave de idempotência (AC-20)', () {
+    /// Primeira tentativa falha; devolve quando o controller volta a "falha".
+    Future<void> falharUmEnvio() async {
+      final f = ctrl().enviar();
+      repo.envioPedidos.last.completeError(
+        const ReparaFailure.servicoIndisponivel(message: 'Indisponível.'),
+      );
+      await f;
+      expect(estado(), isA<FalhaEnvio>());
+    }
+
+    test('uma chave por submissão: gerada no envio, UUID por padrão', () async {
+      final padrao = ProviderContainer(
+        overrides: [
+          reparaRepositoryProvider.overrideWithValue(repo),
+          reportClockProvider.overrideWithValue(() => agora),
+        ],
+      );
+      addTearDown(padrao.dispose);
+      padrao.read(reportDraftControllerProvider.notifier)
+        ..definirCategoria(categoria)
+        ..definirDescricao('Buraco fundo')
+        ..adicionarFoto(jpegParaTestes())
+        ..definirLocalizacao(gps, 5);
+
+      final f = padrao
+          .read(reportSubmissionControllerProvider.notifier)
+          .enviar();
+      repo.envioPedidos.single.complete(resultado);
+      await f;
+
+      expect(
+        repo.chaves.single,
+        matches(
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-'
+            r'[0-9a-f]{12}$',
+          ),
+        ),
+      );
+    });
+
+    test('"Tentar novamente" reutiliza a mesma chave', () async {
+      preencherRascunho();
+      await falharUmEnvio();
+
+      final retry = ctrl().tentarNovamente();
+      repo.envioPedidos.last.completeError(
+        const ReparaFailure.semConexao(message: 'Sem rede.'),
+      );
+      await retry;
+      final retry2 = ctrl().tentarNovamente();
+      repo.envioPedidos.last.complete(resultado);
+      await retry2;
+
+      expect(repo.chaves, ['chave-1', 'chave-1', 'chave-1']);
+      expect(contadorChave, 1, reason: 'o gerador foi chamado uma vez só');
+    });
+
+    test('reiniciar (sair do fluxo) e reenviar o mesmo rascunho reutiliza a '
+        'chave', () async {
+      preencherRascunho();
+      await falharUmEnvio();
+
+      ctrl().reiniciar();
+      final f = ctrl().enviar();
+      repo.envioPedidos.last.complete(resultado);
+      await f;
+
+      expect(repo.chaves, ['chave-1', 'chave-1']);
+    });
+
+    test('envio em voo cancelado por reiniciar e reenviado também reutiliza '
+        'a chave (o servidor deduplica)', () async {
+      preencherRascunho();
+      final primeiro = ctrl().enviar();
+      ctrl().reiniciar();
+      final segundo = ctrl().enviar();
+      // L1: o segundo espera o primeiro terminar (nunca dois uploads em voo).
+      expect(repo.envioPedidos, hasLength(1));
+
+      repo.envioPedidos.first.complete(resultado);
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.envioPedidos, hasLength(2));
+      repo.envioPedidos.last.complete(resultado);
+      await Future.wait([primeiro, segundo]);
+
+      expect(repo.chaves, ['chave-1', 'chave-1']);
+      expect(estado(), isA<Enviado>());
+    });
+
+    test('L1: depois de reiniciar, novo envio espera o anterior mesmo que ele '
+        'falhe, e usa a mesma chave', () async {
+      preencherRascunho();
+      final primeiro = ctrl().enviar();
+      ctrl().reiniciar();
+      final segundo = ctrl().enviar();
+      expect(repo.envioPedidos, hasLength(1));
+      expect(estado(), isA<Enviando>());
+
+      repo.envioPedidos.first.completeError(
+        const ReparaFailure.semConexao(message: 'Sem rede.'),
+      );
+      await primeiro;
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.envioPedidos, hasLength(2));
+      repo.envioPedidos.last.complete(resultado);
+      await segundo;
+
+      expect(repo.chaves, ['chave-1', 'chave-1']);
+    });
+
+    test(
+      'M1: trocar uma foto por outra do mesmo tamanho gera chave nova',
+      () async {
+        preencherRascunho();
+        await falharUmEnvio();
+
+        final notifier = container.read(reportDraftControllerProvider.notifier);
+        // Mesma contagem e tamanho, bytes diferentes (adiciona e depois
+        // remove a original: remover a única foto limparia a localização).
+        notifier
+          ..adicionarFoto(jpegParaTestes(7))
+          ..removerFoto(0);
+        final retry = ctrl().tentarNovamente();
+        repo.envioPedidos.last.complete(resultado);
+        await retry;
+
+        expect(repo.chaves, ['chave-1', 'chave-2']);
+      },
+    );
+
+    test('L2: descartar o rascunho limpa a chave (mesmo conteúdo recriado '
+        'recebe chave nova)', () async {
+      preencherRascunho();
+      await falharUmEnvio();
+
+      container.read(reportDraftControllerProvider.notifier).descartar();
+      preencherRascunho();
+      final f = ctrl().enviar();
+      repo.envioPedidos.last.complete(resultado);
+      await f;
+
+      expect(repo.chaves, ['chave-1', 'chave-2']);
+    });
+
+    test('item 4: a sessão é garantida antes de ler a identidade; a chave não '
+        'gira na nova tentativa', () async {
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          reparaRepositoryProvider.overrideWithValue(repo),
+          reportClockProvider.overrideWithValue(() => agora),
+          chaveIdempotenciaGeradorProvider.overrideWithValue(
+            () => 'chave-${++contadorChave}',
+          ),
+          identidadeEnvioProvider.overrideWithValue(() => identidade),
+          // Primeira sessão criada sob demanda: sobe a identidade.
+          garantirSessaoEnvioProvider.overrideWithValue(() async {
+            if (identidade == 0) identidade = 1;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      preencherRascunho();
+
+      final f = ctrl().enviar();
+      await Future<void>.delayed(Duration.zero);
+      repo.envioPedidos.last.completeError(
+        const ReparaFailure.semConexao(message: 'Sem rede.'),
+      );
+      await f;
+      final retry = ctrl().tentarNovamente();
+      await Future<void>.delayed(Duration.zero);
+      repo.envioPedidos.last.complete(resultado);
+      await retry;
+
+      expect(repo.chaves, ['chave-1', 'chave-1']);
+    });
+
+    group('L3: recusa definitiva descarta a chave; resultado incerto a '
+        'mantém', () {
+      const descartam = <String, ReparaFailure>{
+        'conflito': ReparaFailure.conflito(message: 'x'),
+        'requisicaoInvalida': ReparaFailure.requisicaoInvalida(message: 'x'),
+        'fotoInvalida': ReparaFailure.fotoInvalida(message: 'x'),
+        'localizacaoDeslocada': ReparaFailure.localizacaoDeslocada(
+          message: 'x',
+        ),
+        'acessoNegado': ReparaFailure.acessoNegado(message: 'x'),
+        'naoEncontrado': ReparaFailure.naoEncontrado(message: 'x'),
+      };
+      const mantem = <String, ReparaFailure>{
+        'semConexao': ReparaFailure.semConexao(message: 'x'),
+        'tempoEsgotado': ReparaFailure.tempoEsgotado(message: 'x'),
+        'servidor': ReparaFailure.servidor(message: 'x'),
+        'servicoIndisponivel': ReparaFailure.servicoIndisponivel(message: 'x'),
+        'limiteExcedido': ReparaFailure.limiteExcedido(
+          message: 'x',
+          retryAfter: Duration(seconds: 5),
+        ),
+        'respostaInvalida': ReparaFailure.respostaInvalida(message: 'x'),
+      };
+      for (final entrada in descartam.entries) {
+        test('${entrada.key}: chave nova na próxima tentativa', () async {
+          preencherRascunho();
+          final f = ctrl().enviar();
+          repo.envioPedidos.last.completeError(entrada.value);
+          await f;
+          final retry = ctrl().tentarNovamente();
+          repo.envioPedidos.last.complete(resultado);
+          await retry;
+          expect(repo.chaves, ['chave-1', 'chave-2']);
+        });
+      }
+      for (final entrada in mantem.entries) {
+        test('${entrada.key}: mesma chave na próxima tentativa', () async {
+          preencherRascunho();
+          final f = ctrl().enviar();
+          repo.envioPedidos.last.completeError(entrada.value);
+          await f;
+          final retry = ctrl().tentarNovamente();
+          repo.envioPedidos.last.complete(resultado);
+          await retry;
+          expect(repo.chaves, ['chave-1', 'chave-1']);
+        });
+      }
+    });
+
+    group('chave nova quando a impressão digital do rascunho muda', () {
+      final mudancas = <String, void Function(ReportDraftController)>{
+        'descrição': (c) => c.definirDescricao('Buraco fundo e largo'),
+        'categoria': (c) => c.definirCategoria(
+          const Categoria(id: 2, codigo: 'ESGOTO', nome: 'Esgoto'),
+        ),
+        'número de fotos': (c) => c.adicionarFoto(jpegParaTestes()),
+        'latitude': (c) => c.definirLocalizacao(
+          const Coordenada(latitude: -23.5506, longitude: -46.6333),
+          5,
+        ),
+        'longitude': (c) => c.definirLocalizacao(
+          const Coordenada(latitude: -23.5505, longitude: -46.6334),
+          5,
+        ),
+      };
+      for (final entrada in mudancas.entries) {
+        test(entrada.key, () async {
+          preencherRascunho();
+          await falharUmEnvio();
+
+          entrada.value(container.read(reportDraftControllerProvider.notifier));
+          final retry = ctrl().tentarNovamente();
+          repo.envioPedidos.last.complete(resultado);
+          await retry;
+
+          expect(repo.chaves, ['chave-1', 'chave-2']);
+        });
+      }
+
+      test('a precisão do GPS não está na impressão: mantém a chave', () async {
+        preencherRascunho();
+        await falharUmEnvio();
+
+        container
+            .read(reportDraftControllerProvider.notifier)
+            .definirLocalizacao(gps, 12);
+        final retry = ctrl().tentarNovamente();
+        repo.envioPedidos.last.complete(resultado);
+        await retry;
+
+        expect(repo.chaves, ['chave-1', 'chave-1']);
+      });
+    });
+
+    test('depois de um sucesso, a próxima submissão usa chave nova', () async {
+      preencherRascunho();
+      final f = ctrl().enviar();
+      repo.envioPedidos.last.complete(resultado);
+      await f;
+
+      ctrl().reiniciar();
+      final g = ctrl().enviar();
+      repo.envioPedidos.last.complete(resultado);
+      await g;
+
+      expect(repo.chaves, ['chave-1', 'chave-2']);
+    });
+
+    test('identidade da sessão nova (vínculo, logout, sessão nova) gera chave '
+        'nova', () async {
+      preencherRascunho();
+      await falharUmEnvio();
+
+      identidade++;
+      final retry = ctrl().tentarNovamente();
+      repo.envioPedidos.last.completeError(
+        const ReparaFailure.semConexao(message: 'Sem rede.'),
+      );
+      await retry;
+      // Com a mesma identidade nova, a chave nova é reutilizada.
+      final retry2 = ctrl().tentarNovamente();
+      repo.envioPedidos.last.complete(resultado);
+      await retry2;
+
+      expect(repo.chaves, ['chave-1', 'chave-2', 'chave-2']);
+    });
+
+    test('rascunho incompleto não gera chave', () async {
+      preencherRascunho(completo: false);
+      await ctrl().enviar();
+      expect(contadorChave, 0);
+      expect(repo.chaves, isEmpty);
+    });
+
+    test('falha ao gerar a chave vira falha curada, sem chamar o '
+        'repositório', () async {
+      container = ProviderContainer(
+        overrides: [
+          reparaRepositoryProvider.overrideWithValue(repo),
+          reportClockProvider.overrideWithValue(() => agora),
+          chaveIdempotenciaGeradorProvider.overrideWithValue(
+            () => throw UnsupportedError('Random.secure() -23.55'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      preencherRascunho();
+
+      await ctrl().enviar();
+
+      final falha = (estado() as FalhaEnvio).falha;
+      expect(falha.message, isNot(contains('Random')));
+      expect(falha.message, isNot(contains('-23.55')));
+      expect(repo.envioPedidos, isEmpty);
+    });
+
+    test(
+      'a chave não aparece em toString dos estados nem do resultado',
+      () async {
+        preencherRascunho();
+        final f = ctrl().enviar();
+        repo.envioPedidos.single.complete(resultado);
+        await f;
+
+        expect(estado().toString(), isNot(contains('chave-1')));
+      },
+    );
+  });
+
+  group('semelhantes vazias (modo real, AC-22)', () {
+    test('0 semelhantes vai direto ao envio, com chave, uma vez só', () async {
+      preencherRascunho();
+      final f = ctrl().carregarSemelhantesOuRegistrar();
+      repo.semelhantesPedidos.single.complete(const []);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(estado(), isA<Enviando>());
+      expect(repo.envioPedidos, hasLength(1));
+      expect(repo.chaves, ['chave-1']);
+      expect(repo.idsExistentes, [null]);
+
+      repo.envioPedidos.single.complete(resultado);
+      await f;
+      expect(estado(), isA<Enviado>());
+    });
+  });
+
+  group('guarda do pino a 90 m do GPS (AC-23)', () {
+    ProviderContainer comPino(double metrosLeste, {OrigemLocalizacao? origem}) {
+      final c = ProviderContainer(
+        overrides: [
+          reparaRepositoryProvider.overrideWithValue(repo),
+          reportClockProvider.overrideWithValue(() => agora),
+          reportDraftControllerProvider.overrideWith(
+            () => _RascunhoPronto(
+              ReportDraftState(
+                fotos: [jpegParaTestes()],
+                categoria: categoria,
+                descricao: 'Buraco fundo',
+                coordenada: coordinateAtOffset(
+                  origin: gps,
+                  eastMeters: metrosLeste,
+                  northMeters: 0,
+                ),
+                coordenadaGps: gps,
+                precisaoMetros: 5,
+                origemLocalizacao: origem ?? OrigemLocalizacao.ajustada,
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('o limite do app é 90 m (margem sobre os 100 m do servidor)', () {
+      expect(limiteAjustePinoMetros, 90);
+    });
+
+    test('pino a 95 m do GPS é bloqueado com mensagem do app, sem chamar o '
+        'repositório', () async {
+      container = comPino(95);
+
+      await ctrl().enviar();
+
+      final s = estado();
+      expect(s, isA<FalhaEnvio>());
+      final falha = (s as FalhaEnvio).falha;
+      expect(
+        falha.toString(),
+        startsWith('ReparaFailure.localizacaoDeslocada'),
+      );
+      expect(falha.message, contains('longe demais'));
+      expect(falha.message, isNot(contains('-23.55')));
+      expect(repo.envioPedidos, isEmpty);
+      expect(s.etapa, EtapaEnvio.enviando);
+    });
+
+    test('pino a 85 m do GPS envia normalmente', () async {
+      container = comPino(85);
+
+      final f = ctrl().enviar();
+      repo.envioPedidos.single.complete(resultado);
+      await f;
+
+      expect(estado(), isA<Enviado>());
+    });
+
+    test('pino ajustado leva origem ajustada e a leitura original do GPS ao '
+        'repositório', () async {
+      container = comPino(85);
+
+      final f = ctrl().enviar();
+      repo.envioPedidos.single.complete(resultado);
+      await f;
+
+      final draft = repo.draftsEnviados.single;
+      expect(draft.origemLocalizacao, OrigemLocalizacao.ajustada);
+      expect(draft.localizacaoGps, gps);
+    });
+
+    test('origem GPS leva o rascunho sem o par do GPS', () async {
+      container = comPino(95, origem: OrigemLocalizacao.gps);
+
+      final f = ctrl().enviar();
+      repo.envioPedidos.single.complete(resultado);
+      await f;
+
+      final draft = repo.draftsEnviados.single;
+      expect(draft.origemLocalizacao, OrigemLocalizacao.gps);
+      expect(draft.localizacaoGps, isNull);
+    });
+
+    test('sem ajuste (origem GPS) a guarda não se aplica', () async {
+      container = comPino(95, origem: OrigemLocalizacao.gps);
+
+      final f = ctrl().enviar();
+      repo.envioPedidos.single.complete(resultado);
+      await f;
+
+      expect(estado(), isA<Enviado>());
+    });
+
+    test(
+      'o bloqueio não gera chave nem consome tentativa do servidor',
+      () async {
+        container = comPino(95);
+        await ctrl().enviar();
+        await ctrl().tentarNovamente();
+
+        expect(repo.chaves, isEmpty);
+        expect(repo.envioPedidos, isEmpty);
+      },
+    );
+  });
+
   test('toString dos estados não expõe dados do rascunho', () async {
     preencherRascunho();
     final f = ctrl().enviar();
@@ -643,8 +1098,8 @@ void main() {
 
     final texto = estado().toString();
     // O código é a única credencial de consulta: só aparece mascarado.
-    expect(texto, contains('REP-…01'));
-    expect(texto, isNot(contains('REP-DEMO-000001')));
+    expect(texto, contains('RPR-…01'));
+    expect(texto, isNot(contains('00000001')));
     expect(texto, isNot(contains('-23.55')));
     expect(texto, isNot(contains('Buraco fundo')));
   });

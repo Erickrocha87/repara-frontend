@@ -21,14 +21,16 @@ import 'package:repara/features/report/data/camera_session.dart';
 import 'package:repara/features/report/data/gallery_picker.dart';
 import 'package:repara/features/report/data/location_service.dart';
 import 'package:repara/features/report/domain/origem_localizacao.dart';
+import 'package:repara/features/report/domain/validacao_foto.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
 import 'package:repara/features/report/presentation/pages/details_page.dart';
-import 'package:repara/features/report/presentation/widgets/details_photo_card.dart';
+import 'package:repara/features/report/presentation/widgets/foto_miniaturas.dart';
 
 import '../../../../helpers/fakes/fake_camera_session.dart';
 import '../../../../helpers/fakes/fake_gallery_picker.dart';
 import '../../../../helpers/fakes/fake_location_service.dart';
 import '../../../../helpers/fakes/fake_tile_provider.dart';
+import '../../../../helpers/fotos_para_testes.dart';
 import '../../../../helpers/map_overrides.dart';
 import '../../../../helpers/test_screen.dart';
 
@@ -246,7 +248,7 @@ void main() {
       tester,
     ) async {
       camera.estadoAposInicializar = const CameraIndisponivel();
-      final gallery = FakeGalleryPicker(resultado: Uint8List.fromList([9]));
+      final gallery = FakeGalleryPicker(resultado: jpegParaTestes(9));
       await _abrirCaptura(
         tester,
         camera: camera,
@@ -392,7 +394,7 @@ void main() {
     testWidgets('foto, coordenada e precisão vão para o rascunho', (
       tester,
     ) async {
-      camera.bytesCapturados = Uint8List.fromList([7, 8, 9]);
+      camera.bytesCapturados = jpegParaTestes(9);
       await _abrirCaptura(tester, camera: camera, location: location);
       await _emitir(tester, location, _pronto);
 
@@ -400,7 +402,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final draft = _container(tester).read(reportDraftControllerProvider);
-      expect(draft.foto, [7, 8, 9]);
+      expect(draft.fotos, [jpegParaTestes(9)]);
       expect(draft.coordenada, _coordenada);
       expect(draft.precisaoMetros, 8.4);
       expect(draft.origemLocalizacao, OrigemLocalizacao.gps);
@@ -460,7 +462,178 @@ void main() {
     );
   });
 
-  group('Refazer foto relê a localização (AC-15)', () {
+  group('fotos: validação, limite e miniaturas (AC-18)', () {
+    testWidgets('foto da câmera fora de JPEG/PNG é recusada com aviso e não '
+        'avança', (tester) async {
+      camera.bytesCapturados = Uint8List.fromList([7, 8, 9]);
+      await _abrirCaptura(tester, camera: camera, location: location);
+      await _emitir(tester, location, _pronto);
+
+      await tester.tap(_shutter);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(FalhaValidacaoFoto.formatoNaoSuportado.mensagem),
+        findsOneWidget,
+      );
+      expect(find.byType(DetailsPage), findsNothing);
+      expect(
+        _container(tester).read(reportDraftControllerProvider).fotos,
+        isEmpty,
+      );
+      expect(_shutterEnabled(tester), isTrue);
+    });
+
+    testWidgets('foto da galeria acima de 10 MiB é recusada com aviso', (
+      tester,
+    ) async {
+      final gallery = FakeGalleryPicker(
+        resultado: jpegComTamanhoParaTestes(maxBytesPorFoto + 1),
+      );
+      await _abrirCaptura(
+        tester,
+        camera: camera,
+        location: location,
+        gallery: gallery,
+      );
+      await _emitir(tester, location, _pronto);
+
+      await tester.tap(find.byTooltip('Escolher da galeria'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(FalhaValidacaoFoto.grandeDemais.mensagem),
+        findsOneWidget,
+      );
+      expect(find.byType(DetailsPage), findsNothing);
+      expect(
+        _container(tester).read(reportDraftControllerProvider).fotos,
+        isEmpty,
+      );
+    });
+
+    testWidgets('voltando de Detalhes aparecem a miniatura e o Continuar; '
+        'tirar outra foto soma duas', (tester) async {
+      await _abrirCaptura(tester, camera: camera, location: location);
+      await _emitir(tester, location, _pronto);
+      expect(find.byKey(FotoMiniaturas.contadorKey), findsNothing);
+
+      await tester.tap(_shutter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CapturePage), findsOneWidget);
+      expect(find.byKey(FotoMiniaturas.removerKey(0)), findsOneWidget);
+      expect(find.byKey(FotoMiniaturas.addKey), findsNothing);
+      expect(find.byKey(CapturePage.advanceKey), findsOneWidget);
+
+      await tester.tap(_shutter);
+      await tester.pumpAndSettle();
+      expect(find.byType(DetailsPage), findsOneWidget);
+      expect(
+        _container(tester).read(reportDraftControllerProvider).fotos,
+        hasLength(2),
+      );
+    });
+
+    testWidgets('"Continuar" na captura abre Detalhes com as fotos', (
+      tester,
+    ) async {
+      await _abrirCaptura(tester, camera: camera, location: location);
+      await _emitir(tester, location, _pronto);
+      await tester.tap(_shutter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(CapturePage.advanceKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DetailsPage), findsOneWidget);
+    });
+
+    testWidgets('a 6ª foto é bloqueada com aviso, na câmera e na galeria', (
+      tester,
+    ) async {
+      final gallery = FakeGalleryPicker(resultado: jpegParaTestes(5));
+      await _abrirCaptura(
+        tester,
+        camera: camera,
+        location: location,
+        gallery: gallery,
+      );
+      await _emitir(tester, location, _pronto);
+      for (var i = 0; i < 5; i++) {
+        await tester.tap(_shutter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Voltar'));
+        await tester.pumpAndSettle();
+      }
+      expect(camera.capturas, 5);
+
+      await tester.tap(_shutter);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(FalhaValidacaoFoto.limiteDeFotos.mensagem),
+        findsOneWidget,
+      );
+      expect(camera.capturas, 5);
+      expect(find.byType(DetailsPage), findsNothing);
+
+      await tester.tap(find.byTooltip('Escolher da galeria'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DetailsPage), findsNothing);
+      expect(
+        _container(tester).read(reportDraftControllerProvider).fotos,
+        hasLength(5),
+      );
+    });
+
+    testWidgets('remover uma foto na captura mantém as outras e libera o '
+        'limite', (tester) async {
+      await _abrirCaptura(tester, camera: camera, location: location);
+      await _emitir(tester, location, _pronto);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(_shutter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Voltar'));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.byKey(FotoMiniaturas.removerKey(0)));
+      await tester.pumpAndSettle();
+
+      expect(
+        _container(tester).read(reportDraftControllerProvider).fotos,
+        hasLength(1),
+      );
+      expect(find.byKey(FotoMiniaturas.removerKey(1)), findsNothing);
+    });
+
+    testWidgets('remover a última foto na captura relê o GPS', (tester) async {
+      final gps = _RecordingLocationService();
+      await _abrirCaptura(tester, camera: camera, location: gps);
+      gps.emitir(_pronto);
+      await tester.pump();
+      await tester.tap(_shutter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpAndSettle();
+      expect(gps.assinaturas, 1);
+
+      await tester.tap(find.byKey(FotoMiniaturas.removerKey(0)));
+      await tester.pumpAndSettle();
+
+      final draft = _container(tester).read(reportDraftControllerProvider);
+      expect(draft.fotos, isEmpty);
+      expect(draft.coordenada, isNull);
+      expect(gps.assinaturas, 2);
+      expect(find.byKey(CapturePage.advanceKey), findsNothing);
+    });
+  });
+
+  group('remover a última foto relê a localização (AC-15)', () {
     const outroLugar = Coordenada(latitude: -30.1, longitude: -51.3);
 
     testWidgets('mantém categoria e descrição, assina o GPS de novo e a nova '
@@ -479,13 +652,13 @@ void main() {
         ..definirDescricao('Descrição mantida');
       await tester.pump();
 
-      await tester.tap(find.byKey(DetailsPhotoCard.redoKey));
+      await tester.tap(find.byKey(FotoMiniaturas.removerKey(0)));
       await tester.pumpAndSettle();
 
       // De volta à captura: categoria e descrição ficam, o local velho não.
       expect(find.byType(CapturePage), findsOneWidget);
       var draft = _container(tester).read(reportDraftControllerProvider);
-      expect(draft.foto, isNull);
+      expect(draft.fotos, isEmpty);
       expect(draft.categoria, kFixturesCategorias.last);
       expect(draft.descricao, 'Descrição mantida');
       expect(draft.coordenada, isNull);
@@ -515,7 +688,7 @@ void main() {
     testWidgets('imagem escolhida vai para o rascunho e avança', (
       tester,
     ) async {
-      final gallery = FakeGalleryPicker(resultado: Uint8List.fromList([4, 5]));
+      final gallery = FakeGalleryPicker(resultado: pngMagicParaTestes(5));
       await _abrirCaptura(
         tester,
         camera: camera,
@@ -528,7 +701,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final draft = _container(tester).read(reportDraftControllerProvider);
-      expect(draft.foto, [4, 5]);
+      expect(draft.fotos, [pngMagicParaTestes(5)]);
       expect(draft.coordenada, _coordenada);
       expect(camera.capturas, 0);
       expect(find.byType(DetailsPage), findsOneWidget);
@@ -674,7 +847,7 @@ void main() {
       expect(find.byType(DetailsPage), findsNothing);
       expect(find.byType(CapturePage), findsOneWidget);
       final draft = _container(tester).read(reportDraftControllerProvider);
-      expect(draft.foto, isNull);
+      expect(draft.fotos, isEmpty);
       expect(draft.sujo, isFalse);
     });
 

@@ -3,59 +3,38 @@ import 'package:flutter/material.dart';
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/formatting/data_hora.dart';
-import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/core/widgets/status_chip.dart';
+import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/tracking/domain/etapas_acompanhamento.dart';
+import 'package:repara/features/tracking/presentation/etapa_textos.dart';
 
-/// Rótulo pt-BR de [etapa] ("Encaminhada" é o rótulo de
-/// `StatusDemanda.emAndamento`, A-13).
-String rotuloEtapa(EtapaAcompanhamento etapa) {
-  return switch (etapa) {
-    EtapaAcompanhamento.aberta => 'Aberta',
-    EtapaAcompanhamento.confirmada => 'Confirmada',
-    EtapaAcompanhamento.encaminhada => 'Encaminhada',
-    EtapaAcompanhamento.resolvida => 'Resolvida',
-  };
-}
-
-/// Timeline vertical do acompanhamento: Aberta, Confirmada, Encaminhada e
-/// Resolvida.
-///
-/// Os dados das etapas (Confirmada, órgão e datas das etapas seguintes) vêm do
-/// mock, sem selo visual na UI.
+/// Timeline vertical do acompanhamento, com os passos derivados dos status do
+/// backend (Recebido, Em análise, Demanda aberta ou Somado a uma demanda, Em
+/// andamento e Resolvida ou Rejeitada). Sem fila nem órgão.
 ///
 /// Semântica: cada etapa é um nó único que fala o nome, "etapa atual",
-/// "concluída" ou "pendente", a data e o órgão.
+/// "concluída" ou "pendente" e a data, quando existe.
 class ProtocolTimeline extends StatelessWidget {
-  const ProtocolTimeline({
-    super.key,
-    required this.passos,
-    required this.etapaAtual,
-  });
+  const ProtocolTimeline({super.key, required this.passos});
 
   final List<PassoAcompanhamento> passos;
-  final EtapaAcompanhamento etapaAtual;
 
   static const String pendingText = 'Ainda sem previsão';
 
-  /// Chave de cada etapa (`timeline-aberta`, `timeline-confirmada`...).
-  static Key stepKey(EtapaAcompanhamento etapa) =>
-      ValueKey('timeline-${etapa.name}');
+  /// Chave de cada etapa (`timeline-recebido`, `timeline-emAnalise`...).
+  static Key stepKey(TipoEtapa etapa) => ValueKey('timeline-${etapa.name}');
 
   /// Rótulo semântico de [passo].
-  static String semanticLabel(
-    PassoAcompanhamento passo, {
-    required EtapaAcompanhamento etapaAtual,
-  }) {
+  static String semanticLabel(PassoAcompanhamento passo) {
     final estado = !passo.alcancada
         ? 'pendente'
-        : passo.etapa == etapaAtual
+        : passo.atual
         ? 'etapa atual'
         : 'concluída';
     final data = passo.data;
-    final orgao = passo.orgao;
     return [
-      '${rotuloEtapa(passo.etapa)}, $estado',
+      '${rotuloEtapa(passo.tipo)}, $estado',
       if (passo.alcancada && data != null) 'em ${formatarDataHora(data)}',
-      if (passo.alcancada && orgao != null) 'órgão: $orgao',
     ].join(', ');
   }
 
@@ -66,51 +45,41 @@ class ProtocolTimeline extends StatelessWidget {
       children: [
         for (var i = 0; i < passos.length; i++)
           _Step(
-            key: stepKey(passos[i].etapa),
+            key: stepKey(passos[i].tipo),
             passo: passos[i],
-            atual: passos[i].etapa == etapaAtual,
             ultimo: i == passos.length - 1,
             proximoAlcancado: i + 1 < passos.length && passos[i + 1].alcancada,
-            rotuloSemantico: semanticLabel(passos[i], etapaAtual: etapaAtual),
+            rotuloSemantico: semanticLabel(passos[i]),
           ),
       ],
     );
   }
 }
 
-({Color fundo, Color destaque}) _coresDaEtapa(EtapaAcompanhamento etapa) {
-  return switch (etapa) {
-    EtapaAcompanhamento.aberta => (
-      fundo: ReparaColors.statusOpenBackground,
-      destaque: ReparaColors.statusOpenForeground,
-    ),
-    EtapaAcompanhamento.confirmada => (
-      fundo: ReparaColors.statusResolvedBackground,
-      destaque: ReparaColors.statusResolvedForeground,
-    ),
-    EtapaAcompanhamento.encaminhada => (
-      fundo: ReparaColors.statusInProgressBackground,
-      destaque: ReparaColors.statusInProgressForeground,
-    ),
-    EtapaAcompanhamento.resolvida => (
-      fundo: ReparaColors.brandSoft,
-      destaque: ReparaColors.success,
-    ),
+({Color fundo, Color destaque}) _coresDaEtapa(TipoEtapa etapa) {
+  final status = switch (etapa) {
+    TipoEtapa.recebido ||
+    TipoEtapa.emAnalise ||
+    TipoEtapa.demandaAberta ||
+    TipoEtapa.somadoADemanda => StatusDemanda.aberta,
+    TipoEtapa.emAndamento => StatusDemanda.emAndamento,
+    TipoEtapa.resolvida => StatusDemanda.resolvida,
+    TipoEtapa.rejeitada => StatusDemanda.rejeitada,
   };
+  final (fundo, destaque) = statusColors(status);
+  return (fundo: fundo, destaque: destaque);
 }
 
 class _Step extends StatelessWidget {
   const _Step({
     super.key,
     required this.passo,
-    required this.atual,
     required this.ultimo,
     required this.proximoAlcancado,
     required this.rotuloSemantico,
   });
 
   final PassoAcompanhamento passo;
-  final bool atual;
   final bool ultimo;
   final bool proximoAlcancado;
   final String rotuloSemantico;
@@ -119,8 +88,8 @@ class _Step extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final data = passo.data;
-    final orgao = passo.orgao;
     final alcancada = passo.alcancada;
+    final muted = textTheme.bodyMedium?.copyWith(color: ReparaColors.inkMuted);
 
     return Semantics(
       container: true,
@@ -134,7 +103,7 @@ class _Step extends StatelessWidget {
               width: ReparaSizes.timelineMarker,
               child: Column(
                 children: [
-                  _Marker(passo: passo, atual: atual),
+                  _Marker(passo: passo),
                   if (!ultimo)
                     Expanded(
                       child: Center(
@@ -159,7 +128,7 @@ class _Step extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      rotuloEtapa(passo.etapa),
+                      rotuloEtapa(passo.tipo),
                       style: ReparaTypography.title.copyWith(
                         color: alcancada
                             ? ReparaColors.ink
@@ -168,28 +137,9 @@ class _Step extends StatelessWidget {
                     ),
                     const SizedBox(height: ReparaSpacing.xxs),
                     if (!alcancada)
-                      Text(
-                        ProtocolTimeline.pendingText,
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: ReparaColors.inkMuted,
-                        ),
-                      )
-                    else ...[
-                      if (data != null)
-                        Text(
-                          formatarDataHora(data),
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: ReparaColors.inkMuted,
-                          ),
-                        ),
-                      if (orgao != null)
-                        Text(
-                          orgao,
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: ReparaColors.inkMuted,
-                          ),
-                        ),
-                    ],
+                      Text(ProtocolTimeline.pendingText, style: muted)
+                    else if (data != null)
+                      Text(formatarDataHora(data), style: muted),
                   ],
                 ),
               ),
@@ -202,14 +152,13 @@ class _Step extends StatelessWidget {
 }
 
 class _Marker extends StatelessWidget {
-  const _Marker({required this.passo, required this.atual});
+  const _Marker({required this.passo});
 
   final PassoAcompanhamento passo;
-  final bool atual;
 
   @override
   Widget build(BuildContext context) {
-    final cores = _coresDaEtapa(passo.etapa);
+    final cores = _coresDaEtapa(passo.tipo);
     final Widget? conteudo;
     final Color fundo;
     final Color? borda;
@@ -217,7 +166,7 @@ class _Marker extends StatelessWidget {
       fundo = ReparaColors.surfaceMuted;
       borda = ReparaColors.inkMuted;
       conteudo = null;
-    } else if (atual) {
+    } else if (passo.atual) {
       fundo = cores.fundo;
       borda = cores.destaque;
       conteudo = DecoratedBox(

@@ -1,7 +1,7 @@
 ---
 title: Integração do app Flutter com o backend real (sessão, envio, leituras, conta)
-status: needs-input
-approved-by:
+status: approved
+approved-by: owner (2026-11-22: QB1, QB2 e QB3 aprovadas; trabalho anterior commitado)
 level: L
 created: 2026-11-22
 areas: [app]
@@ -200,3 +200,8 @@ Ordem: T0 → T1, T2, T3, T4, T10 (independentes) → T5 → T6 → T7 (se QB1) 
 | Q7 | O dono commita o trabalho anterior antes de T1, para que os diffs fiquem limpos? | Não | dono | recomendado |
 
 ## Progress
+- Estado em 2026-11-22 (fim de T19, escrito a partir do código do working tree; nenhum teste contra o backend real foi executado): T0 (contrato sincronizado) a T17 implementadas: config e `AppConfigError` (T1), cleartext só em debug/profile (T2), falhas e `ApiErro` (T3), código `RPR-XXXX-XXXX` (T4), `ApiClient` (T5), sessão com single-flight (T6), `SecureSessionStore` com `allowBackup="false"` (T7), mapa e ficha (T8, T9), rascunho com 1 a 5 fotos (T10), chave de idempotência (T11), multipart (T12), consulta (T14), Meus registros paginado com `MeusRegistrosController` no lugar de `MeusProtocolosController` (T13, T15), conta e logout (T16) e vínculo Google com fake (T17). T18 (adapter `google_sign_in`) em andamento por outro agente. T19 (docs): ADR-007, PROJECT_CONTEXT, ARCHITECTURE, README, API_CONTRACT; `DEPENDENCIES.md` e `DEVICE_CHECKLIST.md` ficam com T18. Docs históricos (`IMPLEMENTATION_SPEC.md`, `IMPLEMENTATION_PROGRESS.md`) marcados como superseded, sem reescrita.
+- Falta: validação em emulador e aparelho (checklist, NOT RUN), `GOOGLE_CLIENT_ID` real, `applicationId` definitivo, itens de backend (M4, V10/T14b, exclusão de conta), painel do gestor (adiado), Q5 (pular Entrar com sessão guardada) e o conflito de evidência sobre a execução do backend em PostgreSQL (ver `docs/API_CONTRACT.md`, Open questions).
+- 2026-11-22: dono aprovou QB1 (`flutter_secure_storage`), QB2 (`google_sign_in`), QB3 (reescrita dos testes de demonstração) e commitou o trabalho anterior (Q7 atendida). Tarefas não commitam (o dono não pediu commit no app para esta spec).
+- Revisão de T1–T5 e T10 (2026-11-22): 1 High, 3 Medium, 4 Low, sem vazamento de dado sensível. Pendências: **H1** (obrigatório em T9): `reparaRepositoryProvider` deve escolher HTTP quando `!mockMode`; até lá, `API_BASE_URL` sem `MOCK_MODE` abriria o app com dados mock sem selo, e nada pode ser liberado antes de T9. **M2/M3** (depois de T6, em `api_client.dart`): construir a requisição dentro do `try`, capturar `on Object` mapeando para falha sanitizada, e testes com `Error` lançado, exceção na construção e `Retry-After` em HTTP-date. M1, L1, L2 em correção.
+- Lote 1 (arquivos disjuntos): T0 `docs/API_CONTRACT.md`; T1 `lib/core/config/app_config.dart`, `lib/app/bootstrap.dart`, `lib/features/demands/application/demands_providers.dart` + testes; T2 `android/app/src/{debug,profile}/**`; T3 `repara_failure.dart`, `lib/core/api/api_erro.dart`, `lib/core/api/falha_de_api.dart` + testes.

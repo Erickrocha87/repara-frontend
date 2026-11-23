@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:repara/app/router/app_routes.dart';
 import 'package:repara/app/theme/tokens.dart';
+import 'package:repara/core/config/app_config_providers.dart';
 import 'package:repara/core/widgets/flow_top_bar.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/step_badge.dart';
@@ -14,29 +17,49 @@ import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/application/report_providers.dart';
+import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
+import 'package:repara/features/report/domain/validacao_foto.dart';
 import 'package:repara/features/report/presentation/widgets/category_picker_sheet.dart';
 import 'package:repara/features/report/presentation/widgets/details_category_card.dart';
 import 'package:repara/features/report/presentation/widgets/details_location_card.dart';
 import 'package:repara/features/report/presentation/widgets/details_photo_card.dart';
 import 'package:repara/features/report/presentation/widgets/details_section_label.dart';
 
+/// Corta a descrição digitada ou colada em [limiteDescricaoCaracteres].
+final TextInputFormatter _limiteDescricao = TextInputFormatter.withFunction((
+  antes,
+  novo,
+) {
+  final texto = limitarDescricao(novo.text);
+  if (texto == novo.text) return novo;
+  return TextEditingValue(
+    text: texto,
+    selection: TextSelection.collapsed(
+      offset: math.min(novo.selection.end, texto.length),
+    ),
+  );
+});
+
 /// Tela 03 do fluxo de registro: detalhes (etapa 2 de 3).
 ///
-/// - Foto do rascunho com "Refazer foto": limpa a foto E a localização e volta
-///   à captura, que lê o GPS de novo (a foto nova pode ser de outro lugar);
-///   categoria e descrição ficam no rascunho. Já o "voltar" preserva tudo,
-///   inclusive a localização (AC-15).
+/// - Miniaturas das fotos do rascunho (1 a 5, AC-18) com remover e adicionar.
+///   "Adicionar" volta à captura (6ª foto: aviso, sem navegar). Remover a
+///   última foto limpa a foto E a localização e volta à captura, que lê o GPS
+///   de novo (a foto nova pode ser de outro lugar); categoria e descrição
+///   ficam no rascunho. Já o "voltar" preserva tudo, inclusive a localização
+///   (AC-15).
 /// - Categoria: a sugestão é MOCK rotulado (a primeira de `categorias()` com
 ///   "confiança 87%"; não existe classificador). "Alterar" abre a
 ///   lista. Sem aviso de borrar rostos/placas (R-1 descartado).
-/// - Descrição obrigatória (sem limite: o domínio não define um) e local com
+/// - Descrição obrigatória, de até 2000 caracteres (contador "N/2000"; texto
+///   colado além disso é cortado) e local com
 ///   coordenadas formatadas (A-6). O card de local vem antes da descrição para
 ///   "Ajustar pino" aparecer sem rolar em telas comuns (390x844). O local é
 ///   sempre a posição atual do aparelho, também para fotos da galeria
 ///   (ADR-003), e a tela diz isso.
 /// - "Continuar" (verde) só habilita com categoria e descrição não vazia
 ///   (trim) e faz um único `push` para a etapa seguinte.
-/// - Guarda: sem foto ou sem localização no rascunho (ex.: link direto), troca
+/// - Guarda: sem fotos ou sem localização no rascunho (ex.: link direto), troca
 ///   a tela pela captura. Foto e coordenadas nunca são logadas.
 class DetailsPage extends ConsumerStatefulWidget {
   const DetailsPage({super.key});
@@ -44,6 +67,7 @@ class DetailsPage extends ConsumerStatefulWidget {
   static const descriptionKey = Key('details-description');
   static const continueKey = Key('details-continue');
   static const localHintKey = Key('details-local-hint');
+  static const counterKey = Key('details-description-counter');
 
   /// Esclarece de onde vem o local (vale também para fotos da galeria).
   static const localHint =
@@ -72,8 +96,8 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
   ///
   /// Frágil por natureza: é estado local, só destravado quando o `await` de
   /// `_push`/`_changeCategory` termina com a tela ainda montada. Em "Refazer
-  /// foto" fica travado de propósito: a tela está saindo e não volta a ser
-  /// usada (a próxima Detalhes é uma instância nova).
+  /// foto" (remover a última) fica travado de propósito: a tela está saindo e
+  /// não volta a ser usada (a próxima Detalhes é uma instância nova).
   bool _busy = false;
 
   /// O usuário trocou a categoria em "Alterar" (some o rótulo de sugestão).
@@ -84,13 +108,13 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
   /// Rascunho sem foto/localização: a tela foi trocada pela captura.
   late final bool _redirecting;
 
-  /// Congela o rascunho enquanto "Refazer foto" fecha a tela, para ela não
-  /// piscar vazia (foto e localização já foram limpas) durante a animação de
-  /// saída.
+  /// Congela o rascunho enquanto a remoção da última foto fecha a tela, para
+  /// ela não piscar vazia (fotos e localização já foram limpas) durante a
+  /// animação de saída.
   ///
-  /// Frágil: depende de ser atribuído ANTES de `limparFoto()` e nunca é
+  /// Frágil: depende de ser atribuído ANTES de `removerFoto()` e nunca é
   /// zerado (a tela some logo depois). Se a saída deixar de ser imediata, esta
-  /// tela passaria a mostrar dado velho; `_redoPhoto` é o único ponto que o
+  /// tela passaria a mostrar dado velho; `_removePhoto` é o único ponto que o
   /// atribui.
   ReportDraftState? _frozen;
 
@@ -99,7 +123,7 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
     super.initState();
     final draft = ref.read(reportDraftControllerProvider);
     _description = TextEditingController(text: draft.descricao);
-    _redirecting = draft.foto == null || !draft.temLocalizacao;
+    _redirecting = !draft.temFoto || !draft.temLocalizacao;
     if (_redirecting) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -127,16 +151,39 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
     }
   }
 
-  void _redoPhoto() {
+  void _removePhoto(int indice) {
     if (_busy) {
       return;
     }
-    // Foto e localização são limpas (a foto nova pode ser de outro lugar; a
-    // captura relê o GPS); categoria e descrição continuam no rascunho.
-    _frozen = ref.read(reportDraftControllerProvider);
-    ref.read(reportDraftControllerProvider.notifier).limparFoto();
+    final atual = ref.read(reportDraftControllerProvider);
+    if (atual.fotos.length > 1) {
+      ref.read(reportDraftControllerProvider.notifier).removerFoto(indice);
+      return;
+    }
+    // Última foto: fotos e localização são limpas (a foto nova pode ser de
+    // outro lugar; a captura relê o GPS); categoria e descrição continuam no
+    // rascunho.
+    _frozen = atual;
+    ref.read(reportDraftControllerProvider.notifier).removerFoto(indice);
     _back();
     _busy = true;
+  }
+
+  /// Volta à captura para acrescentar outra foto; com 5 fotos só avisa.
+  void _addPhoto() {
+    if (_busy) {
+      return;
+    }
+    if (ref.read(reportDraftControllerProvider).fotos.length >=
+        maxFotosPorOcorrencia) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(FalhaValidacaoFoto.limiteDeFotos.mensagem)),
+        );
+      return;
+    }
+    _back();
   }
 
   Future<void> _push(String route) async {
@@ -199,19 +246,25 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
       return const Scaffold(backgroundColor: ReparaColors.surface);
     }
     final draft = _frozen ?? watched;
-    final foto = draft.foto;
+    final fotos = draft.fotos;
     final coordenada = draft.coordenada;
-    if (foto == null || coordenada == null) {
+    if (fotos.isEmpty || coordenada == null) {
       // Rascunho esvaziado com a tela ainda na pilha (ex.: concluir o fluxo
       // limpa o rascunho enquanto esta tela está abaixo): não renderiza nada
-      // em vez de quebrar. Hoje nenhum caminho chega aqui ("Refazer foto" usa
-      // `_frozen`), mas o teste de nulidade também promove os tipos sem `!`.
+      // em vez de quebrar. Hoje nenhum caminho chega aqui (remover a última
+      // foto usa `_frozen`), mas o teste de nulidade também promove os tipos
+      // sem `!`.
       return const Scaffold(backgroundColor: ReparaColors.surface);
     }
 
     final categorias = ref.watch(categoriasProvider);
     final lista = categorias.value;
-    final sugestao = lista == null || lista.isEmpty ? null : lista.first;
+    // A sugestão (mock) só existe no modo mock: com a API real não há
+    // classificador, então a categoria só vale se o usuário a escolheu.
+    final mockMode = ref.watch(appConfigProvider).mockMode;
+    final sugestao = !mockMode || lista == null || lista.isEmpty
+        ? null
+        : lista.first;
     final categoria = draft.categoria ?? sugestao;
     final missingText = draft.descricao.trim().isEmpty;
     final missingCategory = categoria == null;
@@ -259,7 +312,11 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DetailsPhotoCard(foto: foto, onRedo: _redoPhoto),
+                    DetailsPhotoCard(
+                      fotos: fotos,
+                      onRemove: _removePhoto,
+                      onAdd: _addPhoto,
+                    ),
                     const SizedBox(height: ReparaSpacing.lg),
                     const DetailsSectionLabel('Categoria'),
                     const SizedBox(height: ReparaSpacing.xs),
@@ -280,6 +337,11 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                             ? (categorias.error! as ReparaFailure).message
                             : 'Não foi possível carregar as categorias.',
                         onRetry: () => ref.invalidate(categoriasProvider),
+                      )
+                    else if (lista != null && lista.isNotEmpty)
+                      DetailsCategoryPlaceholder(
+                        message: 'Escolha a categoria do problema.',
+                        onChoose: () => unawaited(_changeCategory(null)),
                       )
                     else
                       const DetailsCategoryPlaceholder(
@@ -314,12 +376,31 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                       textCapitalization: TextCapitalization.sentences,
                       minLines: 3,
                       maxLines: 6,
-                      decoration: const InputDecoration(
+                      inputFormatters: [_limiteDescricao],
+                      decoration: InputDecoration(
                         labelText: 'Descrição',
                         hintText:
                             'Ex.: buraco fundo na faixa da direita, perto do '
                             'ponto de ônibus',
                         floatingLabelBehavior: FloatingLabelBehavior.always,
+                        // Lido como "N de 2000 caracteres"; só anuncia
+                        // sozinho perto do limite, para não falar a cada
+                        // tecla.
+                        counter: Semantics(
+                          key: DetailsPage.counterKey,
+                          label:
+                              '${draft.descricao.length} de '
+                              '$limiteDescricaoCaracteres caracteres',
+                          liveRegion:
+                              draft.descricao.length >=
+                              limiteDescricaoCaracteres * 0.9,
+                          excludeSemantics: true,
+                          child: Text(
+                            '${draft.descricao.length}/'
+                            '$limiteDescricaoCaracteres',
+                            style: textTheme.bodySmall,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: ReparaSpacing.xs),

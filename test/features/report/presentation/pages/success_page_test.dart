@@ -14,12 +14,15 @@ import 'package:go_router/go_router.dart';
 
 import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/app_theme.dart';
+import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/report/application/report_draft_controller.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
@@ -29,11 +32,12 @@ import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 import 'package:repara/features/report/presentation/pages/success_page.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
+import 'package:repara/features/tracking/domain/ocorrencia_resumo.dart';
 
 import '../../../../helpers/test_screen.dart';
 
 const _coordenada = Coordenada(latitude: -30.0346, longitude: -51.23);
-const _codigo = 'REP-DEMO-000123';
+const _codigo = '0000003V';
 
 /// PNG 1x1 válido.
 final Uint8List _foto = base64Decode(
@@ -50,11 +54,16 @@ class _FakeRepository implements ReparaRepository {
   @override
   Future<ResultadoEnvio> registrarOcorrencia(
     NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
     String? demandaExistenteId,
   }) async => resultado;
 
   @override
   Future<AcompanhamentoDemanda> acompanhamento(String codigo) =>
+      throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
       throw UnimplementedError('não usado neste teste');
 
   @override
@@ -70,12 +79,16 @@ class _FakeRepository implements ReparaRepository {
 
   @override
   Future<List<Categoria>> categorias() async => const [];
+
+  @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError();
 }
 
 class _PreloadedDraft extends ReportDraftController {
   @override
   ReportDraftState build() => ReportDraftState(
-    foto: _foto,
+    fotos: [_foto],
     categoria: kFixturesCategorias.first,
     descricao: 'Buraco fundo na faixa da direita',
     coordenada: _coordenada,
@@ -83,14 +96,13 @@ class _PreloadedDraft extends ReportDraftController {
   );
 }
 
-ResultadoEnvio _resultado({bool somado = false, int relatos = 1}) =>
-    ResultadoEnvio(
-      codigoRastreio: _codigo,
-      registradoEm: DateTime(2026, 11, 17),
-      demandaId: 'demo-dem-000123',
-      relatosTotais: relatos,
-      somadoAExistente: somado,
-    );
+ResultadoEnvio _resultado({
+  StatusOcorrencia status = StatusOcorrencia.novaDemanda,
+}) => ResultadoEnvio(
+  codigoRastreio: _codigo,
+  statusOcorrencia: status,
+  registradoEm: DateTime(2026, 11, 17),
+);
 
 class _Harness {
   _Harness(this.container, this.router);
@@ -202,29 +214,48 @@ void _expectMinTouchTarget(WidgetTester tester, Finder finder) {
 
 void main() {
   group('conteúdo', () {
-    testWidgets('novo: título, frase da variante e código', (tester) async {
+    testWidgets('título, frase do status e código RPR-XXXX-XXXX', (
+      tester,
+    ) async {
       await _open(tester, resultado: _resultado());
 
       expect(find.text('Registro enviado'), findsOneWidget);
-      expect(find.text('Seu relato abriu uma nova demanda.'), findsOneWidget);
-      expect(find.text(_codigo), findsOneWidget);
-      expect(find.textContaining('Seu relato foi somado'), findsNothing);
+      expect(find.text('Nova demanda aberta.'), findsOneWidget);
+      expect(find.text('RPR-0000-003V'), findsOneWidget);
       expect(find.byTooltip('Voltar'), findsNothing);
       expect(find.byType(BackButton), findsNothing);
     });
 
-    testWidgets('somado: frase com N relatos', (tester) async {
-      await _open(tester, resultado: _resultado(somado: true, relatos: 4));
+    for (final (status, frase) in [
+      (
+        StatusOcorrencia.recebida,
+        'Recebemos seu registro. Vamos verificar se já existe uma demanda '
+            'igual.',
+      ),
+      (
+        StatusOcorrencia.processando,
+        'Recebemos seu registro. Vamos verificar se já existe uma demanda '
+            'igual.',
+      ),
+      (StatusOcorrencia.associada, 'Somado a uma demanda existente.'),
+      (StatusOcorrencia.novaDemanda, 'Nova demanda aberta.'),
+      (StatusOcorrencia.emRevisao, 'Em análise pela equipe.'),
+      (
+        StatusOcorrencia.desconhecido,
+        'Recebemos seu registro. Vamos verificar se já existe uma demanda '
+            'igual.',
+      ),
+    ]) {
+      testWidgets('status ${status.name}: frase "$frase", sem relatos', (
+        tester,
+      ) async {
+        await _open(tester, resultado: _resultado(status: status));
 
-      expect(
-        find.text(
-          'Seu relato foi somado a uma demanda que já existia. '
-          'Agora são 4 relatos.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Seu relato abriu uma nova demanda.'), findsNothing);
-    });
+        expect(find.text(frase), findsOneWidget);
+        expect(find.textContaining('relato'), findsNothing);
+        expect(find.textContaining('Agora são'), findsNothing);
+      });
+    }
 
     testWidgets('aviso anônimo "Guarde-o" e sem opt-in de e-mail (A-4)', (
       tester,
@@ -260,7 +291,7 @@ void main() {
       final texto = tester.widget<SelectableText>(
         find.byKey(SuccessPage.codeKey),
       );
-      expect(texto.data, _codigo);
+      expect(texto.data, formatarCodigo(_codigo));
       expect(
         texto.style?.fontFeatures,
         contains(const FontFeature.tabularFigures()),
@@ -390,7 +421,7 @@ void main() {
       tester,
     ) async {
       final h = await _open(tester, resultado: _resultado());
-      expect(h.draft.foto, isNotNull);
+      expect(h.draft.fotos, isNotEmpty);
       expect(h.envio, isA<Enviado>());
 
       await tester.ensureVisible(_voltarAoMapa);
@@ -400,7 +431,7 @@ void main() {
       expect(find.text('mapa'), findsOneWidget);
       expect(find.byType(SuccessPage), findsNothing);
       expect(h.draft, const ReportDraftState());
-      expect(h.draft.foto, isNull);
+      expect(h.draft.fotos, isEmpty);
       expect(h.draft.coordenada, isNull);
       expect(h.envio, isA<EnvioOcioso>());
       expect(h.container.read(resultadoEnvioProvider), isNull);
@@ -453,7 +484,7 @@ void main() {
       tester,
     ) async {
       final h = await _open(tester, resultado: _resultado());
-      expect(h.draft.foto, isNotNull);
+      expect(h.draft.fotos, isNotEmpty);
 
       h.router.go(AppRoutes.map);
       await tester.pumpAndSettle();
@@ -473,7 +504,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(SuccessPage), findsOneWidget);
-      expect(find.text(_codigo), findsOneWidget);
+      expect(find.text(formatarCodigo(_codigo)), findsOneWidget);
     });
   });
 
@@ -523,7 +554,7 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(find.text('mapa'), findsOneWidget);
-      expect(container.read(reportDraftControllerProvider).foto, isNotNull);
+      expect(container.read(reportDraftControllerProvider).fotos, isNotEmpty);
     });
   });
 
@@ -536,7 +567,7 @@ void main() {
           _mockClipboard(tester);
           await _open(
             tester,
-            resultado: _resultado(somado: true, relatos: 12),
+            resultado: _resultado(status: StatusOcorrencia.associada),
             size: tamanho,
             textScale: 1.3,
           );
@@ -571,13 +602,13 @@ void main() {
 
       expect(
         find.bySemanticsLabel(
-          'Código do protocolo: R E P traço D E M O traço 0 0 0 1 2 3',
+          'Código do protocolo: R P R traço 0 0 0 0 traço 0 0 3 V',
         ),
         findsOneWidget,
       );
       expect(
         SuccessPage.codeSemanticLabel(_codigo),
-        'Código do protocolo: R E P traço D E M O traço 0 0 0 1 2 3',
+        'Código do protocolo: R P R traço 0 0 0 0 traço 0 0 3 V',
       );
       semantics.dispose();
     });

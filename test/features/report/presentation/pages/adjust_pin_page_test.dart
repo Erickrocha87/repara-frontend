@@ -54,7 +54,7 @@ ReportDraftState _draft({
   OrigemLocalizacao origem = OrigemLocalizacao.gps,
 }) {
   return ReportDraftState(
-    foto: _foto,
+    fotos: [_foto],
     coordenada: coordenada ? (atual ?? _gps) : null,
     coordenadaGps: gps,
     precisaoMetros: 8.4,
@@ -264,7 +264,7 @@ void main() {
     }
   });
 
-  group('arrasto, distância e limite de 100 m', () {
+  group('arrasto, distância e limite de 90 m', () {
     testWidgets('arrastar o mapa muda a distância mostrada', (tester) async {
       await _open(tester, draft: _draft());
 
@@ -299,7 +299,7 @@ void main() {
       expect(o.north, greaterThan(0));
     });
 
-    testWidgets('dentro de 100 m o botão confirmar fica habilitado, sem '
+    testWidgets('dentro de 90 m o botão confirmar fica habilitado, sem '
         'aviso', (tester) async {
       await _open(tester, draft: _draft());
 
@@ -309,7 +309,7 @@ void main() {
       expect(_warning, findsNothing);
     });
 
-    testWidgets('além de 100 m desabilita confirmar e mostra o aviso', (
+    testWidgets('além de 90 m desabilita confirmar e mostra o aviso', (
       tester,
     ) async {
       final h = await _open(tester, draft: _draft());
@@ -320,7 +320,8 @@ void main() {
       expect(_confirmEnabled(tester), isFalse);
       expect(_warning, findsOneWidget);
       expect(find.text(AdjustPinPage.limitWarning()), findsOneWidget);
-      expect(find.textContaining('100 m'), findsWidgets);
+      expect(find.textContaining('90 m'), findsWidgets);
+      expect(find.textContaining('100 m'), findsNothing);
 
       // Tocar no botão desabilitado não confirma nem fecha a tela.
       await tester.tap(_confirm, warnIfMissed: false);
@@ -362,10 +363,10 @@ void main() {
       expect(_shownDistance(tester), 90);
       expect(_confirmEnabled(tester), isTrue);
 
-      // Mais ~52 m a leste passa de 100 m do GPS original.
+      // Mais ~52 m a leste passa de 90 m do GPS original.
       await _dragMap(tester, const Offset(-100, 0));
 
-      expect(_shownDistance(tester), greaterThan(100));
+      expect(_shownDistance(tester), greaterThan(limiteAjustePinoMetros));
       expect(_confirmEnabled(tester), isFalse);
       expect(_warning, findsOneWidget);
     });
@@ -445,13 +446,13 @@ void main() {
       });
     }
 
-    testWidgets('o passo não leva para fora de 100 m: para no limite, com '
+    testWidgets('o passo não leva para fora de 90 m: para no limite, com '
         'confirmar habilitado e sem aviso', (tester) async {
       final h = await _open(tester, draft: _draft());
 
       await press(tester, east, 12);
 
-      expect(_shownDistance(tester), 100);
+      expect(_shownDistance(tester), 90);
       expect(_confirmEnabled(tester), isTrue);
       expect(_warning, findsNothing);
 
@@ -526,20 +527,20 @@ void main() {
 
   group('distância e acessibilidade do texto (L2, L3)', () {
     test('distanciaMostrada arredonda para cima acima do limite', () {
-      expect(AdjustPinPage.distanciaMostrada(100.4), 101);
-      expect(AdjustPinPage.distanciaMostrada(100.02), 101);
-      expect(AdjustPinPage.distanciaMostrada(100), 100);
+      expect(AdjustPinPage.distanciaMostrada(90.4), 91);
+      expect(AdjustPinPage.distanciaMostrada(90.02), 91);
+      expect(AdjustPinPage.distanciaMostrada(90), 90);
       // Dentro da folga numérica do limite não conta como acima.
-      expect(AdjustPinPage.distanciaMostrada(100.005), 100);
-      expect(AdjustPinPage.distanciaMostrada(99.6), 100);
+      expect(AdjustPinPage.distanciaMostrada(90.005), 90);
+      expect(AdjustPinPage.distanciaMostrada(89.6), 90);
       expect(AdjustPinPage.distanciaMostrada(42.4), 42);
     });
 
-    testWidgets('a 100,4 m não diz "A 100 m": diz 101 m, desabilita o botão e '
+    testWidgets('a 90,4 m não diz "A 90 m": diz 91 m, desabilita o botão e '
         'mostra o aviso', (tester) async {
       final longe = coordinateAtOffset(
         origin: _gps,
-        eastMeters: 100.4,
+        eastMeters: 90.4,
         northMeters: 0,
       );
       await _open(
@@ -551,16 +552,16 @@ void main() {
         ),
       );
 
-      expect(_shownDistance(tester), 101);
-      expect(find.text('A 100 m do ponto que o GPS marcou'), findsNothing);
+      expect(_shownDistance(tester), 91);
+      expect(find.text('A 90 m do ponto que o GPS marcou'), findsNothing);
       expect(_confirmEnabled(tester), isFalse);
       expect(_warning, findsOneWidget);
     });
 
-    testWidgets('a 99,6 m mostra 100 m com o botão habilitado', (tester) async {
+    testWidgets('a 89,6 m mostra 90 m com o botão habilitado', (tester) async {
       final quase = coordinateAtOffset(
         origin: _gps,
-        eastMeters: 99.6,
+        eastMeters: 89.6,
         northMeters: 0,
       );
       await _open(
@@ -572,7 +573,7 @@ void main() {
         ),
       );
 
-      expect(_shownDistance(tester), 100);
+      expect(_shownDistance(tester), 90);
       expect(_confirmEnabled(tester), isTrue);
       expect(_warning, findsNothing);
     });

@@ -1,5 +1,11 @@
 # Repara — Progresso de implementação
 
+> **HISTÓRICO (2026-11-22):** este arquivo descreve o protótipo em mock. Ele NÃO reflete mais o código:
+> há cliente HTTP, sessão de dispositivo e conta (ADR-007). `MeusProtocolosController` foi removido
+> (agora `MeusRegistrosController`), `REP-DEMO-NNNNNN` e "Refazer foto" não existem mais no código e
+> "Encaminhada" não é mais etapa nem rótulo no código (só um nome de token de cor). O estado atual está em
+> `docs/specs/2026-11-22-integracao-frontend-backend.md` (Progress) e em `docs/PROJECT_CONTEXT.md`.
+
 > **Fonte de verdade do plano:** `docs/IMPLEMENTATION_SPEC.md`.
 >
 > Este arquivo existe para continuidade entre sessões/contextos. Antes de retomar,

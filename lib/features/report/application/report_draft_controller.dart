@@ -6,7 +6,9 @@ import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/map/domain/map_projection.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/domain/ajuste_pino.dart';
+import 'package:repara/features/report/domain/nova_ocorrencia_draft.dart';
 import 'package:repara/features/report/domain/origem_localizacao.dart';
+import 'package:repara/features/report/domain/validacao_foto.dart';
 
 /// Guarda o rascunho da nova ocorrência durante as etapas do fluxo.
 ///
@@ -16,20 +18,46 @@ class ReportDraftController extends Notifier<ReportDraftState> {
   @override
   ReportDraftState build() => const ReportDraftState();
 
-  /// Define (ou substitui) a foto, mantida só em memória.
-  void definirFoto(Uint8List bytes) {
-    state = state.copyWith(foto: bytes);
+  /// Valida e acrescenta uma foto (só em memória). Devolve `null` se foi
+  /// aceita, ou o motivo da recusa (6ª foto, formato, 10 MiB, 45 MiB no total);
+  /// numa recusa o rascunho não muda.
+  FalhaValidacaoFoto? adicionarFoto(Uint8List bytes) {
+    final falha = validarFoto(bytes, state.fotos);
+    if (falha != null) {
+      return falha;
+    }
+    state = state.copyWith(fotos: [...state.fotos, bytes]);
+    return null;
   }
 
-  /// "Refazer foto": remove a foto E a localização (coordenada, leitura do GPS,
+  /// Remove a foto em [indice] (índice fora da lista é ignorado).
+  ///
+  /// Se era a última, a localização também é limpa, como em [limparFotos]: a
+  /// próxima foto pode ser tirada em outro lugar.
+  void removerFoto(int indice) {
+    if (indice < 0 || indice >= state.fotos.length) {
+      return;
+    }
+    final restantes = [...state.fotos]..removeAt(indice);
+    if (restantes.isEmpty) {
+      limparFotos();
+      return;
+    }
+    state = state.copyWith(fotos: restantes);
+  }
+
+  /// Remove todas as fotos E a localização (coordenada, leitura do GPS,
   /// precisão e origem), mantendo categoria e descrição.
   ///
   /// A foto nova pode ser tirada em outro lugar, então o local antigo não pode
   /// valer para ela: sem coordenada no rascunho, a captura assina o GPS de novo
   /// ao reaparecer e a nova leitura vale (AC-15, achado sec M-1). Já voltar
   /// (back) de Detalhes não chama isto e preserva tudo.
-  void limparFoto() {
-    state = state.copyWith(removerFoto: true, removerLocalizacao: true);
+  void limparFotos() {
+    state = state.copyWith(
+      fotos: const <Uint8List>[],
+      removerLocalizacao: true,
+    );
   }
 
   void definirCategoria(Categoria categoria) {
@@ -37,14 +65,14 @@ class ReportDraftController extends Notifier<ReportDraftState> {
   }
 
   void definirDescricao(String descricao) {
-    state = state.copyWith(descricao: descricao);
+    state = state.copyWith(descricao: limitarDescricao(descricao));
   }
 
   /// Registra a leitura do GPS (origem [OrigemLocalizacao.gps]).
   ///
   /// Contrato: um ajuste manual (origem [OrigemLocalizacao.ajustada]) nunca é
   /// sobrescrito por uma leitura nova; a leitura é ignorada. O ajuste só deixa
-  /// de valer quando a localização é limpa ([limparFoto]) ou o rascunho é
+  /// de valer quando a localização é limpa ([limparFotos]) ou o rascunho é
   /// descartado.
   ///
   /// Coordenada não finita (NaN, infinito) ou fora de -90..90 / -180..180 é

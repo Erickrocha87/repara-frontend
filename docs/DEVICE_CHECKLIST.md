@@ -275,6 +275,20 @@ Specs: `docs/specs/2026-11-17-mapa-real-navegavel.md` (Test plan, "Só em aparel
 - [ ] NÃO EXECUTADO (precisa de aparelho) TalkBack na ficha (ordem de foco, "Fechar" anunciado), na busca (campo rotulado, resultados lidos) e no ajuste (pino com valor "deslocado N metros").
 - [ ] NÃO EXECUTADO (precisa de aparelho) VoiceOver (iOS): o mesmo roteiro de mapa, ficha, busca e ajuste, com foco em ordem lógica.
 
+## 11b. Login Google (spec 2026-11-22, T18)
+
+O que o dono precisa fornecer antes (nada disso existe no repositório e nada foi inventado):
+- OAuth Web client id (o `GOOGLE_CLIENT_ID` do backend): vai no app por `--dart-define=GOOGLE_CLIENT_ID=<id>` e é o `serverClientId` do plugin. Sem ele o botão fica desabilitado (e o backend responde `503 LOGIN_GOOGLE_INDISPONIVEL`).
+- Android: um cliente OAuth do tipo Android no Google Cloud para o `applicationId` FINAL e o SHA-1 do certificado de assinatura (debug e release). O `applicationId` ainda é `com.example.repara` (bloqueio: não alterado); com ele só funciona para teste com o SHA-1 de debug registrado. Não há `google-services.json` nem alteração de Gradle: o plugin recebe o `serverClientId` por código.
+- iOS: o iOS client id e o URL scheme (client id invertido) em `Info.plist` (`GIDClientID` e `CFBundleURLTypes`). NÃO adicionado: o iOS client id não existe. Sem Xcode no Windows, o iOS não foi compilado.
+
+Itens (todos NÃO EXECUTADO, precisam de aparelho com Google Play e do client id real):
+- [ ] NÃO EXECUTADO Com `GOOGLE_CLIENT_ID` e backend com o mesmo id: "Continuar com o Google" abre o seletor de contas, vincula e a conta mostra nome e e-mail.
+- [ ] NÃO EXECUTADO O seletor de contas aparece de novo na tentativa seguinte (o app sai da sessão Google do plugin após obter o token).
+- [ ] NÃO EXECUTADO Cancelar o seletor não mostra erro. Sem conta Google no aparelho: mensagem de indisponível.
+- [ ] NÃO EXECUTADO O nonce chega ao backend: o vínculo não retorna `401 TOKEN_GOOGLE_INVALIDO` (a 7.x só aceita o nonce em `initialize`, chamado a cada tentativa, o que a documentação do plugin não recomenda: confirmar que não há efeito colateral).
+- [ ] NÃO EXECUTADO Nenhum log (`adb logcat`) com token, e-mail ou conta.
+
 ## 12. Resultado
 
 - [ ] NÃO EXECUTADO (precisa de aparelho) Todos os itens acima executados e anotados em Android e iPhone.

@@ -9,6 +9,7 @@ import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/core/widgets/copy_code_button.dart';
 import 'package:repara/core/widgets/primary_button.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
 
@@ -16,9 +17,9 @@ import 'package:repara/features/report/domain/resultado_envio.dart';
 ///
 /// - Sem seta de voltar e sem back automático (M-2): o voltar do sistema leva
 ///   ao mapa, exatamente como "Voltar ao mapa".
-/// - Mostra a frase da variante (somado a uma demanda existente ou nova), o
-///   código mock `REP-DEMO-NNNNNN` e o aviso de registro anônimo. Os números e
-///   o código vêm do mock (A-3), sem selo visual. Não há opt-in de e-mail (A-4).
+/// - Mostra a frase escolhida pelo status devolvido no envio, o código
+///   (`RPR-XXXX-XXXX`) e o aviso de registro anônimo. Nunca mostra "somado" por
+///   número de relatos. Não há opt-in de e-mail (A-4).
 /// - O resultado é lido UMA vez ao entrar: limpar o envio ao sair não pode
 ///   trocar o conteúdo da tela durante a transição. Sem resultado (AC-19) a
 ///   tela só leva ao mapa, sem exibir nada.
@@ -44,7 +45,11 @@ class SuccessPage extends ConsumerStatefulWidget {
   static const backToMapKey = Key('success-back-to-map');
 
   static const String title = 'Registro enviado';
-  static const String sentenceNew = 'Seu relato abriu uma nova demanda.';
+  static const String sentenceReceived =
+      'Recebemos seu registro. Vamos verificar se já existe uma demanda igual.';
+  static const String sentenceJoined = 'Somado a uma demanda existente.';
+  static const String sentenceNew = 'Nova demanda aberta.';
+  static const String sentenceReview = 'Em análise pela equipe.';
   static const String protocolLabel = 'Protocolo de acompanhamento';
   static const String copyLabel = CopyCodeButton.copyLabel;
   static const String copiedLabel = CopyCodeButton.copiedLabel;
@@ -59,14 +64,17 @@ class SuccessPage extends ConsumerStatefulWidget {
   /// Tempo em que o botão mostra "Código copiado".
   static const Duration copiedDuration = CopyCodeButton.copiedDuration;
 
-  /// Frase de quem somou o relato a uma demanda existente ([relatos] é o total
-  /// depois deste envio).
-  static String sentenceJoined(int relatos) {
-    final total = relatos == 1
-        ? 'Agora há 1 relato.'
-        : 'Agora são $relatos relatos.';
-    return 'Seu relato foi somado a uma demanda que já existia. $total';
-  }
+  /// Frase escolhida pelo [status] devolvido no envio. `RECEBIDA`,
+  /// `PROCESSANDO` e um valor desconhecido (o servidor pode acrescentar
+  /// status) dizem que a verificação ainda vai acontecer.
+  static String sentenceFor(StatusOcorrencia status) => switch (status) {
+    StatusOcorrencia.associada => sentenceJoined,
+    StatusOcorrencia.novaDemanda => sentenceNew,
+    StatusOcorrencia.emRevisao => sentenceReview,
+    StatusOcorrencia.recebida ||
+    StatusOcorrencia.processando ||
+    StatusOcorrencia.desconhecido => sentenceReceived,
+  };
 
   /// Rótulo lido por leitores de tela: caractere a caractere, para o código
   /// não ser lido como uma palavra.
@@ -265,9 +273,7 @@ class _Headline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final frase = resultado.somadoAExistente
-        ? SuccessPage.sentenceJoined(resultado.relatosTotais)
-        : SuccessPage.sentenceNew;
+    final frase = SuccessPage.sentenceFor(resultado.statusOcorrencia);
     return Column(
       children: [
         Semantics(
@@ -321,7 +327,7 @@ class _CodeCard extends StatelessWidget {
               label: SuccessPage.codeSemanticLabel(codigo),
               excludeSemantics: true,
               child: SelectableText(
-                codigo,
+                formatarCodigo(codigo),
                 key: SuccessPage.codeKey,
                 textAlign: TextAlign.center,
                 style: ReparaTypography.h1.copyWith(

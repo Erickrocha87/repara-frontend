@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:repara/app/app.dart';
 import 'package:repara/app/configuration_error_app.dart';
 import 'package:repara/core/config/app_config.dart';
+import 'package:repara/core/config/app_config_providers.dart';
 
 /// Boots the Repara app.
 ///
@@ -14,9 +15,9 @@ import 'package:repara/core/config/app_config.dart';
 ///   `--dart-define=MOCK_SCENARIO` value) must never leave the device with a
 ///   blank screen, nor be swallowed silently — it renders
 ///   [ConfigurationErrorApp] with the error message;
-/// - guard release builds: without `--dart-define=MOCK_MODE=true` there is no
-///   data source (the backend does not exist yet), so mock data must not be
-///   presented as a real app — the configuration screen is shown instead;
+/// - guard builds without a data source: without mock mode and without
+///   `--dart-define=API_BASE_URL`, mock data must not be presented as a real
+///   app — the configuration screen is shown instead;
 /// - mount the Riverpod [ProviderScope] around [ReparaApp].
 void bootstrap() => runApp(buildRootAppFromConfig(AppConfig.fromEnvironment));
 
@@ -38,14 +39,18 @@ Widget buildRootAppFromConfig(AppConfig Function() loadConfig) {
 
 /// Builds the root widget for [config]; exposed for tests.
 ///
-/// - `mockMode == true` → the real app ([ProviderScope] + [ReparaApp]).
-/// - otherwise → [ConfigurationErrorApp]: a release build without
-///   `--dart-define=MOCK_MODE=true` must fail loudly, never show a mock-ish
-///   UI as real.
+/// - `mockMode == true`, or an `apiBaseUrl` present → the real app
+///   ([ProviderScope] with [appConfigProvider] overridden + [ReparaApp]).
+/// - otherwise → [ConfigurationErrorApp]: a build without mock mode and
+///   without `API_BASE_URL` must fail loudly, never show a mock-ish UI as
+///   real.
 @visibleForTesting
 Widget buildRootAppFor(AppConfig config) {
-  if (config.mockMode) {
-    return const ProviderScope(child: ReparaApp());
+  if (config.mockMode || config.apiBaseUrl != null) {
+    return ProviderScope(
+      overrides: [appConfigProvider.overrideWithValue(config)],
+      child: const ReparaApp(),
+    );
   }
   return const ConfigurationErrorApp(
     message: AppConfig.releaseMockDisabledMessage,
