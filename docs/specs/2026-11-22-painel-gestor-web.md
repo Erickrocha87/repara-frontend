@@ -283,3 +283,10 @@ Ordem: P0 → T0 → (D1) T1 → T2 → T3 ∥ T4 → T5 → T6 → T7 → T8 �
 | Q12 | Hospedagem do painel, domínio e TLS; o backend fica acessível só pela rede interna? | Não | infra | |
 
 ## Progress
+Status em 2026-11-23 (notas de andamento; os requisitos acima não mudaram). Detalhes: `repara-web/docs/PROJECT_CONTEXT.md` e `repara-web/docs/RELATORIO_DECISOES.md`.
+- P0 e D1: aprovados e feitos.
+- T0 a T14: feitos (contra o repositório demo). T14 teve as correções da revisão aplicadas.
+- T17: feito (`repara-web/README.md`, `docs/PROJECT_CONTEXT.md`, ADR-001 a ADR-009 em `docs/DECISIONS.md`, `docs/API_CONTRACT.md` com todas as rotas do painel como PROPOSTA).
+- T15: pendente, bloqueado pelo backend (B1 a B14 sem rotas nem contrato publicado).
+- T16: não iniciado; exige a aprovação da dependência D3 (`@playwright/test`).
+- D2 (`zod`): não aprovado e não instalado (validação própria, ADR-004).
