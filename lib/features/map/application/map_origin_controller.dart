@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/map/application/map_origin_state.dart';
 import 'package:repara/features/map/domain/map_projection.dart';
 import 'package:repara/features/report/application/report_providers.dart';
@@ -10,7 +11,7 @@ import 'package:repara/features/report/data/location_service.dart';
 /// Distância (m) acima da qual "centralizar" move a origem das demandas.
 const double kLimiteMudancaDeOrigemMetros = 1000;
 
-/// Origem do mapa: posição do usuário ou região de demonstração.
+/// Origem do mapa: posição do usuário, lugar escolhido ou sem localização.
 ///
 /// Leitura única: cada abertura ou ação ([iniciar], [permitir], [centralizar],
 /// [tentarDeNovo]) assina `LocationService.observar` uma vez e cancela a
@@ -18,13 +19,13 @@ const double kLimiteMudancaDeOrigemMetros = 1000;
 /// estouro de prazo), em [parar] e no dispose. Sem GPS contínuo. Em permissão
 /// negada, negada permanente e serviço desligado a assinatura continua aberta
 /// (o serviço não liga o GPS nesses estados, só ouve o ciclo de vida), para
-/// que a volta das configurações do sistema troque a demonstração pelo
-/// usuário.
+/// que a volta das configurações do sistema troque "Sem localização" (ou o
+/// lugar escolhido) pelo usuário.
 ///
 /// A origem (centro das demandas) só muda na primeira leitura ou quando
 /// [centralizar] cai a mais de [kLimiteMudancaDeOrigemMetros] dela;
 /// `ultimaLeitura` e `precisao` atualizam sempre. Falhas de localização com o
-/// usuário já posicionado não rebaixam o mapa para a demonstração.
+/// usuário já posicionado não rebaixam o mapa para "Sem localização".
 ///
 /// Nenhuma coordenada vai para log ou [toString].
 class MapOriginController extends Notifier<MapOriginState> {
@@ -71,20 +72,53 @@ class MapOriginController extends Notifier<MapOriginState> {
     }
   }
 
-  /// "Agora não": usa a região de demonstração e para de ler a localização.
+  /// "Agora não": para de ler a localização e vai para "Sem localização"
+  /// (motivo [MapMotivoSemLocalizacao.usuarioRecusou]). Num lugar escolhido o
+  /// lugar fica (só o motivo muda); com o usuário já posicionado não muda.
   void recusar() {
     _cancelar();
     final atual = state;
     switch (atual) {
-      case MapAguardandoLocalizacao():
-        state = const MapEmDemonstracao(
-          motivo: MapMotivoDemonstracao.usuarioRecusou,
+      case MapAguardandoLocalizacao() || MapSemLocalizacao():
+        state = const MapSemLocalizacao(
+          motivo: MapMotivoSemLocalizacao.usuarioRecusou,
         );
-      case MapEmDemonstracao():
-        state = const MapEmDemonstracao(
-          motivo: MapMotivoDemonstracao.usuarioRecusou,
+      case MapNoLugar(:final centro):
+        state = MapNoLugar(
+          centro: centro,
+          motivo: MapMotivoSemLocalizacao.usuarioRecusou,
         );
       case MapNoUsuario():
+        break;
+    }
+  }
+
+  /// Vai para "Sem localização" com [motivo] sem ler a localização (resultado
+  /// da tela "Pedir localização"). Não mexe na leitura em andamento. Com o
+  /// usuário já posicionado não muda; num lugar escolhido o lugar fica.
+  void semLocalizacao(MapMotivoSemLocalizacao motivo) {
+    final atual = state;
+    switch (atual) {
+      case MapAguardandoLocalizacao() || MapSemLocalizacao():
+        state = MapSemLocalizacao(motivo: motivo);
+      case MapNoLugar(:final centro):
+        state = MapNoLugar(centro: centro, motivo: motivo);
+      case MapNoUsuario():
+        break;
+    }
+  }
+
+  /// Abre o mapa no lugar [centro] escolhido pela busca: de "Sem localização"
+  /// ou de outro lugar escolhido, [centro] passa a ser a origem das demandas
+  /// (o motivo é mantido). Com o usuário posicionado ou aguardando a primeira
+  /// leitura a origem não muda. A leitura em andamento continua: se a
+  /// permissão chegar, o mapa passa para o usuário (AC-8).
+  void escolherLugar(Coordenada centro) {
+    final atual = state;
+    switch (atual) {
+      case MapSemLocalizacao(:final motivo) || MapNoLugar(:final motivo):
+        state = MapNoLugar(centro: centro, motivo: motivo);
+      case MapAguardandoLocalizacao() || MapNoUsuario():
         break;
     }
   }
@@ -119,8 +153,8 @@ class MapOriginController extends Notifier<MapOriginState> {
 
   /// Volta a ler a localização depois de [parar] (aba do mapa reaberta, fim do
   /// fluxo de registro): sem pedir permissão, só se o mapa ainda aguarda a
-  /// primeira leitura ou está em demonstração por permissão negada ou serviço
-  /// desligado; não retoma com o usuário já posicionado, com
+  /// primeira leitura ou está sem localização (ou num lugar escolhido) por
+  /// permissão negada, negada permanente ou serviço desligado; não retoma com o usuário já posicionado, com
   /// "Agora não", em "indisponível" (a nova tentativa fica explícita em "Tentar
   /// de novo", sem 20 s de GPS a cada troca de aba), com o registro em
   /// andamento nem com uma leitura já ativa (idempotente).
@@ -128,9 +162,9 @@ class MapOriginController extends Notifier<MapOriginState> {
     if (_emRegistro || _subscription != null) return;
     final precisa = switch (state) {
       MapAguardandoLocalizacao() => true,
-      MapEmDemonstracao(:final motivo) =>
-        motivo != MapMotivoDemonstracao.usuarioRecusou &&
-            motivo != MapMotivoDemonstracao.indisponivel,
+      MapSemLocalizacao(:final motivo) || MapNoLugar(:final motivo) =>
+        motivo != MapMotivoSemLocalizacao.usuarioRecusou &&
+            motivo != MapMotivoSemLocalizacao.indisponivel,
       MapNoUsuario() => false,
     };
     if (precisa) iniciar();
@@ -155,23 +189,23 @@ class MapOriginController extends Notifier<MapOriginState> {
     if (!ref.mounted) return;
     switch (estado) {
       case LocationAdquirindo():
-        // O estado visível não muda: Aguardando continua, demonstração e
-        // usuário seguem até a nova resposta (sem piscar nem recarregar).
+        // O estado visível não muda: Aguardando continua, sem localização,
+        // lugar e usuário seguem até a nova resposta (sem piscar nem recarregar).
         break;
       case LocationPronto():
         _cancelar();
         _aplicarLeitura(estado, centralizando: centralizando);
       case LocationPermissaoNegada():
-        _aplicarFalha(MapMotivoDemonstracao.permissaoNegada);
+        _aplicarFalha(MapMotivoSemLocalizacao.permissaoNegada);
       case LocationPermissaoNegadaPermanente():
-        _aplicarFalha(MapMotivoDemonstracao.permissaoNegadaPermanente);
+        _aplicarFalha(MapMotivoSemLocalizacao.permissaoNegadaPermanente);
       case LocationServicoDesligado():
-        _aplicarFalha(MapMotivoDemonstracao.servicoDesligado);
+        _aplicarFalha(MapMotivoSemLocalizacao.servicoDesligado);
       case LocationIndisponivel():
         // Inclui o estouro dos 20 s: sem GPS contínuo depois do prazo.
         // "Tentar de novo" assina outra vez.
         _cancelar();
-        _aplicarFalha(MapMotivoDemonstracao.indisponivel);
+        _aplicarFalha(MapMotivoSemLocalizacao.indisponivel);
     }
   }
 
@@ -184,7 +218,9 @@ class MapOriginController extends Notifier<MapOriginState> {
                     kLimiteMudancaDeOrigemMetros
             ? leitura.coordenada
             : origem,
-      MapAguardandoLocalizacao() || MapEmDemonstracao() => leitura.coordenada,
+      MapAguardandoLocalizacao() ||
+      MapSemLocalizacao() ||
+      MapNoLugar() => leitura.coordenada,
     };
     state = MapNoUsuario(
       origem: origem,
@@ -193,11 +229,18 @@ class MapOriginController extends Notifier<MapOriginState> {
     );
   }
 
-  void _aplicarFalha(MapMotivoDemonstracao motivo) {
+  void _aplicarFalha(MapMotivoSemLocalizacao motivo) {
     final atual = state;
-    // Já no usuário: uma falha ao centralizar não rebaixa o mapa.
-    if (atual is MapNoUsuario) return;
-    state = MapEmDemonstracao(motivo: motivo);
+    switch (atual) {
+      case MapNoUsuario():
+        // Já no usuário: uma falha ao centralizar não rebaixa o mapa.
+        break;
+      case MapNoLugar(:final centro):
+        // Num lugar escolhido o lugar fica; só o motivo muda.
+        state = MapNoLugar(centro: centro, motivo: motivo);
+      case MapAguardandoLocalizacao() || MapSemLocalizacao():
+        state = MapSemLocalizacao(motivo: motivo);
+    }
   }
 
   void _cancelar() {

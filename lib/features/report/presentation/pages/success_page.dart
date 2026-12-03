@@ -9,6 +9,7 @@ import 'package:repara/app/theme/typography.dart';
 import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/core/widgets/copy_code_button.dart';
 import 'package:repara/core/widgets/primary_button.dart';
+import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/report/application/report_providers.dart';
 import 'package:repara/features/report/domain/resultado_envio.dart';
@@ -125,6 +126,12 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
     _limpo = true;
     _container.read(reportSubmissionControllerProvider.notifier).reiniciar();
     _container.read(reportDraftControllerProvider.notifier).descartar();
+    // O backend transforma o relato em demanda de forma assíncrona, depois do
+    // 201: o mapa, carregado antes do envio, recarrega ao sair desta tela para
+    // mostrar a demanda nova (ou o relato somado). Mantém o filtro ativo.
+    unawaited(
+      _container.read(nearbyDemandsControllerProvider.notifier).reload(),
+    );
   }
 
   /// Limpeza depois do dispose da tela (microtask).

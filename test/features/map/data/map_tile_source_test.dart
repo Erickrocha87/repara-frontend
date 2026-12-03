@@ -207,8 +207,9 @@ void main() {
       expect(layer.urlTemplate, isNot(contains('{r}')));
     });
 
-    test('o filtro de dessaturação é dado do OSM e não altera o pedido', () {
-      expect(source.tileFilter, same(kFiltroTilesOsm));
+    test('sem filtro de cor (tileFilter nulo) e o pedido não muda', () {
+      expect(source.tileFilter, isNull);
+      expect(MapTileSource.openStreetMap.tileFilter, isNull);
       expect(camada().urlTemplate, kOsmTileUrlTemplate);
     });
 
@@ -220,7 +221,21 @@ void main() {
     testWidgets('o tileBuilder envolve o tile no filtro, sem tocar na imagem', (
       tester,
     ) async {
-      final layer = camada();
+      const filtro = ColorFilter.matrix(<double>[
+        1, 0, 0, 0, 0, //
+        0, 1, 0, 0, 0, //
+        0, 0, 1, 0, 0, //
+        0, 0, 0, 1, 0, //
+      ]);
+      final layer = camada(
+        fonte: MapTileSource(
+          urlTemplate: kOsmTileUrlTemplate,
+          userAgentPackageName: kMapUserAgentPackageName,
+          attribution: kOsmAttribution,
+          criarTileProvider: (_) => FakeTileProvider(),
+          tileFilter: filtro,
+        ),
+      );
       expect(layer.tileBuilder, isNotNull);
       const filho = SizedBox(key: Key('tile'));
       late Widget resultado;
@@ -234,31 +249,38 @@ void main() {
       );
 
       final filtrado = resultado as ColorFiltered;
-      expect(filtrado.colorFilter, kFiltroTilesOsm);
+      expect(filtrado.colorFilter, filtro);
       expect(filtrado.child, same(filho));
     });
 
-    testWidgets('renderizado, o mapa desenha tiles filtrados sem rede', (
-      tester,
-    ) async {
-      final fonte = MapTileSource(
-        urlTemplate: kOsmTileUrlTemplate,
-        userAgentPackageName: kMapUserAgentPackageName,
-        attribution: kOsmAttribution,
-        criarTileProvider: (_) => FakeTileProvider(),
-        tileDisplay: const TileDisplay.instantaneous(),
-        tileFilter: kFiltroTilesOsm,
-      );
-      await tester.pumpWidget(_mapa(fonte, () {}));
-      await tester.pump();
+    testWidgets(
+      'renderizado, o mapa desenha tiles com o filtro da fonte sem rede',
+      (tester) async {
+        const filtro = ColorFilter.matrix(<double>[
+          1, 0, 0, 0, 0, //
+          0, 1, 0, 0, 0, //
+          0, 0, 1, 0, 0, //
+          0, 0, 0, 1, 0, //
+        ]);
+        final fonte = MapTileSource(
+          urlTemplate: kOsmTileUrlTemplate,
+          userAgentPackageName: kMapUserAgentPackageName,
+          attribution: kOsmAttribution,
+          criarTileProvider: (_) => FakeTileProvider(),
+          tileDisplay: const TileDisplay.instantaneous(),
+          tileFilter: filtro,
+        );
+        await tester.pumpWidget(_mapa(fonte, () {}));
+        await tester.pump();
 
-      expect(
-        find.byWidgetPredicate(
-          (w) => w is ColorFiltered && w.colorFilter == kFiltroTilesOsm,
-        ),
-        findsWidgets,
-      );
-    });
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is ColorFiltered && w.colorFilter == filtro,
+          ),
+          findsWidgets,
+        );
+      },
+    );
   });
 
   group('FakeTileProvider', () {

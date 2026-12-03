@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui show Path;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -12,9 +13,11 @@ import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/domain/agrupamento.dart';
 import 'package:repara/features/map/domain/geocoding_source.dart';
+import 'package:repara/features/map/domain/resumo_de_grupo.dart';
 import 'package:repara/features/map/presentation/latlng.dart';
 import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
 import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
+import 'package:repara/features/map/presentation/widgets/fan_overlay.dart';
 import 'package:repara/features/map/presentation/widgets/user_location_puck.dart';
 
 /// Toque num cluster do mapa.
@@ -29,8 +32,13 @@ import 'package:repara/features/map/presentation/widgets/user_location_puck.dart
 ///   instantânea com `MediaQuery.disableAnimations`) até enquadrar todos os
 ///   membros na faixa visível. A página normalmente não faz nada.
 /// - `zoomMaximo == true`: aproximar não separa os membros (mesmo no zoom
-///   máximo do provedor, ou porque o enquadramento não ganha zoom): a view NÃO
-///   move a câmera e a página deve abrir o modo lista com os [ids].
+///   máximo do provedor, ou porque o enquadramento não ganha zoom) e há mais
+///   de [ReparaMapView.maximoNoLeque]: a view NÃO move a câmera e a página
+///   deve abrir o modo lista com os [ids].
+///
+/// Aproximar não separa e há até [ReparaMapView.maximoNoLeque] membros: a
+/// view abre o leque e NÃO chama este callback (ver
+/// [ReparaMapView.onLequeMudou]).
 typedef ClusterTapCallback = void Function(
   List<String> ids, {
   required bool zoomMaximo,
@@ -95,6 +103,10 @@ class ReparaMapController {
   void mostrarLugar(Coordenada alvo, {LimitesDoLugar? limites}) {
     _view?._mostrarLugar(alvo, limites);
   }
+
+  /// Fecha o leque, se aberto (voltar do sistema, troca de filtro, "Fechar"
+  /// do cartão da página).
+  void fecharLeque() => _view?._fecharLeque();
 }
 
 /// Mapa de tiles reais da tela 01 (v2: pinos novos, agrupamento e controles
@@ -120,6 +132,16 @@ class ReparaMapController {
 /// entre recálculos o resultado anterior segue o mapa (posições geográficas).
 /// Nunca recalcula no `build`.
 ///
+/// Leque (AC-14, AC-15, AC-17): o toque num cluster cujos membros não se
+/// separam ao aproximar, com até [maximoNoLeque] membros, abre o leque em volta
+/// dele ([FanOverlay]): véu branco sobre o mapa, demais marcadores apagados e
+/// sem toque, controles flutuantes ocultos. Fecha por: botão central, toque
+/// fora das pílulas (véu, que também deixa o gesto seguir para o mapa),
+/// qualquer movimento da câmera, [ReparaMapController.fecharLeque], uma
+/// seleção, um membro que some de [demandas] e a aba oculta (`TickerMode`).
+/// Uma pílula fecha o leque e chama [onDemandTap]. Cada abertura e
+/// fechamento é informado em [onLequeMudou].
+///
 /// A atribuição do provedor (ADR-005) é sempre desenhada, na base da faixa
 /// visível, e nunca coberta por controles. O [TileLayer] é criado uma única vez
 /// (recriado só se a fonte ou `disableAnimations` mudarem): cada criação abre
@@ -141,6 +163,8 @@ class ReparaMapView extends StatefulWidget {
     this.onPronto,
     this.controller,
     this.agrupador = agruparPinos,
+    this.rotuloDoCentralizar,
+    this.onLequeMudou,
   }) : zoom = zoomInicial,
        modoSelecao = false,
        onCentroMudou = null;
@@ -176,6 +200,8 @@ class ReparaMapView extends StatefulWidget {
        onDemandTap = _ignorarId,
        onClusterTap = _ignorarCluster,
        onCentralizar = _ignorar,
+       rotuloDoCentralizar = null,
+       onLequeMudou = null,
        modoSelecao = true;
 
   static void _ignorarId(String _) {}
@@ -201,6 +227,16 @@ class ReparaMapView extends StatefulWidget {
   /// Rótulo semântico do pino central do modo seleção (sem coordenada).
   static const String rotuloPinoCentral =
       'Pino da ocorrência, no centro do mapa';
+
+  /// Máximo de membros inseparáveis que abrem em leque; acima disso o toque
+  /// abre o modo lista (AC-14).
+  static const int maximoNoLeque = 8;
+
+  /// Chave do véu do leque aberto.
+  static const Key lequeVeuKey = ValueKey('leque-veu');
+
+  /// Opacidade dos demais pinos e clusters com o leque aberto.
+  static const double opacidadeSobLeque = 0.45;
 
   /// Duração das animações de câmera.
   static const Duration duracaoAnimacao = Duration(milliseconds: 280);
@@ -277,6 +313,16 @@ class ReparaMapView extends StatefulWidget {
   /// câmera.
   final VoidCallback onCentralizar;
 
+  /// Tooltip e rótulo do botão de centralizar; nulo vale [rotuloCentralizar].
+  /// Num lugar escolhido, sem a posição do usuário, a página passa "Usar minha
+  /// localização" (o toque faz a ação do motivo).
+  final String? rotuloDoCentralizar;
+
+  /// Leque aberto (com os ids dos membros, em ordem crescente) ou fechado
+  /// (`null`), por qualquer caminho. A página troca o CTA pelo cartão do
+  /// leque e trata o voltar do sistema.
+  final ValueChanged<List<String>?>? onLequeMudou;
+
   final ReparaMapController? controller;
 
   /// Função de agrupamento. Só testes a trocam (contar chamadas).
@@ -298,10 +344,14 @@ class ReparaMapView extends StatefulWidget {
 /// O que é desenhado para um item agrupado: um pino ou um cluster, já na
 /// posição GEOGRÁFICA em que é ancorado (o cluster, no centroide).
 class _Desenho {
-  const _Desenho({required this.ids, required this.ponto});
+  const _Desenho({required this.ids, required this.ponto, this.abre = false});
 
   final List<String> ids;
   final LatLng ponto;
+
+  /// Cluster cujos membros não se separam ao aproximar: o toque abre (leque
+  /// ou lista) em vez de aproximar (AC-13, AC-14).
+  final bool abre;
 
   bool get cluster => ids.length > 1;
 }
@@ -335,6 +385,19 @@ class _ReparaMapViewState extends State<ReparaMapView>
   Map<String, DemandaProxima> _porId = const {};
   int? _zoomAgrupado;
   bool _recalculoAgendado = false;
+
+  /// Leque aberto: ids dos membros e o ponto geográfico do cluster; `null`
+  /// com o leque fechado.
+  List<String>? _lequeIds;
+  LatLng? _lequeCentro;
+
+  /// Leque fechado durante o build com o aviso à página ainda por vir (no
+  /// callback pós-frame). Se o mapa for desmontado antes, o `dispose` avisa.
+  bool _fechamentoPendente = false;
+
+  /// Verdadeiro durante um movimento de câmera que não fecha o leque (o
+  /// reenquadramento por mudança de `ocupado`).
+  bool _movimentoNeutro = false;
 
   /// Último centro informado em [ReparaMapView.onCentroMudou].
   LatLng? _ultimoCentro;
@@ -393,6 +456,8 @@ class _ReparaMapViewState extends State<ReparaMapView>
     super.didChangeDependencies();
     _reduzirAnimacoes = MediaQuery.disableAnimationsOf(context);
     _pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    // Aba oculta (troca de aba no shell): o leque não sobrevive (AC-17).
+    if (!TickerMode.valuesOf(context).enabled) _fecharLeque();
     // A camada nasce aqui (precisa do contexto) e só é refeita se um flag mudar
     // (reduzir animações ou 1x/@2x pela densidade da tela).
     if (_tileLayer == null ||
@@ -428,14 +493,31 @@ class _ReparaMapViewState extends State<ReparaMapView>
     }
     if (!_mesmasDemandas(oldWidget.demandas, widget.demandas)) {
       _indexar();
+      // Recarga em que um membro do leque some (AC-17).
+      final leque = _lequeIds;
+      if (leque != null && leque.any((id) => _porId[id] == null)) {
+        _fecharLeque();
+      }
       _agendarRecalculo();
     } else if (oldWidget.selectedId != widget.selectedId) {
       _agendarRecalculo();
+    }
+    // Uma seleção (pino, pílula, "Ver no mapa") fecha o leque.
+    if (widget.selectedId != null &&
+        oldWidget.selectedId != widget.selectedId) {
+      _fecharLeque();
     }
   }
 
   @override
   void dispose() {
+    // Mapa desmontado com o leque aberto: a página é avisada depois do frame
+    // (a árvore está travada agora).
+    final aoMudarLeque = widget.onLequeMudou;
+    if ((_lequeIds != null || _fechamentoPendente) && aoMudarLeque != null) {
+      _fechamentoPendente = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => aoMudarLeque(null));
+    }
     if (_controle._view == this) _controle._view = null;
     _animacao.dispose();
     _proprio?.dispose();
@@ -517,6 +599,13 @@ class _ReparaMapViewState extends State<ReparaMapView>
       _notificarCentro(evento);
       return;
     }
+    // Qualquer movimento da câmera (gesto, botões, animação, controle) fecha
+    // o leque (AC-17); a mudança de tamanho e o reenquadramento não.
+    if (evento is MapEventWithMove &&
+        evento is! MapEventNonRotatedSizeChange &&
+        !_movimentoNeutro) {
+      _fecharLeque();
+    }
     final fim =
         evento is MapEventMoveEnd ||
         evento is MapEventFlingAnimationEnd ||
@@ -589,47 +678,113 @@ class _ReparaMapViewState extends State<ReparaMapView>
               ids: [id],
               ponto: _porId[id]!.posicaoMapa.toLatLng(),
             ),
+            // A decisão "aproximar x abrir" é a mesma do toque, para o rótulo
+            // (AC-13) e o toque (AC-14) concordarem. Custo limitado aos
+            // clusters da área visível, só no fim do movimento.
             Cluster(:final ids, :final centroide) => _Desenho(
               ids: ids,
               ponto: camera.screenOffsetToLatLng(
                 Offset(centroide.x, centroide.y),
               ),
+              abre: _aproximacao(ids, camera)?.separa == false,
             ),
           },
       ];
     });
   }
 
-  /// Toque no cluster [ids]: enquadra os membros na faixa visível ou, se não
-  /// houver como separá-los, só avisa a página (ver [ClusterTapCallback]).
-  void _aoTocarCluster(List<String> ids) {
-    if (!_pronto) return;
+  /// Enquadramento que aproxima dos membros [ids] a partir de [camera] e se
+  /// ele os separa (reagrupados na câmera nova, não ficam num cluster só);
+  /// `null` se nenhum membro existe mais.
+  ({MapCamera alvo, bool separa})? _aproximacao(
+    List<String> ids,
+    MapCamera camera,
+  ) {
     final membros = [
       for (final id in ids)
-        if (_porId[id] != null) _porId[id]!.posicaoMapa.toLatLng(),
+        if (_porId[id] case final d?) (id: id, ponto: d.posicaoMapa.toLatLng()),
     ];
-    if (membros.isEmpty) return;
-    final camera = _controle._mapa.camera;
+    if (membros.isEmpty) return null;
     final alvo = CameraFit.bounds(
-      bounds: LatLngBounds.fromPoints(membros),
+      bounds: LatLngBounds.fromPoints([for (final m in membros) m.ponto]),
       padding: _paddingDeEnquadramento(),
       maxZoom: widget.tileSource.maxZoom,
       // Nunca afasta: o ganho de zoom é o que separa os membros.
       minZoom: camera.zoom,
     ).fit(camera);
     final projetados = <PontoParaAgrupar>[];
-    for (final id in ids) {
-      final d = _porId[id];
-      if (d == null) continue;
-      final p = alvo.latLngToScreenOffset(d.posicaoMapa.toLatLng());
-      projetados.add(PontoParaAgrupar(id: id, x: p.dx, y: p.dy));
+    for (final m in membros) {
+      final p = alvo.latLngToScreenOffset(m.ponto);
+      projetados.add(PontoParaAgrupar(id: m.id, x: p.dx, y: p.dy));
     }
     final separados = widget.agrupador(projetados);
-    final zoomMaximo = separados.length == 1 && separados.single is Cluster;
-    widget.onClusterTap(ids, zoomMaximo: zoomMaximo);
-    if (!zoomMaximo) {
-      _mover(alvo.center, alvo.zoom, animado: true);
+    final junto = separados.length == 1 && separados.single is Cluster;
+    return (alvo: alvo, separa: !junto);
+  }
+
+  /// Toque no cluster [ids] (no ponto [ponto]): enquadra os membros na faixa
+  /// visível; se não houver como separá-los, abre o leque (até
+  /// [ReparaMapView.maximoNoLeque]) ou avisa a página para abrir a lista (ver
+  /// [ClusterTapCallback]).
+  void _aoTocarCluster(List<String> ids, LatLng ponto) {
+    if (!_pronto) return;
+    final decisao = _aproximacao(ids, _controle._mapa.camera);
+    if (decisao == null) return;
+    if (decisao.separa) {
+      widget.onClusterTap(ids, zoomMaximo: false);
+      _mover(decisao.alvo.center, decisao.alvo.zoom, animado: true);
+      return;
     }
+    final existentes = [
+      for (final id in ids)
+        if (_porId.containsKey(id)) id,
+    ];
+    if (existentes.length > ReparaMapView.maximoNoLeque) {
+      widget.onClusterTap(ids, zoomMaximo: true);
+      return;
+    }
+    _abrirLeque(existentes, ponto);
+  }
+
+  // --- Leque --------------------------------------------------------------
+
+  void _abrirLeque(List<String> ids, LatLng ponto) {
+    _pararAnimacao();
+    // Reaberto antes do aviso de fechamento: o aviso de abertura o substitui.
+    _fechamentoPendente = false;
+    setState(() {
+      _lequeIds = ids;
+      _lequeCentro = ponto;
+    });
+    widget.onLequeMudou?.call(List.unmodifiable(ids));
+  }
+
+  /// Fecha o leque, se aberto. Durante o build (atualização do widget,
+  /// dependências, eventos de layout) a página só é avisada depois do frame.
+  void _fecharLeque() {
+    if (_lequeIds == null) return;
+    _lequeIds = null;
+    _lequeCentro = null;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      _fechamentoPendente = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_fechamentoPendente) return;
+        _fechamentoPendente = false;
+        if (!mounted || _lequeIds != null) return;
+        setState(() {});
+        widget.onLequeMudou?.call(null);
+      });
+      return;
+    }
+    if (mounted) setState(() {});
+    widget.onLequeMudou?.call(null);
+  }
+
+  /// Pílula do leque: fecha o leque e seleciona a demanda como um pino.
+  void _escolherDoLeque(String id) {
+    _fecharLeque();
+    widget.onDemandTap(id);
   }
 
   /// Câmera até um lugar da busca (ver [ReparaMapController.mostrarLugar]).
@@ -720,10 +875,17 @@ class _ReparaMapViewState extends State<ReparaMapView>
       _de = _corrigirCentro(_de, _zoomDe, velho, novo);
       _para = _corrigirCentro(_para, _zoomPara, velho, novo);
     }
-    _controle._mapa.move(
-      _corrigirCentro(camera.center, camera.zoom, velho, novo),
-      camera.zoom,
-    );
+    // O que estava no centro da faixa continua nele: o leque (preso ao ponto
+    // geográfico do cluster) não fecha.
+    _movimentoNeutro = true;
+    try {
+      _controle._mapa.move(
+        _corrigirCentro(camera.center, camera.zoom, velho, novo),
+        camera.zoom,
+      );
+    } finally {
+      _movimentoNeutro = false;
+    }
     _agendarRecalculo();
   }
 
@@ -761,8 +923,10 @@ class _ReparaMapViewState extends State<ReparaMapView>
   }
 
   /// Move a câmera. Com `disableAnimations` o movimento é sempre instantâneo.
+  /// Fecha o leque (a câmera vai mudar).
   void _mover(LatLng centro, double zoom, {required bool animado}) {
     _pararAnimacao();
+    _fecharLeque();
     if (!animado || _reduzirAnimacoes) {
       _controle._mapa.move(centro, zoom);
       _agendarRecalculo();
@@ -809,6 +973,20 @@ class _ReparaMapViewState extends State<ReparaMapView>
 
   // --- Desenho ------------------------------------------------------------
 
+  /// Categorias dos membros [ids] para o anel do cluster (AC-12). Membros
+  /// que já saíram de `demandas` são ignorados.
+  List<ParcelaDeCategoria> _resumoDoGrupo(List<String> ids) {
+    final codigos = <String>[];
+    final nomes = <String, String>{};
+    for (final id in ids) {
+      final d = _porId[id];
+      if (d == null) continue;
+      codigos.add(d.categoria.codigo);
+      nomes[d.categoria.codigo] = d.categoria.nome;
+    }
+    return resumoDeCategorias(codigos, nomes: nomes);
+  }
+
   /// Marcadores de demandas: pinos e clusters agrupados, e o selecionado por
   /// último (por cima de tudo).
   List<Marker> _marcadores() {
@@ -825,7 +1003,9 @@ class _ReparaMapViewState extends State<ReparaMapView>
             height: caixa.height,
             child: ClusterMarker(
               count: item.ids.length,
-              onTap: () => _aoTocarCluster(item.ids),
+              segmentos: _resumoDoGrupo(item.ids),
+              abreLeque: item.abre,
+              onTap: () => _aoTocarCluster(item.ids, item.ponto),
             ),
           ),
         );
@@ -862,6 +1042,42 @@ class _ReparaMapViewState extends State<ReparaMapView>
     );
   }
 
+  /// Leque aberto sobre a faixa visível (entre o topo ocupado e a atribuição
+  /// acima da base coberta); `null` com o leque fechado.
+  Widget? _leque(BuildContext context, BoxConstraints constraints) {
+    final ids = _lequeIds;
+    final ponto = _lequeCentro;
+    if (ids == null || ponto == null || !_pronto) return null;
+    final membros = [
+      for (final id in ids)
+        if (_porId[id] case final d?)
+          MembroDoLeque(
+            id: d.id,
+            codigoCategoria: d.categoria.codigo,
+            nomeCategoria: d.categoria.nome,
+            relatos: d.relatos,
+          ),
+    ];
+    if (membros.isEmpty) return null;
+    final altura = constraints.maxHeight;
+    final largura = constraints.maxWidth;
+    final topo = widget.ocupado.top.clamp(0.0, altura);
+    final coberta = math.max(widget.ocupado.bottom, widget.baseCoberta ?? 0);
+    final atribuicao = ReparaMapView.alturaDaAtribuicao(
+      context,
+      texto: widget.tileSource.attribution,
+      largura: largura,
+    );
+    final base = math.max(topo, altura - coberta - atribuicao);
+    return FanOverlay(
+      centro: _controle._mapa.camera.latLngToScreenOffset(ponto),
+      membros: membros,
+      areaVisivel: Rect.fromLTRB(0, topo, largura, base),
+      onEscolher: _escolherDoLeque,
+      onFechar: _fecharLeque,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final leitura = widget.ultimaLeitura;
@@ -876,6 +1092,8 @@ class _ReparaMapViewState extends State<ReparaMapView>
           base + ReparaSpacing.sm,
           math.max(0.0, altura - topo - ReparaSpacing.sm),
         );
+        final leque = widget.modoSelecao ? null : _leque(context, constraints);
+        final lequeAberto = leque != null;
 
         return Stack(
           fit: StackFit.expand,
@@ -920,13 +1138,42 @@ class _ReparaMapViewState extends State<ReparaMapView>
                       ),
                     ],
                   ),
-                if (!widget.modoSelecao) MarkerLayer(markers: _marcadores()),
+                // Com o leque aberto os demais pinos e clusters ficam apagados
+                // e sem toque (AC-15).
+                if (!widget.modoSelecao)
+                  IgnorePointer(
+                    ignoring: lequeAberto,
+                    child: Opacity(
+                      opacity: lequeAberto
+                          ? ReparaMapView.opacidadeSobLeque
+                          : 1,
+                      child: MarkerLayer(markers: _marcadores()),
+                    ),
+                  ),
               ],
             ),
 
             // Modo seleção: pino fixo cuja ponta fica no centro exato da view.
             if (widget.modoSelecao)
               const IgnorePointer(child: Center(child: _PinoCentral())),
+
+            // Leque: véu branco sobre o mapa (um toque nele fecha o leque e o
+            // gesto segue para o mapa) e, por cima, o leque.
+            if (leque != null) ...[
+              Positioned.fill(
+                child: Listener(
+                  key: ReparaMapView.lequeVeuKey,
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) => _fecharLeque(),
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: ReparaColors.surface.withValues(alpha: 0.38),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(child: leque),
+            ],
 
             // Atribuição e aviso de tiles (ADR-005): coluna na base da faixa
             // visível, à esquerda da coluna de controles. A atribuição fica
@@ -960,61 +1207,65 @@ class _ReparaMapViewState extends State<ReparaMapView>
             ),
 
             // Controles flutuantes: zoom e "centralizar", no canto inferior
-            // direito da faixa visível.
-            Positioned(
-              top: topo + ReparaSpacing.sm,
-              right: ReparaSpacing.md,
-              bottom: inferior,
-              child: Align(
-                alignment: Alignment.bottomRight,
-                // Faixa muito curta: os alvos continuam com 48 dp ou mais e a
-                // coluna rola, em vez de encolher.
-                child: SingleChildScrollView(
-                  reverse: true,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _CartaoFlutuante(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _BotaoDoMapa(
-                              icone: Icons.add,
-                              tooltip: ReparaMapView.rotuloAproximar,
-                              onPressed: () => _zoomPor(1),
-                            ),
-                            const SizedBox(
-                              width: ReparaSizes.floatingControlSize - 16,
-                              child: Divider(
-                                height: ReparaSizes.hairline,
-                                thickness: ReparaSizes.hairline,
-                                color: ReparaColors.border,
-                              ),
-                            ),
-                            _BotaoDoMapa(
-                              icone: Icons.remove,
-                              tooltip: ReparaMapView.rotuloAfastar,
-                              onPressed: () => _zoomPor(-1),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!widget.modoSelecao) ...[
-                        const SizedBox(height: ReparaSpacing.xs),
+            // direito da faixa visível. Ocultos com o leque aberto (protótipo
+            // m11): o leque usa a largura toda.
+            if (!lequeAberto)
+              Positioned(
+                top: topo + ReparaSpacing.sm,
+                right: ReparaSpacing.md,
+                bottom: inferior,
+                child: Align(
+                  alignment: Alignment.bottomRight,
+                  // Faixa muito curta: os alvos continuam com 48 dp ou mais e a
+                  // coluna rola, em vez de encolher.
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         _CartaoFlutuante(
-                          child: _BotaoDoMapa(
-                            icone: Icons.my_location,
-                            tooltip: ReparaMapView.rotuloCentralizar,
-                            onPressed: widget.onCentralizar,
-                            cor: ReparaColors.brandPrimary,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _BotaoDoMapa(
+                                icone: Icons.add,
+                                tooltip: ReparaMapView.rotuloAproximar,
+                                onPressed: () => _zoomPor(1),
+                              ),
+                              const SizedBox(
+                                width: ReparaSizes.floatingControlSize - 16,
+                                child: Divider(
+                                  height: ReparaSizes.hairline,
+                                  thickness: ReparaSizes.hairline,
+                                  color: ReparaColors.border,
+                                ),
+                              ),
+                              _BotaoDoMapa(
+                                icone: Icons.remove,
+                                tooltip: ReparaMapView.rotuloAfastar,
+                                onPressed: () => _zoomPor(-1),
+                              ),
+                            ],
                           ),
                         ),
+                        if (!widget.modoSelecao) ...[
+                          const SizedBox(height: ReparaSpacing.xs),
+                          _CartaoFlutuante(
+                            child: _BotaoDoMapa(
+                              icone: Icons.my_location,
+                              tooltip:
+                                  widget.rotuloDoCentralizar ??
+                                  ReparaMapView.rotuloCentralizar,
+                              onPressed: widget.onCentralizar,
+                              cor: ReparaColors.brandPrimary,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         );
       },

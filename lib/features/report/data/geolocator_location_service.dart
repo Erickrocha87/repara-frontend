@@ -39,6 +39,12 @@ class GeolocatorLocationService implements LocationService {
   }
 
   @override
+  Future<PermissaoLocalizacao> permissao() => _gateway.verificarPermissao();
+
+  @override
+  Future<PermissaoLocalizacao> pedirPermissao() => _gateway.pedirPermissao();
+
+  @override
   Future<void> abrirConfiguracoes() {
     if (_servicoDesligado) {
       return _gateway.abrirConfiguracoesDeLocalizacao();

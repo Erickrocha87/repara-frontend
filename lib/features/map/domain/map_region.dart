@@ -3,11 +3,12 @@ import 'package:repara/features/demands/domain/entities/coordenada.dart';
 /// Raio (m) das demandas próximas ao redor da origem do mapa.
 ///
 /// Variação da spec: a constante vive neste arquivo (domínio do mapa) e
-/// `regiaoDemonstracao` foi para `demands/data/mock/demo_layout.dart`, para o
-/// domínio não importar a camada de dados.
+/// `regiaoDemonstracao` (só dados mock) fica em `demands/data/mock/demo_layout.dart`,
+/// para o domínio não importar a camada de dados.
 const double kRaioDemandasMetros = 2000;
 
-/// Região do mapa (hoje só a região de demonstração, `regiaoDemonstracao`).
+/// Região do mapa: centro e raio usados pelo mapa e pelas demandas próximas.
+/// O mapa não tem região de demonstração fora do mock.
 final class MapRegion {
   const MapRegion({
     required this.nome,

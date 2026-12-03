@@ -716,7 +716,202 @@ void main() {
         expect(reported, isEmpty);
       });
     });
+
+    group('mostrarDemanda', () {
+      final alvo = kFixturesDemandas.firstWhere(
+        (d) => d.status == StatusDemanda.aberta,
+      );
+      final naoEncerradas = kFixturesDemandas.where(_naoEncerrada).toList();
+      const semLocalizacao = MapSemLocalizacao(
+        motivo: MapMotivoSemLocalizacao.permissaoNegada,
+      );
+
+      late _DetalheRepository repository;
+      late List<FlutterErrorDetails> reported;
+      FlutterExceptionHandler? previousOnError;
+
+      setUp(() {
+        repository = _DetalheRepository();
+        previousOnError = FlutterError.onError;
+        reported = [];
+        FlutterError.onError = reported.add;
+      });
+
+      tearDown(() => FlutterError.onError = previousOnError);
+
+      ProviderContainer montar(MapOriginState origem) {
+        final container = ProviderContainer(
+          overrides: [
+            mapOriginControllerProvider.overrideWith(
+              () => _OrigemQueEscolheLugar(origem),
+            ),
+            reparaRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(nearbyDemandsControllerProvider, (_, _) {});
+        return container;
+      }
+
+      NearbyDemandsState? estado(ProviderContainer c) =>
+          c.read(nearbyDemandsControllerProvider).value;
+
+      Future<void> pump() async {
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      test('demanda já carregada: seleciona sem buscar a demanda', () async {
+        final container = montar(
+          const MapNoLugar(
+            centro: kFixturesCentro,
+            motivo: MapMotivoSemLocalizacao.usuarioRecusou,
+          ),
+        );
+        repository.completeNext(naoEncerradas);
+        await container.read(nearbyDemandsControllerProvider.future);
+
+        await container
+            .read(nearbyDemandsControllerProvider.notifier)
+            .mostrarDemanda(alvo.id);
+
+        expect(
+          (estado(container)! as NearbyDemandsSuccess).selectedId,
+          alvo.id,
+        );
+        expect(repository.detalhesPedidos, isEmpty);
+        expect(repository.requests, hasLength(1));
+      });
+
+      test('sem localização: busca a posição, abre o lugar e seleciona quando '
+          'as demandas de lá chegam', () async {
+        final container = montar(semLocalizacao);
+        await pump();
+        expect(repository.requests, isEmpty);
+
+        await container
+            .read(nearbyDemandsControllerProvider.notifier)
+            .mostrarDemanda(alvo.id);
+        await pump();
+
+        final origem = container.read(mapOriginControllerProvider);
+        expect(origem, isA<MapNoLugar>());
+        expect((origem as MapNoLugar).centro, alvo.posicaoMapa);
+        expect(repository.detalhesPedidos, [alvo.id]);
+        expect(repository.requests.single.centro, alvo.posicaoMapa);
+
+        repository.completeNext(naoEncerradas);
+        await pump();
+
+        expect(
+          (estado(container)! as NearbyDemandsSuccess).selectedId,
+          alvo.id,
+        );
+      });
+
+      test('mesmo centro com o carregamento em andamento: seleciona quando '
+          'ele termina', () async {
+        final container = montar(
+          MapNoLugar(
+            centro: alvo.posicaoMapa,
+            motivo: MapMotivoSemLocalizacao.permissaoNegada,
+          ),
+        );
+        await pump();
+        expect(repository.requests, hasLength(1));
+
+        await container
+            .read(nearbyDemandsControllerProvider.notifier)
+            .mostrarDemanda(alvo.id);
+        expect(repository.requests, hasLength(1));
+
+        repository.completeNext(naoEncerradas);
+        await pump();
+
+        expect(
+          (estado(container)! as NearbyDemandsSuccess).selectedId,
+          alvo.id,
+        );
+      });
+
+      test('falha ao buscar a demanda (ReparaFailure): fica sem localização, '
+          'sem erro reportado', () async {
+        repository.erroDetalhe = const ReparaFailure.desconhecida(
+          message: 'falhou',
+        );
+        final container = montar(semLocalizacao);
+        await pump();
+
+        await container
+            .read(nearbyDemandsControllerProvider.notifier)
+            .mostrarDemanda(alvo.id);
+        await pump();
+
+        expect(container.read(mapOriginControllerProvider), semLocalizacao);
+        expect(repository.requests, isEmpty);
+        expect(estado(container), isA<NearbyDemandsLoading>());
+        expect(reported, isEmpty);
+      });
+
+      test('erro inesperado ao buscar a demanda: fica sem localização e o '
+          'erro é reportado', () async {
+        final cause = StateError('inesperado');
+        repository.erroDetalhe = cause;
+        final container = montar(semLocalizacao);
+        await pump();
+
+        await container
+            .read(nearbyDemandsControllerProvider.notifier)
+            .mostrarDemanda(alvo.id);
+        await pump();
+
+        expect(container.read(mapOriginControllerProvider), semLocalizacao);
+        expect(repository.requests, isEmpty);
+        expect(reported.single.exception, same(cause));
+      });
+    });
   });
+}
+
+/// Origem de teste em que `escolherLugar` age como no controller real (sem
+/// localização ou num lugar → [MapNoLugar] no centro dado).
+class _OrigemQueEscolheLugar extends OrigemDoMapaDeTeste {
+  _OrigemQueEscolheLugar(super.inicial);
+
+  @override
+  void escolherLugar(Coordenada centro) {
+    switch (state) {
+      case MapSemLocalizacao(:final motivo) || MapNoLugar(:final motivo):
+        state = MapNoLugar(centro: centro, motivo: motivo);
+      case MapAguardandoLocalizacao() || MapNoUsuario():
+        break;
+    }
+  }
+}
+
+/// [_ControlledRepository] cujo `demandaDetalhe` devolve a demanda das
+/// fixtures (ou lança [erroDetalhe]) e registra os ids pedidos.
+class _DetalheRepository extends _ControlledRepository {
+  final List<String> detalhesPedidos = [];
+  Object? erroDetalhe;
+
+  @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) async {
+    detalhesPedidos.add(id);
+    final erro = erroDetalhe;
+    if (erro != null) throw erro;
+    final d = kFixturesDemandas.firstWhere((d) => d.id == id);
+    return DemandaDetalhe(
+      id: d.id,
+      categoria: d.categoria,
+      status: d.status,
+      relatos: d.relatos,
+      posicao: d.posicaoMapa,
+      criadoEm: d.criadoEm,
+      numeroProtocolo: d.numeroProtocolo,
+      historico: d.historico,
+    );
+  }
 }
 
 ProviderContainer _makeContainerWith(ReparaRepository repository) {

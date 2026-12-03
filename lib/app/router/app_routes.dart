@@ -10,6 +10,10 @@ abstract final class AppRoutes {
   /// bottom nav shell.
   static const String entrar = '/entrar';
 
+  /// "Pedir localização" (m12): logo depois de Entrar, em tela cheia, sem a
+  /// bottom nav. No máximo uma vez por execução.
+  static const String localizacao = '/localizacao';
+
   /// "Meus protocolos" tab.
   static const String protocolos = '/protocolos';
 

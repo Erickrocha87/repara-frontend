@@ -57,3 +57,6 @@ key.properties
 android/key.properties
 ios/Runner/*.mobileprovision
 ios/Runner/*.p12
+
+# Local build secrets (MapTiler key etc.); template: dart_defines.local.example.json
+dart_defines.local.json

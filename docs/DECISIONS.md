@@ -3,6 +3,20 @@
 Short records of durable decisions, newest first. One entry per decision.
 Task history does not belong here.
 
+## ADR-008: Entrada com pedido de localização, sem localização no mapa e sem região de demonstração
+- Date: 2026-11-28
+- Status: accepted (spec `2026-11-28-entrada-localizacao-e-mapa-leque`, approved; Q2 answered by the user)
+- Context: the map used a demo region (Porto Alegre) when the user had no location, so a user who refused the location could still "use" a fake map. Clusters could not show which category they hold, and tapping a cluster did not clearly lead to its members.
+- Decision:
+  - Entrar leads to m12 "Pedir localização" (`/localizacao`), asked once per run (in-memory `localizacaoPerguntadaProvider`; persisting "Agora não" is not implemented).
+  - Deny or "Agora não" leads to m13 "Sem localização" inside the Mapa tab: search and "Usar minha localização". `MapOriginState` gains `MapSemLocalizacao(motivo)` and `MapNoLugar` (a place chosen by search or "Ver no mapa").
+  - The demo region is removed from the map. The mock's `regiaoDemonstracao` stays in `demands/data/mock` for mock data only.
+  - Search uses only the real geocoding key (`GEOCODING_KEY`, falling back to `MAP_TILE_KEY`). Without a key, m13 shows a disabled field; there are no mock places (Q2).
+  - Local keys: gitignored `dart_defines.local.json` (template `dart_defines.local.example.json`), used with `--dart-define-from-file`.
+  - Clusters: the ring is split by category colours. Tap rule: separable pins zoom in; inseparable clusters of up to 8 open a fan overlay; more than 8 open the list.
+  - OSM demo tiles are shown without the former colour filter (see ADR-006).
+- Consequences: a user without location still reaches the map (R-12 addressed for search and "Ver no mapa"). Registering without a location ("escolher no mapa") is still not implemented. Open: a search pick is ignored while `MapAguardandoLocalizacao` (pre-existing); the MapTiler free-plan logo is pending.
+
 ## ADR-007: Cliente HTTP do backend e sessão de dispositivo (supersedes ADR-001)
 - Date: 2026-11-22
 - Status: accepted (aprovação do dono em 2026-11-22 para a spec `2026-11-22-integracao-frontend-backend`: QB1 `flutter_secure_storage`, QB2 `google_sign_in`, QB3 reescrita dos testes de demonstração). Nada disto foi executado contra o backend real: ver "Verificação".
@@ -28,7 +42,7 @@ Task history does not belong here.
 - Status: accepted (explicit user approval in `/feature` of spec `2026-11-18-redesign-cidadao-mapa`; supersedes the "OSM only" parts of ADR-005 when a key is configured)
 - Context: the OSM standard tiles looked poor and may not be distributed publicly (OSMF policy). The user chose MapTiler (Streets v2 Pastel, later changed to Streets v2: trocado de Pastel para Streets v2 por decisao do usuario em 2026-11-19 (pastel ficou sem vida)) for tiles and for address search, and asked for the Entrar/Conta screens with anonymous access only.
 - Decision:
-  - Tiles: `MapTileSource.maptiler(chave)` (raster, 256 px with `@2x` on screens with pixel ratio >= 2, `streets-v2`; trocado de Pastel para Streets v2 por decisao do usuario em 2026-11-19 (pastel ficou sem vida). The new style is NOT yet verified with a real request; the Pastel id was verified on 2026-11-19). Chosen by `MAP_TILE_KEY` (`--dart-define`); without the key the app falls back to the OSM demo source of ADR-005 (with its dessaturation filter, no retina, no prefetch). `MapTileSource` stays the only place that knows the URL and the key. Rejected for now: vector tiles (`vector_map_tiles`, `maplibre_gl`): new packages and a heavier stack; revisit if the raster quality is not enough.
+  - Tiles: `MapTileSource.maptiler(chave)` (raster, 256 px with `@2x` on screens with pixel ratio >= 2, `streets-v2`; trocado de Pastel para Streets v2 por decisao do usuario em 2026-11-19 (pastel ficou sem vida). The new style is NOT yet verified with a real request; the Pastel id was verified on 2026-11-19). Chosen by `MAP_TILE_KEY` (`--dart-define`); without the key the app falls back to the OSM demo source of ADR-005 (no retina, no prefetch; since 2026-11-28 without any colour filter, the former desaturation filter was removed by user decision, so the demo tiles show their original colours). `MapTileSource` stays the only place that knows the URL and the key. Rejected for now: vector tiles (`vector_map_tiles`, `maplibre_gl`): new packages and a heavier stack; revisit if the raster quality is not enough.
   - Key handling: the key is public once compiled (extractable from the APK; Dart's `HttpClient` sends no `Origin`/`Referer`, so restriction by origin does not protect it). Never committed, never in `toString`, errors, headers or logs; redirects are not followed; `silenceExceptions` and `fallbackUrl == null` must stay so flutter_map never prints the URL. Mitigations to do outside the code: hard quota and alerts, a dedicated key per app/environment, a separate `GEOCODING_KEY`, rotation, and for production a backend proxy for tiles and geocoding.
   - Geocoding: MapTiler Geocoding API behind `GeocodingSource` (domain interface) and `MapTilerGeocodingSource` (only place with URL and key). Optional `GEOCODING_KEY`, falling back to `MAP_TILE_KEY`; without any key the search field is hidden. Sends the typed text, the camera center rounded to 3 decimals (about 100 m), IP, User-Agent and the key; the text and coordinates are never logged or stored; debounce 450 ms, minimum 3 characters, stale responses discarded.
   - Privacy: at map open, the first tile requests reveal the user's approximate location to MapTiler; the release privacy notice must say so. A release build without the key ships OSM demo tiles (forbidden for public distribution by OSMF): release builds must pass the key.

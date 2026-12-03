@@ -132,7 +132,6 @@ class MapTileSource {
     userAgentPackageName: kMapUserAgentPackageName,
     attribution: kOsmAttribution,
     criarTileProvider: _criarProvedorDeRede,
-    tileFilter: kFiltroTilesOsm,
   );
 
   /// Mesma fonte do OpenStreetMap, mas com [httpClient] injetado (testes sem
@@ -142,7 +141,6 @@ class MapTileSource {
       urlTemplate: kOsmTileUrlTemplate,
       userAgentPackageName: kMapUserAgentPackageName,
       attribution: kOsmAttribution,
-      tileFilter: kFiltroTilesOsm,
       criarTileProvider: (onTileFailure) => _ProvedorDeTilesDeRede(
         onTileFailure: onTileFailure,
         httpClient: httpClient,
@@ -237,16 +235,6 @@ class MapTileSource {
     );
   }
 }
-
-/// Dessaturação leve (cerca de 80% da cor) dos tiles do OSM demo: acalma o mapa
-/// para os pins e o texto se destacarem. Matriz de saturação padrão com
-/// pesos de luminância Rec. 709.
-const ColorFilter kFiltroTilesOsm = ColorFilter.matrix(<double>[
-  0.8 * 0.2126 + 0.2, 0.8 * 0.7152, 0.8 * 0.0722, 0, 0, //
-  0.8 * 0.2126, 0.8 * 0.7152 + 0.2, 0.8 * 0.0722, 0, 0, //
-  0.8 * 0.2126, 0.8 * 0.7152, 0.8 * 0.0722 + 0.2, 0, 0, //
-  0, 0, 0, 1, 0, //
-]);
 
 TileProvider _criarProvedorDeRede(VoidCallback onTileFailure) =>
     _ProvedorDeTilesDeRede(onTileFailure: onTileFailure);

@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
-import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
@@ -100,31 +99,31 @@ void main() {
 
     // (estado, motivo, assinatura segue aberta?). Indisponível (inclui o estouro
     // de prazo) cancela: sem GPS contínuo; os demais só ouvem o ciclo de vida.
-    final motivos = <String, (LocationState, MapMotivoDemonstracao, bool)>{
+    final motivos = <String, (LocationState, MapMotivoSemLocalizacao, bool)>{
       'negada': (
         const LocationPermissaoNegada(),
-        MapMotivoDemonstracao.permissaoNegada,
+        MapMotivoSemLocalizacao.permissaoNegada,
         true,
       ),
       'negada permanente': (
         const LocationPermissaoNegadaPermanente(),
-        MapMotivoDemonstracao.permissaoNegadaPermanente,
+        MapMotivoSemLocalizacao.permissaoNegadaPermanente,
         true,
       ),
       'serviço desligado': (
         const LocationServicoDesligado(),
-        MapMotivoDemonstracao.servicoDesligado,
+        MapMotivoSemLocalizacao.servicoDesligado,
         true,
       ),
       'indisponível / estouro de prazo': (
         const LocationIndisponivel(),
-        MapMotivoDemonstracao.indisponivel,
+        MapMotivoSemLocalizacao.indisponivel,
         false,
       ),
     };
     for (final MapEntry(key: nome, value: (estado, motivo, segueAberta))
         in motivos.entries) {
-      test('$nome vira MapEmDemonstracao($motivo)', () async {
+      test('$nome vira MapSemLocalizacao($motivo)', () async {
         final (:container, :fake) = _setup();
         container.listen(mapOriginControllerProvider, (_, _) {});
         container.read(mapOriginControllerProvider.notifier).iniciar();
@@ -135,13 +134,13 @@ void main() {
 
         expect(
           container.read(mapOriginControllerProvider),
-          isA<MapEmDemonstracao>().having((s) => s.motivo, 'motivo', motivo),
+          isA<MapSemLocalizacao>().having((s) => s.motivo, 'motivo', motivo),
         );
         expect(fake.temOuvinte, segueAberta);
       });
     }
 
-    test('erro no stream vira demonstração por indisponível', () async {
+    test('erro no stream vira sem localização por indisponível', () async {
       final erro = _ErroService();
       final container = ProviderContainer(
         overrides: [locationServiceProvider.overrideWithValue(erro)],
@@ -153,56 +152,64 @@ void main() {
 
       expect(
         container.read(mapOriginControllerProvider),
-        isA<MapEmDemonstracao>().having(
+        isA<MapSemLocalizacao>().having(
           (s) => s.motivo,
           'motivo',
-          MapMotivoDemonstracao.indisponivel,
+          MapMotivoSemLocalizacao.indisponivel,
         ),
       );
     });
 
-    test('recusar: aguardando vira demonstração e cancela a leitura', () async {
-      final (:container, :fake) = _setup();
-      final controller = container.read(mapOriginControllerProvider.notifier);
-      container.listen(mapOriginControllerProvider, (_, _) {});
-      controller.iniciar();
-      await _pump();
-      fake.emitir(const LocationPermissaoNegada());
-      await _pump();
+    test(
+      'recusar: aguardando vira sem localização e cancela a leitura',
+      () async {
+        final (:container, :fake) = _setup();
+        final controller = container.read(mapOriginControllerProvider.notifier);
+        container.listen(mapOriginControllerProvider, (_, _) {});
+        controller.iniciar();
+        await _pump();
+        fake.emitir(const LocationPermissaoNegada());
+        await _pump();
 
-      controller.recusar();
-      await _pump();
+        controller.recusar();
+        await _pump();
 
-      expect(
-        container.read(mapOriginControllerProvider),
-        isA<MapEmDemonstracao>().having(
-          (s) => s.motivo,
-          'motivo',
-          MapMotivoDemonstracao.usuarioRecusou,
-        ),
-      );
-      expect(fake.temOuvinte, isFalse);
-    });
+        expect(
+          container.read(mapOriginControllerProvider),
+          isA<MapSemLocalizacao>().having(
+            (s) => s.motivo,
+            'motivo',
+            MapMotivoSemLocalizacao.usuarioRecusou,
+          ),
+        );
+        expect(fake.temOuvinte, isFalse);
+      },
+    );
 
-    test('recusar a partir da demonstração troca o motivo e cancela', () async {
-      final (:container, :fake) = _setup();
-      final controller = container.read(mapOriginControllerProvider.notifier);
-      container.listen(mapOriginControllerProvider, (_, _) {});
-      controller.iniciar();
-      await _pump();
-      fake.emitir(const LocationServicoDesligado());
-      await _pump();
-      expect(fake.temOuvinte, isTrue);
+    test(
+      'recusar a partir de sem localização troca o motivo e cancela',
+      () async {
+        final (:container, :fake) = _setup();
+        final controller = container.read(mapOriginControllerProvider.notifier);
+        container.listen(mapOriginControllerProvider, (_, _) {});
+        controller.iniciar();
+        await _pump();
+        fake.emitir(const LocationServicoDesligado());
+        await _pump();
+        expect(fake.temOuvinte, isTrue);
 
-      controller.recusar();
-      await _pump();
+        controller.recusar();
+        await _pump();
 
-      expect(
-        container.read(mapOriginControllerProvider),
-        const MapEmDemonstracao(motivo: MapMotivoDemonstracao.usuarioRecusou),
-      );
-      expect(fake.temOuvinte, isFalse);
-    });
+        expect(
+          container.read(mapOriginControllerProvider),
+          const MapSemLocalizacao(
+            motivo: MapMotivoSemLocalizacao.usuarioRecusou,
+          ),
+        );
+        expect(fake.temOuvinte, isFalse);
+      },
+    );
 
     test('recusar com o usuário já posicionado não muda o estado', () async {
       final (:container, :fake) = _setup();
@@ -219,7 +226,7 @@ void main() {
     });
 
     test(
-      'falha ao centralizar não rebaixa o usuário para demonstração',
+      'falha ao centralizar não rebaixa o usuário para sem localização',
       () async {
         final (:container, :fake) = _setup();
         final controller = container.read(mapOriginControllerProvider.notifier);
@@ -301,7 +308,7 @@ void main() {
     });
 
     test(
-      'posição que chega depois da demonstração troca para o usuário',
+      'posição que chega depois de sem localização troca para o usuário',
       () async {
         final (:container, :fake) = _setup();
         container.listen(mapOriginControllerProvider, (_, _) {});
@@ -311,7 +318,7 @@ void main() {
         await _pump();
         expect(
           container.read(mapOriginControllerProvider),
-          isA<MapEmDemonstracao>(),
+          isA<MapSemLocalizacao>(),
         );
 
         fake.emitir(_pronto(_usuario));
@@ -389,7 +396,7 @@ void main() {
         expect(fake.pedidosDePermissaoRecebidos, [false, false]);
       });
 
-      test('demonstração sem "Agora não": assina de novo', () async {
+      test('sem localização sem "Agora não": assina de novo', () async {
         final (:container, :fake) = _setup();
         final controller = container.read(mapOriginControllerProvider.notifier);
         container.listen(mapOriginControllerProvider, (_, _) {});
@@ -444,10 +451,10 @@ void main() {
         fake.emitir(const LocationIndisponivel());
         await _pump();
         final estado = container.read(mapOriginControllerProvider);
-        expect(estado, isA<MapEmDemonstracao>());
+        expect(estado, isA<MapSemLocalizacao>());
         expect(
-          (estado as MapEmDemonstracao).motivo,
-          MapMotivoDemonstracao.indisponivel,
+          (estado as MapSemLocalizacao).motivo,
+          MapMotivoSemLocalizacao.indisponivel,
         );
 
         controller.retomar();
@@ -599,7 +606,7 @@ void main() {
       expect(state.precisao, 9);
     });
 
-    test('centralizar partindo da demonstração leva ao usuário, mesmo '
+    test('centralizar partindo de sem localização leva ao usuário, mesmo '
         'longe da região', () async {
       final (:container, :fake) = _setup();
       final controller = container.read(mapOriginControllerProvider.notifier);
@@ -610,7 +617,7 @@ void main() {
       await _pump();
       expect(
         container.read(mapOriginControllerProvider),
-        isA<MapEmDemonstracao>(),
+        isA<MapSemLocalizacao>(),
       );
 
       controller.centralizar();
@@ -656,6 +663,245 @@ void main() {
     );
   });
 
+  group('MapOriginController: sem localização e lugar escolhido', () {
+    const recusou = MapSemLocalizacao(
+      motivo: MapMotivoSemLocalizacao.usuarioRecusou,
+    );
+
+    test('recusar a partir de aguardando vai para MapSemLocalizacao', () {
+      final (:container, :fake) = _setup();
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      container.read(mapOriginControllerProvider.notifier).recusar();
+      expect(container.read(mapOriginControllerProvider), recusou);
+      expect(fake.pedidosDePermissaoRecebidos, isEmpty);
+    });
+
+    test('semLocalizacao: aguardando vira o motivo dado, sem ler', () {
+      final (:container, :fake) = _setup();
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      final controller = container.read(mapOriginControllerProvider.notifier);
+
+      controller.semLocalizacao(MapMotivoSemLocalizacao.permissaoNegada);
+      expect(
+        container.read(mapOriginControllerProvider),
+        const MapSemLocalizacao(
+          motivo: MapMotivoSemLocalizacao.permissaoNegada,
+        ),
+      );
+
+      controller.semLocalizacao(MapMotivoSemLocalizacao.usuarioRecusou);
+      expect(container.read(mapOriginControllerProvider), recusou);
+      expect(fake.pedidosDePermissaoRecebidos, isEmpty);
+      expect(fake.temOuvinte, isFalse);
+    });
+
+    test('semLocalizacao com o usuário posicionado não muda', () async {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller.iniciar();
+      await _pump();
+      fake.emitir(_pronto(_usuario));
+      await _pump();
+
+      controller.semLocalizacao(MapMotivoSemLocalizacao.usuarioRecusou);
+
+      expect(container.read(mapOriginControllerProvider), isA<MapNoUsuario>());
+    });
+
+    test('semLocalizacao num lugar mantém o lugar e troca o motivo', () {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller
+        ..recusar()
+        ..escolherLugar(_perto)
+        ..semLocalizacao(MapMotivoSemLocalizacao.permissaoNegadaPermanente);
+
+      expect(
+        container.read(mapOriginControllerProvider),
+        const MapNoLugar(
+          centro: _perto,
+          motivo: MapMotivoSemLocalizacao.permissaoNegadaPermanente,
+        ),
+      );
+      expect(fake.temOuvinte, isFalse);
+    });
+
+    test('escolherLugar: sem localização vira MapNoLugar com o motivo', () {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller
+        ..recusar()
+        ..escolherLugar(_perto);
+
+      expect(
+        container.read(mapOriginControllerProvider),
+        const MapNoLugar(
+          centro: _perto,
+          motivo: MapMotivoSemLocalizacao.usuarioRecusou,
+        ),
+      );
+      expect(fake.pedidosDePermissaoRecebidos, isEmpty);
+    });
+
+    test('escolherLugar: de um lugar para outro troca o centro', () {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller
+        ..recusar()
+        ..escolherLugar(_perto)
+        ..escolherLugar(_longe);
+
+      expect(
+        container.read(mapOriginControllerProvider),
+        const MapNoLugar(
+          centro: _longe,
+          motivo: MapMotivoSemLocalizacao.usuarioRecusou,
+        ),
+      );
+      expect(fake.pedidosDePermissaoRecebidos, isEmpty);
+    });
+
+    test('escolherLugar com o usuário posicionado não muda a origem', () async {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller.iniciar();
+      await _pump();
+      fake.emitir(_pronto(_usuario));
+      await _pump();
+
+      controller.escolherLugar(_longe);
+
+      final state = container.read(mapOriginControllerProvider);
+      expect(state, isA<MapNoUsuario>());
+      expect((state as MapNoUsuario).origem, _usuario);
+    });
+
+    test('escolherLugar aguardando a primeira leitura não muda', () async {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller.iniciar();
+      await _pump();
+
+      controller.escolherLugar(_perto);
+
+      expect(
+        container.read(mapOriginControllerProvider),
+        isA<MapAguardandoLocalizacao>(),
+      );
+      expect(fake.temOuvinte, isTrue);
+    });
+
+    test('escolherLugar mantém a leitura: a permissão que chega depois leva '
+        'ao usuário (AC-8, AC-9)', () async {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller.iniciar();
+      await _pump();
+      fake.emitir(const LocationPermissaoNegada());
+      await _pump();
+
+      controller.escolherLugar(_perto);
+      expect(fake.temOuvinte, isTrue);
+
+      fake.emitir(_pronto(_usuario));
+      await _pump();
+
+      final state = container.read(mapOriginControllerProvider);
+      expect(state, isA<MapNoUsuario>());
+      expect((state as MapNoUsuario).origem, _usuario);
+    });
+
+    test(
+      'falha de leitura num lugar mantém o lugar e troca o motivo',
+      () async {
+        final (:container, :fake) = _setup();
+        final controller = container.read(mapOriginControllerProvider.notifier);
+        container.listen(mapOriginControllerProvider, (_, _) {});
+        controller
+          ..recusar()
+          ..escolherLugar(_perto)
+          ..permitir();
+        await _pump();
+
+        fake.emitir(const LocationPermissaoNegadaPermanente());
+        await _pump();
+
+        expect(
+          container.read(mapOriginControllerProvider),
+          const MapNoLugar(
+            centro: _perto,
+            motivo: MapMotivoSemLocalizacao.permissaoNegadaPermanente,
+          ),
+        );
+      },
+    );
+
+    test('recusar num lugar mantém o lugar e cancela a leitura', () async {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      controller.iniciar();
+      await _pump();
+      fake.emitir(const LocationPermissaoNegada());
+      await _pump();
+      controller.escolherLugar(_perto);
+
+      controller.recusar();
+
+      expect(
+        container.read(mapOriginControllerProvider),
+        const MapNoLugar(
+          centro: _perto,
+          motivo: MapMotivoSemLocalizacao.usuarioRecusou,
+        ),
+      );
+      expect(fake.temOuvinte, isFalse);
+    });
+
+    test('retomar num lugar segue o motivo guardado, sem pedir permissão', () {
+      final (:container, :fake) = _setup();
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      container.listen(mapOriginControllerProvider, (_, _) {});
+
+      // "Agora não" no lugar: não retoma.
+      controller
+        ..recusar()
+        ..escolherLugar(_perto)
+        ..retomar();
+      expect(fake.pedidosDePermissaoRecebidos, isEmpty);
+
+      // Permissão negada no lugar: retoma sem diálogo.
+      controller
+        ..semLocalizacao(MapMotivoSemLocalizacao.permissaoNegada)
+        ..retomar();
+      expect(fake.pedidosDePermissaoRecebidos, [false]);
+      expect(
+        container.read(mapOriginControllerProvider),
+        const MapNoLugar(
+          centro: _perto,
+          motivo: MapMotivoSemLocalizacao.permissaoNegada,
+        ),
+      );
+    });
+
+    test('retomar num lugar indisponível não assina', () {
+      final (:container, :fake) = _setup();
+      container.listen(mapOriginControllerProvider, (_, _) {});
+      container.read(mapOriginControllerProvider.notifier)
+        ..semLocalizacao(MapMotivoSemLocalizacao.indisponivel)
+        ..escolherLugar(_perto)
+        ..retomar();
+      expect(fake.pedidosDePermissaoRecebidos, isEmpty);
+    });
+  });
+
   group('MapOriginController: toString sem coordenada (AC-13)', () {
     test('estados e controller omitem coordenadas', () async {
       final (:container, :fake) = _setup();
@@ -664,12 +910,17 @@ void main() {
         ultimaLeitura: _perto,
         precisao: 7.5,
       );
-      const demo = MapEmDemonstracao(
-        motivo: MapMotivoDemonstracao.indisponivel,
+      const semLocalizacao = MapSemLocalizacao(
+        motivo: MapMotivoSemLocalizacao.indisponivel,
+      );
+      const noLugar = MapNoLugar(
+        centro: _perto,
+        motivo: MapMotivoSemLocalizacao.usuarioRecusou,
       );
       final textos = [
         noUsuario.toString(),
-        demo.toString(),
+        semLocalizacao.toString(),
+        noLugar.toString(),
         const MapAguardandoLocalizacao().toString(),
         container.read(mapOriginControllerProvider.notifier).toString(),
       ];
@@ -677,6 +928,7 @@ void main() {
         expect(texto, isNot(contains('-23')));
         expect(texto, isNot(contains('-46')));
         expect(texto, isNot(contains('7.5')));
+        expect(texto, isNot(contains('latitude')));
       }
       expect(fake, isNotNull);
     });
@@ -713,7 +965,7 @@ void main() {
       expect(repository.raios, [kRaioDemandasMetros]);
     });
 
-    test('demonstração: usa regiaoDemonstracao', () async {
+    test('sem localização: Loading e o repositório não é chamado', () async {
       final repository = _RecordingRepository();
       final (:container, :fake) = _setup(repository: repository);
       container.read(mapOriginControllerProvider.notifier).iniciar();
@@ -723,11 +975,52 @@ void main() {
       fake.emitir(const LocationPermissaoNegada());
       await _pump();
 
-      expect(repository.centros, [regiaoDemonstracao.centro]);
+      expect(
+        container.read(mapOriginControllerProvider),
+        isA<MapSemLocalizacao>(),
+      );
+      expect(
+        await container.read(nearbyDemandsControllerProvider.future),
+        isA<NearbyDemandsLoading>(),
+      );
+      expect(repository.centros, isEmpty);
+    });
+
+    test('lugar escolhido: usa o centro do lugar e raio 2000 m', () async {
+      final repository = _RecordingRepository();
+      final (:container, :fake) = _setup(repository: repository);
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      controller.iniciar();
+      container.listen(nearbyDemandsControllerProvider, (_, _) {});
+      await _pump();
+      fake.emitir(const LocationPermissaoNegada());
+      await _pump();
+
+      controller.escolherLugar(_perto);
+      await _pump();
+
+      expect(repository.centros, [_perto]);
       expect(repository.raios, [kRaioDemandasMetros]);
     });
 
-    test('demonstração → usuário recarrega as demandas uma vez', () async {
+    test('escolher outro lugar recarrega no novo centro', () async {
+      final repository = _RecordingRepository();
+      final (:container, :fake) = _setup(repository: repository);
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      controller.recusar();
+      container.listen(nearbyDemandsControllerProvider, (_, _) {});
+      await _pump();
+
+      controller.escolherLugar(_perto);
+      await _pump();
+      controller.escolherLugar(_longe);
+      await _pump();
+
+      expect(repository.centros, [_perto, _longe]);
+      expect(fake.pedidosDePermissaoRecebidos, isEmpty);
+    });
+
+    test('sem localização → usuário carrega as demandas uma vez', () async {
       final repository = _RecordingRepository();
       final (:container, :fake) = _setup(repository: repository);
       container.read(mapOriginControllerProvider.notifier).iniciar();
@@ -735,12 +1028,31 @@ void main() {
       await _pump();
       fake.emitir(const LocationServicoDesligado());
       await _pump();
-      expect(repository.centros, [kFixturesCentro]);
+      expect(repository.centros, isEmpty);
 
       fake.emitir(_pronto(_usuario));
       await _pump();
 
-      expect(repository.centros, [kFixturesCentro, _usuario]);
+      expect(repository.centros, [_usuario]);
+    });
+
+    test('lugar → usuário recarrega as demandas uma vez', () async {
+      final repository = _RecordingRepository();
+      final (:container, :fake) = _setup(repository: repository);
+      final controller = container.read(mapOriginControllerProvider.notifier);
+      controller.iniciar();
+      container.listen(nearbyDemandsControllerProvider, (_, _) {});
+      await _pump();
+      fake.emitir(const LocationPermissaoNegada());
+      await _pump();
+      controller.escolherLugar(_perto);
+      await _pump();
+      expect(repository.centros, [_perto]);
+
+      fake.emitir(_pronto(_usuario));
+      await _pump();
+
+      expect(repository.centros, [_perto, _usuario]);
     });
 
     test(
@@ -777,6 +1089,14 @@ class _ErroService implements LocationService {
   @override
   Stream<LocationState> observar({bool pedirPermissao = true}) =>
       Stream<LocationState>.error(StateError('falha-do-plugin'));
+
+  @override
+  Future<PermissaoLocalizacao> permissao() async =>
+      PermissaoLocalizacao.concedida;
+
+  @override
+  Future<PermissaoLocalizacao> pedirPermissao() async =>
+      PermissaoLocalizacao.concedida;
 
   @override
   Future<void> abrirConfiguracoes() async => throw StateError('falha-ao-abrir');

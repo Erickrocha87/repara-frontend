@@ -275,6 +275,18 @@ Specs: `docs/specs/2026-11-17-mapa-real-navegavel.md` (Test plan, "Só em aparel
 - [ ] NÃO EXECUTADO (precisa de aparelho) TalkBack na ficha (ordem de foco, "Fechar" anunciado), na busca (campo rotulado, resultados lidos) e no ajuste (pino com valor "deslocado N metros").
 - [ ] NÃO EXECUTADO (precisa de aparelho) VoiceOver (iOS): o mesmo roteiro de mapa, ficha, busca e ajuste, com foco em ordem lógica.
 
+### Entrada, localização e leque (spec 2026-11-28, ADR-008)
+
+- [ ] NÃO EXECUTADO (precisa de aparelho) m12 "Pedir localização" (`/localizacao`) aparece ao tocar Entrar; diálogo do SO em Android e iOS: "Permitir" leva ao mapa com a posição do usuário.
+- [ ] NÃO EXECUTADO (precisa de aparelho) m12: negar uma vez, depois "Agora não" leva a m13 "Sem localização" na aba Mapa; a m12 não reaparece na mesma execução do app.
+- [ ] NÃO EXECUTADO (precisa de aparelho) m12: negar sempre (Android "não perguntar de novo" e iOS "Não permitir") leva a m13; voltar das configurações com a permissão concedida atualiza o mapa.
+- [ ] NÃO EXECUTADO (precisa de aparelho) m13: campo de busca desabilitado num build sem `GEOCODING_KEY`/`MAP_TILE_KEY`; com chave, busca e lugar escolhido aparecem; "Usar minha localização" pede a permissão de novo.
+- [ ] NÃO EXECUTADO (precisa de aparelho) "Ver no mapa" de uma demanda funciona sem localização (m13 com o lugar, sem a posição do usuário).
+- [ ] NÃO EXECUTADO (precisa de aparelho) Clusters: anel com as cores das categorias; toque em cluster separável aproxima; cluster de até 8 abre o leque (com véu); mais de 8 abre a lista.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Leque: pílulas com os dedos e com leitor de tela; fecha pelo véu, pelo botão voltar do sistema e ao escolher uma pílula.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Botão Google (logo "G" oficial, desenhado em `CustomPainter`) nítido em 1x e 3x, sem texto cortado com escala 2.0.
+- [ ] NÃO EXECUTADO (precisa de aparelho) Tiles OSM sem filtro de cor (cores originais) e tiles MapTiler (Streets v2), com atribuição visível.
+
 ## 11b. Login Google (spec 2026-11-22, T18)
 
 O que o dono precisa fornecer antes (nada disso existe no repositório e nada foi inventado):
@@ -288,6 +300,33 @@ Itens (todos NÃO EXECUTADO, precisam de aparelho com Google Play e do client id
 - [ ] NÃO EXECUTADO Cancelar o seletor não mostra erro. Sem conta Google no aparelho: mensagem de indisponível.
 - [ ] NÃO EXECUTADO O nonce chega ao backend: o vínculo não retorna `401 TOKEN_GOOGLE_INVALIDO` (a 7.x só aceita o nonce em `initialize`, chamado a cada tentativa, o que a documentação do plugin não recomenda: confirmar que não há efeito colateral).
 - [ ] NÃO EXECUTADO Nenhum log (`adb logcat`) com token, e-mail ou conta.
+
+## 11c. Emulador contra o backend local (MB-2)
+
+Preparar o backend (repositório `C:\repara\backend\repara-backend`, Git Bash, passos em `tools/be0/README.md`, seção "Setup"):
+1. Docker Desktop ligado. Subir banco e MinIO (passo 2 do README; banco em `127.0.0.1:5433`, MinIO em 9000).
+2. Gerar o jar e os segredos efêmeros (passos 6 e 7).
+3. Subir a app: `BE0_DIR=<pasta fora do repo> bash tools/be0/app-start.sh min`. Ela escuta só em `127.0.0.1:8090`; o emulador chega nela por `10.0.2.2`.
+   - No perfil `min` não há Google (o botão fica desabilitado) e o matching chama o stub da Voyage em `127.0.0.1:18081`: sem o `StubVoyage.java` rodando, os relatos ficam em `RECEBIDA`/`PROCESSANDO`. Para ver a demanda nascer, subir o stub antes (README, "Use").
+4. Para parar: `BE0_DIR=... bash tools/be0/app-stop.sh`.
+
+Rodar o app pelo Android Studio: configuração **"Repara - backend local"** (`.run/`), que já passa `MOCK_MODE=false` e `API_BASE_URL=http://localhost:8090`, com o aparelho (não "Windows (desktop)") selecionado. A configuração `main.dart` padrão roda em mock. O `adb reverse tcp:8090 tcp:8090` roda sozinho ao fim de todo build debug/profile (tarefa Gradle `adbReverseBackend` em `android/app/build.gradle.kts`; falhas são ignoradas): o redirecionamento se perde quando o adb reinicia ou o cabo é reconectado, e o próximo Run o recria. Sintoma de redirecionamento ausente: "Sem conexão com a internet" no mapa com os tiles carregando.
+
+Pela linha de comando: `flutter run --dart-define=MOCK_MODE=false --dart-define=API_BASE_URL=http://10.0.2.2:8090`. O `http` só é aceito em debug/profile e só para `10.0.2.2`, `localhost` e `127.0.0.1` (`network_security_config.xml` de debug e profile). Aparelho físico: `adb reverse tcp:8090 tcp:8090` e `API_BASE_URL=http://localhost:8090`.
+
+Itens:
+- [ ] NÃO EXECUTADO "Continuar sem conta" e abrir o mapa: a sessão anônima é criada sem erro (primeira chamada autenticada).
+- [ ] NÃO EXECUTADO O mapa carrega demandas de `GET /demandas` na região visível (a carga sintética do BE-0 fica em lat −23.5, lng −46.6; em outra região o mapa vem vazio, o que é correto).
+- [ ] NÃO EXECUTADO Ficha de uma demanda abre com o histórico; uma demanda removida/rejeitada mostra "não está mais disponível", não um erro genérico.
+- [ ] NÃO EXECUTADO Registrar com 1 e com 5 fotos: tela de protocolo com o código `RPR-XXXX-XXXX`. Repetir o envio após cortar a rede no meio: o mesmo código volta (Idempotency-Key), sem registro duplicado.
+- [ ] NÃO EXECUTADO Pino ajustado a mais de 90 m é barrado no app; abaixo disso o envio passa.
+- [ ] NÃO EXECUTADO "Meus protocolos" lista os registros; com mais de 20, "carregar mais" pagina sem repetir itens.
+- [ ] NÃO EXECUTADO "Consultar código" com um código válido abre o acompanhamento; código inexistente mostra "não encontrado"; após 3 seguidos aparece o aviso de bloqueio.
+- [ ] NÃO EXECUTADO Acompanhamento depois de uma mudança no painel (reabrir, separar, corrigir categoria): a linha do tempo não quebra e a etapa atual bate com o status.
+- [ ] NÃO EXECUTADO Parar o backend com o app aberto: mensagens de falha em pt-BR, sem URL, token ou corpo do servidor; ao religar, "Tentar novamente" funciona.
+- [ ] NÃO EXECUTADO Esperar mais de 15 min (expiração do access token) e usar o app: o refresh acontece sem pedir nada ao usuário.
+- [ ] NÃO EXECUTADO Sair (logout em Conta): a próxima ação cria uma nova sessão anônima.
+- [ ] NÃO EXECUTADO `adb logcat` sem token, `installationId`, coordenada ou código completo.
 
 ## 12. Resultado
 

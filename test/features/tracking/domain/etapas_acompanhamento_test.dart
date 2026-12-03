@@ -279,6 +279,129 @@ void main() {
       expect(p[3].data, isNull);
     });
 
+    group('reabertura pelo painel (status repetido na linha do tempo)', () {
+      final aberta = DateTime.utc(2026, 11, 2);
+      final andamento1 = DateTime.utc(2026, 11, 3);
+      final resolvida1 = DateTime.utc(2026, 11, 5);
+      final reaberta = DateTime.utc(2026, 11, 7);
+      final andamento2 = DateTime.utc(2026, 11, 8);
+      final resolvida2 = DateTime.utc(2026, 11, 10);
+
+      test('resolvida de novo: a etapa final usa o último encerramento', () {
+        final p = passos(
+          so: StatusOcorrencia.novaDemanda,
+          sd: StatusDemanda.resolvida,
+          eventos: [
+            ev(TipoEventoLinhaDoTempo.recebida, criado),
+            ev(TipoEventoLinhaDoTempo.aberta, aberta),
+            ev(TipoEventoLinhaDoTempo.emAndamento, andamento1),
+            ev(TipoEventoLinhaDoTempo.resolvida, resolvida1),
+            ev(TipoEventoLinhaDoTempo.aberta, reaberta),
+            ev(TipoEventoLinhaDoTempo.emAndamento, andamento2),
+            ev(TipoEventoLinhaDoTempo.resolvida, resolvida2),
+          ],
+        );
+        expect(p[2].data, aberta);
+        expect(p[3].data, andamento2);
+        expect(p.last.tipo, TipoEtapa.resolvida);
+        expect(p.last.data, resolvida2);
+      });
+
+      test('reaberta e aberta agora: a etapa final não fica alcançada', () {
+        final p = passos(
+          so: StatusOcorrencia.novaDemanda,
+          sd: StatusDemanda.aberta,
+          eventos: [
+            ev(TipoEventoLinhaDoTempo.recebida, criado),
+            ev(TipoEventoLinhaDoTempo.aberta, aberta),
+            ev(TipoEventoLinhaDoTempo.resolvida, resolvida1),
+            ev(TipoEventoLinhaDoTempo.aberta, reaberta),
+          ],
+        );
+        expect(p[2].atual, isTrue);
+        // Demanda aberta mantém a primeira abertura, não a reabertura.
+        expect(p[2].data, aberta);
+        expect(p[3].alcancada, isFalse);
+        expect(p[3].data, isNull);
+        expect(p.last.alcancada, isFalse);
+        expect(p.last.data, isNull);
+      });
+
+      test('linha do tempo fora de ordem: o ciclo é calculado já ordenado', () {
+        final p = passos(
+          so: StatusOcorrencia.novaDemanda,
+          sd: StatusDemanda.resolvida,
+          eventos: [
+            ev(TipoEventoLinhaDoTempo.resolvida, resolvida2),
+            ev(TipoEventoLinhaDoTempo.aberta, reaberta),
+            ev(TipoEventoLinhaDoTempo.recebida, criado),
+            ev(TipoEventoLinhaDoTempo.resolvida, resolvida1),
+            ev(TipoEventoLinhaDoTempo.emAndamento, andamento2),
+            ev(TipoEventoLinhaDoTempo.aberta, aberta),
+            ev(TipoEventoLinhaDoTempo.emAndamento, andamento1),
+          ],
+        );
+        expect(p[3].data, andamento2);
+        expect(p.last.data, resolvida2);
+      });
+
+      test('rejeitada antes, resolvida agora: etapa final Resolvida', () {
+        final p = passos(
+          so: StatusOcorrencia.novaDemanda,
+          sd: StatusDemanda.resolvida,
+          eventos: [
+            ev(TipoEventoLinhaDoTempo.recebida, criado),
+            ev(TipoEventoLinhaDoTempo.aberta, aberta),
+            ev(TipoEventoLinhaDoTempo.rejeitada, resolvida1),
+            ev(TipoEventoLinhaDoTempo.aberta, reaberta),
+            ev(TipoEventoLinhaDoTempo.resolvida, resolvida2),
+          ],
+        );
+        expect(p.last.tipo, TipoEtapa.resolvida);
+        expect(p.last.data, resolvida2);
+      });
+
+      test('reaberta direto em andamento: data da reabertura', () {
+        final p = passos(
+          so: StatusOcorrencia.novaDemanda,
+          sd: StatusDemanda.emAndamento,
+          eventos: [
+            ev(TipoEventoLinhaDoTempo.recebida, criado),
+            ev(TipoEventoLinhaDoTempo.aberta, aberta),
+            ev(TipoEventoLinhaDoTempo.emAndamento, andamento1),
+            ev(TipoEventoLinhaDoTempo.rejeitada, resolvida1),
+            ev(TipoEventoLinhaDoTempo.emAndamento, andamento2),
+          ],
+        );
+        expect(p[3].atual, isTrue);
+        expect(p[3].data, andamento2);
+        expect(p.last.tipo, TipoEtapa.resolvida);
+        expect(p.last.data, isNull);
+      });
+
+      test(
+        'rejeitada de novo sem andamento no ciclo atual: Em andamento some',
+        () {
+          final rejeitada2 = DateTime.utc(2026, 11, 9);
+          final p = passos(
+            so: StatusOcorrencia.novaDemanda,
+            sd: StatusDemanda.rejeitada,
+            eventos: [
+              ev(TipoEventoLinhaDoTempo.recebida, criado),
+              ev(TipoEventoLinhaDoTempo.aberta, aberta),
+              ev(TipoEventoLinhaDoTempo.emAndamento, andamento1),
+              ev(TipoEventoLinhaDoTempo.rejeitada, resolvida1),
+              ev(TipoEventoLinhaDoTempo.aberta, reaberta),
+              ev(TipoEventoLinhaDoTempo.rejeitada, rejeitada2),
+            ],
+          );
+          expect(p.map((e) => e.tipo), isNot(contains(TipoEtapa.emAndamento)));
+          expect(p.last.tipo, TipoEtapa.rejeitada);
+          expect(p.last.data, rejeitada2);
+        },
+      );
+    });
+
     test('a lista de passos é imutável', () {
       final p = passos(so: StatusOcorrencia.recebida);
       expect(() => p.add(p.first), throwsUnsupportedError);

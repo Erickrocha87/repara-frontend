@@ -61,6 +61,14 @@ class _RecordingLocationService implements LocationService {
   }
 
   @override
+  Future<PermissaoLocalizacao> permissao() async =>
+      PermissaoLocalizacao.concedida;
+
+  @override
+  Future<PermissaoLocalizacao> pedirPermissao() async =>
+      PermissaoLocalizacao.concedida;
+
+  @override
   Future<void> abrirConfiguracoes() async => aberturasDeConfiguracoes++;
 }
 

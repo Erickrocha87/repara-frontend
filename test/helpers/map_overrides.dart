@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import 'package:repara/features/demands/data/mock/fixtures.dart';
+import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/map/application/map_origin_controller.dart';
 import 'package:repara/features/map/application/map_origin_state.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
@@ -38,8 +39,9 @@ List<Override> overridesDoMapa({
 /// de uma origem (demandas) ou que contam assinaturas de localização.
 class OrigemDoMapaDeTeste extends MapOriginController {
   OrigemDoMapaDeTeste([
-    this.inicial = const MapEmDemonstracao(
-      motivo: MapMotivoDemonstracao.usuarioRecusou,
+    this.inicial = const MapNoLugar(
+      centro: kFixturesCentro,
+      motivo: MapMotivoSemLocalizacao.usuarioRecusou,
     ),
   ]);
 
@@ -70,10 +72,17 @@ class OrigemDoMapaDeTeste extends MapOriginController {
   void recusar() {}
 
   @override
+  void semLocalizacao(MapMotivoSemLocalizacao motivo) {}
+
+  @override
+  void escolherLugar(Coordenada centro) {}
+
+  @override
   void parar() {}
 }
 
-/// Origem fixa de teste (padrão: região de demonstração, "Agora não").
+/// Origem fixa de teste (padrão: lugar escolhido no centro das fixtures,
+/// depois de "Agora não").
 Override origemDeTeste([MapOriginState? estado]) =>
     mapOriginControllerProvider.overrideWith(
       () =>

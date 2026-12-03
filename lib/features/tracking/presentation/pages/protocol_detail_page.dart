@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,7 +15,6 @@ import 'package:repara/core/widgets/flow_top_bar.dart';
 import 'package:repara/core/widgets/primary_button.dart';
 import 'package:repara/core/widgets/surface_card.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
-import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/tracking/application/tracking_providers.dart';
 import 'package:repara/features/tracking/domain/acompanhamento_demanda.dart';
@@ -33,10 +34,10 @@ import 'package:repara/features/tracking/presentation/widgets/protocol_timeline.
 ///   requisições (429) não o oferecem, para não acelerar o bloqueio do
 ///   servidor.
 /// - "Ver no mapa" só aparece quando o acompanhamento traz a demanda (a
-///   consulta real não traz; só o mock). Abre a aba Mapa (`go`) e, se a
-///   demanda estiver na lista já carregada do mapa, a seleciona; a seleção
-///   abre a ficha da demanda no mapa, como o toque no pino (AC-15). Sem
-///   coincidência (ou com o mapa ainda não carregado) o mapa só é aberto.
+///   consulta real não traz; só o mock). Abre a aba Mapa (`go`) e seleciona
+///   a demanda (`NearbyDemandsController.mostrarDemanda`); a seleção abre a
+///   ficha dela no mapa, como o toque no pino. Com o mapa sem a posição do
+///   usuário, o mapa abre no lugar da demanda (AC-10).
 /// - Privacidade: o código só vai ao clipboard por ação explícita; nada é
 ///   logado.
 class ProtocolDetailPage extends ConsumerWidget {
@@ -60,15 +61,14 @@ class ProtocolDetailPage extends ConsumerWidget {
   static const String genericError =
       'Não foi possível carregar o acompanhamento. Tente novamente.';
 
-  /// Abre a aba Mapa; seleciona [demandaId] se ela estiver na lista carregada.
+  /// Abre a aba Mapa e seleciona [demandaId]: na lista carregada ou, com o
+  /// mapa sem a posição do usuário, no lugar da demanda (AC-10).
   void _verNoMapa(BuildContext context, WidgetRef ref, String demandaId) {
-    final nearby = ref.read(nearbyDemandsControllerProvider).value;
-    if (nearby is NearbyDemandsSuccess &&
-        nearby.demands.any((d) => d.id == demandaId)) {
+    unawaited(
       ref
           .read(nearbyDemandsControllerProvider.notifier)
-          .selectDemanda(demandaId);
-    }
+          .mostrarDemanda(demandaId),
+    );
     context.go(AppRoutes.map);
   }
 

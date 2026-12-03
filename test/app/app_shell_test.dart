@@ -273,10 +273,10 @@ void main() {
       );
       addTearDown(location.fechar);
       await _pump(tester, location: location);
-      // O cartão rola quando a faixa livre é curta: leva o botão à vista.
-      await tester.ensureVisible(find.text('Agora não'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Agora não'));
+      // "Agora não" agora é da m12; aqui a recusa vem direto do controller.
+      ProviderScope.containerOf(tester.element(find.byType(MapPage)))
+          .read(mapOriginControllerProvider.notifier)
+          .recusar();
       await tester.pumpAndSettle();
       expect(location.ouvintesAtivos, 0);
 
@@ -417,7 +417,8 @@ void main() {
     });
 
     testWidgets(
-      'flag presa: "Tentar de novo" com o mapa à vista limpa a flag e '
+      'flag presa: "Usar minha localização" (indisponível) na m13 limpa a '
+      'flag e '
       'volta a ler (L2)',
       (WidgetTester tester) async {
         final location = FakeLocationService(
@@ -432,7 +433,7 @@ void main() {
         origem.suspenderParaRegistro();
         expect(origem.emRegistro, isTrue);
 
-        final tentar = find.text('Tentar de novo');
+        final tentar = find.text('Usar minha localização');
         await tester.ensureVisible(tentar);
         await tester.pumpAndSettle();
         await tester.tap(tentar);

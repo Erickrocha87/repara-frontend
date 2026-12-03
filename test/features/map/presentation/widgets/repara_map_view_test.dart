@@ -7,9 +7,11 @@ import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/domain/agrupamento.dart';
+import 'package:repara/features/map/domain/resumo_de_grupo.dart';
 import 'package:repara/features/map/presentation/latlng.dart';
 import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
 import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
+import 'package:repara/features/map/presentation/widgets/fan_overlay.dart';
 import 'package:repara/features/map/presentation/widgets/repara_map_view.dart';
 import 'package:repara/features/map/presentation/widgets/user_location_puck.dart';
 
@@ -58,6 +60,8 @@ class _Harness {
     Coordenada origem, {
     EdgeInsets? ocupado,
     double? baseCoberta,
+    List<DemandaProxima>? demandas,
+    String? selectedId,
   })
   construir;
   int centralizar = 0;
@@ -66,6 +70,7 @@ class _Harness {
   final List<int> pontosAgrupados = [];
   final List<String> toques = [];
   final List<({List<String> ids, bool zoomMaximo})> clusters = [];
+  final List<List<String>?> leques = [];
 }
 
 Future<_Harness> _pump(
@@ -91,12 +96,18 @@ Future<_Harness> _pump(
   final harness = _Harness(controller);
   final tileSource = fonte ?? fakeTileSource();
   final ocupadoInicial = ocupado;
+  final demandasIniciais = demandas;
+  final selecionadaInicial = selectedId;
   Widget app(
     Coordenada origemAtual, {
     EdgeInsets? ocupado,
     double? baseCoberta,
+    List<DemandaProxima>? demandas,
+    String? selectedId,
   }) {
     final faixa = ocupado ?? ocupadoInicial;
+    final demandasAtuais = demandas ?? demandasIniciais;
+    final selecionada = selectedId ?? selecionadaInicial;
     return MaterialApp(
       theme: ThemeData.light(),
       home: Scaffold(
@@ -106,8 +117,8 @@ Future<_Harness> _pump(
               child: ReparaMapView(
                 tileSource: tileSource,
                 origem: origemAtual,
-                demandas: demandas,
-                selectedId: selectedId,
+                demandas: demandasAtuais,
+                selectedId: selecionada,
                 ultimaLeitura: ultimaLeitura,
                 precisaoMetros: precisao,
                 ocupado: faixa,
@@ -116,6 +127,7 @@ Future<_Harness> _pump(
                 onDemandTap: harness.toques.add,
                 onClusterTap: (ids, {required zoomMaximo}) =>
                     harness.clusters.add((ids: ids, zoomMaximo: zoomMaximo)),
+                onLequeMudou: harness.leques.add,
                 agrupador: (pontos, {config = const ConfigAgrupamento()}) {
                   harness.agrupamentos++;
                   harness.pontosAgrupados.add(pontos.length);
@@ -524,19 +536,29 @@ void main() {
       }
     });
 
-    testWidgets('cluster tem semântica "N demandas nesta região. Aproximar"', (
-      tester,
-    ) async {
+    testWidgets('cluster tem semântica "N demandas nesta região: <categorias>. '
+        'Aproximar"', (tester) async {
       final handle = tester.ensureSemantics();
       await _pump(tester, demandas: _tresDemandas());
       await _afastar(tester);
 
-      final n = tester
+      final cluster = tester
           .widgetList<ClusterMarker>(find.byType(ClusterMarker))
-          .first
-          .count;
+          .first;
+      final n = cluster.count;
+      final categoria = kFixturesDemandas.first.categoria;
+      expect(cluster.segmentos, [
+        ParcelaDeCategoria(
+          codigo: categoria.codigo,
+          nome: categoria.nome,
+          quantidade: n,
+        ),
+      ]);
       expect(
-        find.bySemanticsLabel('$n demandas nesta região. Aproximar'),
+        find.bySemanticsLabel(
+          '$n demandas nesta região: ${categoria.nome.toLowerCase()}. '
+          'Aproximar',
+        ),
         findsOneWidget,
       );
       handle.dispose();
@@ -639,9 +661,13 @@ void main() {
       }
     });
 
-    testWidgets('membros que não se separam: avisa a página e não move a '
-        'câmera', (tester) async {
-      final h = await _pump(tester, demandas: [_demanda('x'), _demanda('y')]);
+    testWidgets('mais de 8 membros que não se separam: avisa a página '
+        '(zoomMaximo) e não move a câmera nem abre o leque', (tester) async {
+      final ids = [for (var i = 1; i <= 9; i++) 'm$i'];
+      final h = await _pump(
+        tester,
+        demandas: [for (final id in ids) _demanda(id)],
+      );
       final antes = h.controller.camera;
       expect(find.byType(ClusterMarker), findsOneWidget);
 
@@ -650,7 +676,47 @@ void main() {
 
       expect(h.clusters, hasLength(1));
       expect(h.clusters.single.zoomMaximo, isTrue);
-      expect(h.clusters.single.ids, ['x', 'y']);
+      expect(h.clusters.single.ids, ids);
+      expect(h.leques, isEmpty);
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(h.controller.camera.zoom, antes.zoom);
+      expect(h.controller.camera.center, antes.center);
+    });
+
+    testWidgets('exatamente 8 membros que não se separam: abre o leque com '
+        'os 8, sem avisar onClusterTap', (tester) async {
+      final ids = [for (var i = 1; i <= 8; i++) 'm$i'];
+      final h = await _pump(
+        tester,
+        demandas: [for (final id in ids) _demanda(id)],
+      );
+      final antes = h.controller.camera;
+      expect(find.byType(ClusterMarker), findsOneWidget);
+
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+
+      expect(h.clusters, isEmpty);
+      expect(h.leques.single, hasLength(8));
+      expect(h.leques.single, ids);
+      expect(find.byType(FanOverlay), findsOneWidget);
+      expect(h.controller.camera.zoom, antes.zoom);
+      expect(h.controller.camera.center, antes.center);
+    });
+
+    testWidgets('até 8 membros que não se separam: abre o leque, sem avisar '
+        'onClusterTap e sem mover a câmera', (tester) async {
+      final h = await _pump(tester, demandas: [_demanda('x'), _demanda('y')]);
+      final antes = h.controller.camera;
+
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+
+      expect(h.clusters, isEmpty);
+      expect(h.leques, [
+        ['x', 'y'],
+      ]);
+      expect(find.byType(FanOverlay), findsOneWidget);
       expect(h.controller.camera.zoom, antes.zoom);
       expect(h.controller.camera.center, antes.center);
     });
@@ -680,7 +746,7 @@ void main() {
       expect(h.controller.camera.zoom, lessThan(zoomAntes + 1));
     });
 
-    testWidgets('já no zoom 19 com pinos quase juntos: zoomMaximo', (
+    testWidgets('já no zoom 19 com pinos quase juntos: abre o leque', (
       tester,
     ) async {
       final h = await _pump(
@@ -696,7 +762,8 @@ void main() {
       await tester.tap(find.byType(ClusterMarker));
       await tester.pumpAndSettle();
 
-      expect(h.clusters.single.zoomMaximo, isTrue);
+      expect(h.clusters, isEmpty);
+      expect(h.leques.single, ['x', 'y']);
       expect(h.controller.camera.zoom, 19);
     });
 
@@ -734,6 +801,183 @@ void main() {
 
       expect(meio, lessThan(h.controller.camera.zoom));
       expect(meio, greaterThanOrEqualTo(zoomAntes));
+    });
+  });
+
+  group('leque (AC-13 a AC-17)', () {
+    List<DemandaProxima> noMesmoPonto(int n) => [
+      for (var i = 1; i <= n; i++) _demanda('p$i'),
+    ];
+
+    /// Faixa como a da página com o mapa livre: chips no topo e CTA na base.
+    const faixaDaPagina = EdgeInsets.only(top: 110, bottom: 80);
+
+    Future<_Harness> abrir(WidgetTester tester, {int n = 3}) async {
+      final h = await _pump(
+        tester,
+        demandas: noMesmoPonto(n),
+        ocupado: faixaDaPagina,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+      expect(find.byType(FanOverlay), findsOneWidget);
+      return h;
+    }
+
+    void expectFechado(_Harness h) {
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(find.byKey(ReparaMapView.lequeVeuKey), findsNothing);
+      expect(h.leques.last, isNull);
+      expect(find.byTooltip(ReparaMapView.rotuloAproximar), findsOneWidget);
+    }
+
+    testWidgets('cluster inseparável tem rótulo "no mesmo ponto ... Abrir"', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, demandas: noMesmoPonto(2));
+      await tester.pumpAndSettle();
+
+      final cluster = tester.widget<ClusterMarker>(find.byType(ClusterMarker));
+      expect(cluster.abreLeque, isTrue);
+      final nome = kFixturesDemandas.first.categoria.nome.toLowerCase();
+      expect(
+        find.bySemanticsLabel('2 demandas no mesmo ponto: $nome. Abrir'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('8 pílulas cabem em 360 dp sem sobreposição; atribuição '
+        'visível e livre', (tester) async {
+      await abrir(tester, n: 8);
+
+      final botao = tester.getRect(find.byKey(FanOverlay.fecharKey));
+      final pilulas = [
+        for (var i = 1; i <= 8; i++)
+          tester.getRect(find.byKey(FanOverlay.pilulaKey('p$i'))),
+      ];
+      final atribuicao = tester.getRect(find.text(kOsmAttribution));
+      for (var i = 0; i < pilulas.length; i++) {
+        final p = pilulas[i];
+        expect(p.left, greaterThanOrEqualTo(0), reason: 'p${i + 1}');
+        expect(p.right, lessThanOrEqualTo(360), reason: 'p${i + 1}');
+        expect(p.overlaps(botao), isFalse, reason: 'p${i + 1} x botão');
+        expect(p.overlaps(atribuicao), isFalse, reason: 'p${i + 1} x atrib.');
+        for (var j = i + 1; j < pilulas.length; j++) {
+          expect(p.overlaps(pilulas[j]), isFalse, reason: '$i x $j');
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('pílula: fecha o leque e chama onDemandTap', (tester) async {
+      final h = await abrir(tester);
+
+      await tester.tap(find.byKey(FanOverlay.pilulaKey('p2')));
+      await tester.pumpAndSettle();
+
+      expect(h.toques, ['p2']);
+      expectFechado(h);
+    });
+
+    testWidgets('botão central fecha', (tester) async {
+      final h = await abrir(tester);
+
+      await tester.tap(find.byKey(FanOverlay.fecharKey));
+      await tester.pumpAndSettle();
+
+      expectFechado(h);
+      expect(h.toques, isEmpty);
+    });
+
+    testWidgets('toque no véu fecha e o arrasto segue para o mapa', (
+      tester,
+    ) async {
+      final h = await abrir(tester);
+      final antes = h.controller.camera.center;
+
+      await tester.dragFrom(const Offset(20, 150), const Offset(40, 40));
+      await tester.pumpAndSettle();
+
+      expectFechado(h);
+      expect(h.controller.camera.center, isNot(antes));
+    });
+
+    testWidgets('ReparaMapController.fecharLeque fecha', (tester) async {
+      final h = await abrir(tester);
+
+      h.controller.fecharLeque();
+      await tester.pumpAndSettle();
+
+      expectFechado(h);
+    });
+
+    testWidgets('mover a câmera pelo controle fecha', (tester) async {
+      final h = await abrir(tester);
+
+      h.controller.centralizarEm(
+        const Coordenada(latitude: -30.03, longitude: -51.23),
+      );
+      await tester.pumpAndSettle();
+
+      expectFechado(h);
+    });
+
+    testWidgets('demandas novas sem um membro fecham; com todos não', (
+      tester,
+    ) async {
+      final h = await abrir(tester);
+
+      await tester.pumpWidget(
+        h.construir(_origem, demandas: [...noMesmoPonto(3)]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FanOverlay), findsOneWidget);
+
+      await tester.pumpWidget(h.construir(_origem, demandas: noMesmoPonto(2)));
+      await tester.pumpAndSettle();
+      expectFechado(h);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('uma seleção fecha', (tester) async {
+      final h = await abrir(tester);
+
+      await tester.pumpWidget(h.construir(_origem, selectedId: 'p1'));
+      await tester.pumpAndSettle();
+
+      expectFechado(h);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('aba oculta (TickerMode desligado) fecha', (tester) async {
+      final h = await abrir(tester);
+
+      await tester.pumpWidget(
+        TickerMode(enabled: false, child: h.construir(_origem)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(h.leques.last, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('mudar `ocupado` (reenquadrar) não fecha', (tester) async {
+      final h = await abrir(tester);
+
+      await tester.pumpWidget(
+        h.construir(
+          _origem,
+          ocupado: faixaDaPagina.copyWith(bottom: faixaDaPagina.bottom + 40),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FanOverlay), findsOneWidget);
+      expect(h.leques.last, isNotNull);
     });
   });
 

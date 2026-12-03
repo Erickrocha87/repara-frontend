@@ -47,3 +47,19 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Dev only: after a debug/profile build, forward port 8090 of the connected
+// device (physical or emulator) to port 8090 of this PC, so the app reaches the
+// local backend at http://localhost:8090 (docs/DEVICE_CHECKLIST.md, 11c). The
+// forward is lost whenever adb restarts or the cable is reconnected; running it
+// on every build re-creates it. Failures (no device, several devices, CI) are
+// ignored and never break the build. Release builds do not run it.
+val adbReverseBackend = tasks.register<Exec>("adbReverseBackend") {
+    description = "adb reverse tcp:8090 tcp:8090 (local backend, dev only)"
+    executable = androidComponents.sdkComponents.adb.get().asFile.absolutePath
+    args("reverse", "tcp:8090", "tcp:8090")
+    isIgnoreExitValue = true
+}
+
+tasks.matching { it.name == "assembleDebug" || it.name == "assembleProfile" }
+    .configureEach { finalizedBy(adbReverseBackend) }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:repara/features/report/data/geolocator_gateway.dart';
@@ -100,6 +101,48 @@ void main() {
       );
 
       expect(traduzida.toString(), isNot(contains('segredo-interno')));
+    });
+  });
+
+  group('verificarPermissao', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const canal = MethodChannel('flutter.baseflow.com/geolocator');
+    final mensageiro =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    tearDown(() => mensageiro.setMockMethodCallHandler(canal, null));
+
+    test('traduz a resposta do plugin', () async {
+      mensageiro.setMockMethodCallHandler(canal, (chamada) async {
+        if (chamada.method == 'checkPermission') {
+          return LocationPermission.whileInUse.index;
+        }
+        return null;
+      });
+
+      expect(
+        await const PluginGeolocatorGateway().verificarPermissao(),
+        PermissaoLocalizacao.concedida,
+      );
+    });
+
+    test('erro do plugin vira LocalizacaoGatewayException', () async {
+      mensageiro.setMockMethodCallHandler(canal, (chamada) async {
+        throw PlatformException(code: 'ERRO', message: 'segredo-interno');
+      });
+
+      await expectLater(
+        const PluginGeolocatorGateway().verificarPermissao(),
+        throwsA(
+          isA<LocalizacaoGatewayException>()
+              .having((e) => e.falha, 'falha', FalhaLocalizacao.indisponivel)
+              .having(
+                (e) => e.toString(),
+                'toString',
+                isNot(contains('segredo-interno')),
+              ),
+        ),
+      );
     });
   });
 }

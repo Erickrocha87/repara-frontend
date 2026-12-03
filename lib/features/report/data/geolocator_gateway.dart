@@ -75,8 +75,14 @@ final class PluginGeolocatorGateway implements GeolocatorGateway {
   Future<bool> servicoLigado() => Geolocator.isLocationServiceEnabled();
 
   @override
-  Future<PermissaoLocalizacao> verificarPermissao() async =>
-      traduzirPermissao(await Geolocator.checkPermission());
+  Future<PermissaoLocalizacao> verificarPermissao() async {
+    try {
+      return traduzirPermissao(await Geolocator.checkPermission());
+    } on Object catch (erro) {
+      // Como em `pedirPermissao`: o erro do plugin não vaza.
+      throw traduzirErroDeLocalizacao(erro);
+    }
+  }
 
   @override
   Future<PermissaoLocalizacao> pedirPermissao() async {

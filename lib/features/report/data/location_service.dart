@@ -1,4 +1,11 @@
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
+import 'package:repara/features/report/data/geolocator_gateway.dart'
+    show PermissaoLocalizacao;
+
+// Mesmo enum do gateway (concedida, negada, negadaPermanente), exposto junto
+// com o serviço para quem consulta ou pede a permissão.
+export 'package:repara/features/report/data/geolocator_gateway.dart'
+    show PermissaoLocalizacao;
 
 /// Estado da obtenção de localização do aparelho.
 ///
@@ -94,6 +101,17 @@ abstract interface class LocationService {
   /// [LocationPermissaoNegadaPermanente]); com permissão já concedida segue
   /// normalmente.
   Stream<LocationState> observar({bool pedirPermissao = true});
+
+  /// Consulta a permissão "durante o uso" sem abrir o diálogo do sistema.
+  ///
+  /// Falhas do plugin chegam como `LocalizacaoGatewayException`.
+  Future<PermissaoLocalizacao> permissao();
+
+  /// Abre o diálogo de permissão do sistema (único ponto que o faz, além da
+  /// leitura de [observar] com `pedirPermissao` true) e devolve o resultado.
+  ///
+  /// Falhas do plugin chegam como `LocalizacaoGatewayException`.
+  Future<PermissaoLocalizacao> pedirPermissao();
 
   /// Abre as configurações do sistema (permissão ou serviço de localização).
   Future<void> abrirConfiguracoes();

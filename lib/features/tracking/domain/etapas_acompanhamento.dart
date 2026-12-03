@@ -86,13 +86,18 @@ int _nivel(TipoEtapa etapa) => switch (etapa) {
 /// - As datas vêm de [linhaDoTempo]: Recebido usa o evento `RECEBIDA` (ou
 ///   [criadoEm]); Demanda aberta usa o evento `ABERTA` e, sem ele, fica sem
 ///   data (nunca cai em [atualizadoEm], que não é a data de abertura); Em
-///   andamento e a etapa final usam o próprio evento. Eventos de demanda
-///   anteriores ao `RECEBIDA` não viram etapa nem data. [atualizadoEm] não é
-///   usado hoje e é mantido só pela assinatura.
+///   andamento e a etapa final usam o evento mais recente do ciclo atual (ver
+///   abaixo). Eventos de demanda anteriores ao `RECEBIDA` não viram etapa nem
+///   data. [atualizadoEm] não é usado hoje e é mantido só pela assinatura.
+/// - Reabertura: o painel pode reabrir uma demanda `RESOLVIDA`/`REJEITADA`, e
+///   a linha do tempo repete status sem marcar a reabertura
+///   (`docs/API_CONTRACT.md`). O ciclo atual são os eventos depois do último
+///   encerramento seguido de um evento `ABERTA`/`EM_ANDAMENTO`; um
+///   encerramento anterior nunca vira a data da etapa final.
 /// - Eventos desconhecidos e datas nulas são tolerados (datas nulas ficam por
 ///   último na ordenação).
-/// - Uma demanda rejeitada que nunca esteve em andamento não mostra a etapa
-///   "Em andamento".
+/// - Uma demanda rejeitada que não esteve em andamento no ciclo atual não
+///   mostra a etapa "Em andamento".
 List<PassoAcompanhamento> derivarPassos({
   required StatusOcorrencia statusOcorrencia,
   required StatusDemanda? statusDemanda,
@@ -117,9 +122,22 @@ List<PassoAcompanhamento> derivarPassos({
     return null;
   }
 
+  final ciclo = _cicloAtual([
+    for (final e in eventos)
+      if (e.em case final em? when !em.isBefore(inicio)) e,
+  ]);
+
+  DateTime? ultimaNoCiclo(TipoEventoLinhaDoTempo tipo) {
+    for (final e in ciclo.reversed) {
+      if (e.tipo == tipo) return e.em;
+    }
+    return null;
+  }
+
   final somado = statusOcorrencia == StatusOcorrencia.associada;
   final rejeitada = atual == TipoEtapa.rejeitada;
-  final teveAndamento = dataDe(TipoEventoLinhaDoTempo.emAndamento) != null;
+  final teveAndamento =
+      ultimaNoCiclo(TipoEventoLinhaDoTempo.emAndamento) != null;
 
   final slots = <({TipoEtapa tipo, int nivel, DateTime? Function() data})>[
     (tipo: TipoEtapa.recebido, nivel: 1, data: () => inicio),
@@ -135,12 +153,12 @@ List<PassoAcompanhamento> derivarPassos({
       (
         tipo: TipoEtapa.emAndamento,
         nivel: 4,
-        data: () => dataDe(TipoEventoLinhaDoTempo.emAndamento),
+        data: () => ultimaNoCiclo(TipoEventoLinhaDoTempo.emAndamento),
       ),
     (
       tipo: rejeitada ? TipoEtapa.rejeitada : TipoEtapa.resolvida,
       nivel: 5,
-      data: () => dataDe(
+      data: () => ultimaNoCiclo(
         rejeitada
             ? TipoEventoLinhaDoTempo.rejeitada
             : TipoEventoLinhaDoTempo.resolvida,
@@ -157,6 +175,31 @@ List<PassoAcompanhamento> derivarPassos({
         data: s.nivel <= nivelAtual ? s.data() : null,
       ),
   ]);
+}
+
+bool _encerramento(TipoEventoLinhaDoTempo tipo) =>
+    tipo == TipoEventoLinhaDoTempo.resolvida ||
+    tipo == TipoEventoLinhaDoTempo.rejeitada;
+
+bool _reabertura(TipoEventoLinhaDoTempo tipo) =>
+    tipo == TipoEventoLinhaDoTempo.aberta ||
+    tipo == TipoEventoLinhaDoTempo.emAndamento;
+
+/// Recebe eventos já ordenados, com data e a partir do `RECEBIDA`. Devolve os
+/// eventos depois do último encerramento que tem um evento `ABERTA` ou
+/// `EM_ANDAMENTO` depois dele; sem isso, todos.
+List<EventoLinhaDoTempo> _cicloAtual(List<EventoLinhaDoTempo> eventos) {
+  var inicioDoCiclo = 0;
+  var reabriuDepois = false;
+  for (var i = eventos.length - 1; i >= 0; i--) {
+    final tipo = eventos[i].tipo;
+    if (_encerramento(tipo) && reabriuDepois) {
+      inicioDoCiclo = i + 1;
+      break;
+    }
+    if (_reabertura(tipo)) reabriuDepois = true;
+  }
+  return eventos.sublist(inicioDoCiclo);
 }
 
 DateTime? _primeiraData(

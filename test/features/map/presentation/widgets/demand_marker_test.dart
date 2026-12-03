@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/features/map/domain/agrupamento.dart';
+import 'package:repara/features/map/domain/resumo_de_grupo.dart';
 import 'package:repara/features/map/presentation/widgets/category_icon.dart';
 import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
 import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
@@ -223,8 +224,15 @@ void main() {
       }
     });
 
-    testWidgets('ink circle with white count', (tester) async {
-      await _pump(tester, ClusterMarker(count: 12, onTap: () {}));
+    testWidgets('white disc with ink count and category ring', (tester) async {
+      const segmentos = [
+        ParcelaDeCategoria(codigo: 'BURACO', nome: 'Buraco', quantidade: 3),
+        ParcelaDeCategoria(codigo: 'ESGOTO', nome: 'Esgoto', quantidade: 1),
+      ];
+      await _pump(
+        tester,
+        ClusterMarker(count: 12, segmentos: segmentos, onTap: () {}),
+      );
       final deco =
           tester
                   .widget<Container>(
@@ -232,20 +240,105 @@ void main() {
                   )
                   .decoration!
               as BoxDecoration;
-      expect(deco.color, ReparaColors.ink);
+      expect(deco.color, ReparaColors.surface);
       expect(deco.shape, BoxShape.circle);
       final text = tester.widget<Text>(find.text('12'));
-      expect(text.style!.color, Colors.white);
+      expect(text.style!.color, ReparaColors.ink);
+      expect(text.style!.fontWeight, FontWeight.w800);
+      final painter =
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('cluster-marker-ring')),
+                  )
+                  .painter!
+              as ClusterRingPainter;
+      expect(painter.arcos, arcosDoAnel(segmentos));
     });
 
-    testWidgets('semantics announce count and action', (tester) async {
-      final handle = tester.ensureSemantics();
-      await _pump(tester, ClusterMarker(count: 5, onTap: () {}));
+    testWidgets('ring paints one arc per category in its colour', (
+      tester,
+    ) async {
+      const segmentos = [
+        ParcelaDeCategoria(codigo: 'BURACO', nome: 'Buraco', quantidade: 2),
+        ParcelaDeCategoria(codigo: 'DEJETO', nome: 'Dejeto', quantidade: 1),
+      ];
+      await _pump(
+        tester,
+        ClusterMarker(count: 3, segmentos: segmentos, onTap: () {}),
+      );
+      final ring = find.byKey(const ValueKey('cluster-marker-ring'));
       expect(
-        find.bySemanticsLabel('5 demandas nesta região. Aproximar'),
+        ring,
+        paints
+          ..arc(color: categoriaEstilo('BURACO').fg, strokeWidth: 5)
+          ..arc(color: categoriaEstilo('DEJETO').fg, strokeWidth: 5),
+      );
+    });
+
+    testWidgets('without segments the ring is a full brand circle', (
+      tester,
+    ) async {
+      await _pump(tester, ClusterMarker(count: 3, onTap: () {}));
+      expect(
+        find.byKey(const ValueKey('cluster-marker-ring')),
+        paints..circle(color: ReparaColors.brandPrimary, strokeWidth: 5),
+      );
+    });
+
+    testWidgets('semantics announce count, categories and action', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        ClusterMarker(
+          count: 5,
+          segmentos: const [
+            ParcelaDeCategoria(codigo: 'BURACO', nome: 'Buraco', quantidade: 3),
+            ParcelaDeCategoria(codigo: 'ESGOTO', nome: 'Esgoto', quantidade: 2),
+          ],
+          onTap: () {},
+        ),
+      );
+      expect(
+        find.bySemanticsLabel(
+          '5 demandas nesta região: buraco e esgoto. Aproximar',
+        ),
         findsOneWidget,
       );
       handle.dispose();
+    });
+
+    group('semanticLabelFor', () {
+      ParcelaDeCategoria p(String codigo, String nome) =>
+          ParcelaDeCategoria(codigo: codigo, nome: nome, quantidade: 1);
+
+      test('no categories', () {
+        expect(
+          ClusterMarker.semanticLabelFor(5, const []),
+          '5 demandas nesta região. Aproximar',
+        );
+      });
+
+      test('one category', () {
+        expect(
+          ClusterMarker.semanticLabelFor(2, [p('BURACO', 'Buraco')]),
+          '2 demandas nesta região: buraco. Aproximar',
+        );
+      });
+
+      test('several categories, fan variant, accents lowercased', () {
+        expect(
+          ClusterMarker.semanticLabelFor(4, [
+            p('BURACO', 'Buraco'),
+            p('POSTE_CAIDO', 'Poste Caído'),
+            p('ESGOTO', 'Esgoto'),
+            p('DEJETO', 'Dejeto'),
+          ], abreLeque: true),
+          '4 demandas no mesmo ponto: buraco, poste caído, esgoto e dejeto. '
+          'Abrir',
+        );
+      });
     });
 
     for (final scale in [1.3, 2.0]) {

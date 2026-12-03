@@ -4,45 +4,33 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/features/map/application/map_origin_state.dart';
 
-/// Rótulo e texto de cada motivo de o mapa estar na região de demonstração
-/// (AC-8, AC-9) e dos demais cartões flutuantes do mapa. Textos em pt-BR, sem
+/// Textos da tela "Sem localização" (m13, AC-6) e dos cartões flutuantes do
+/// mapa. Textos em pt-BR, sem
 /// coordenadas.
 abstract final class MapLocationTexts {
-  /// Mensagem do cartão para [motivo]; `null` quando não há mensagem (o
-  /// usuário disse "Agora não": o cartão só avisa a região e oferece
-  /// [usarMinhaLocalizacao]).
-  static String? mensagem(MapMotivoDemonstracao motivo) => switch (motivo) {
-    MapMotivoDemonstracao.permissaoNegada =>
-      'Permita a localização para ver o mapa onde você está; só enquanto o '
-          'app está aberto',
-    MapMotivoDemonstracao.permissaoNegadaPermanente =>
-      'A permissão de localização está bloqueada. Abra as configurações para '
-          'permitir e ver o mapa onde você está',
-    MapMotivoDemonstracao.servicoDesligado =>
+  /// Linha curta que explica o [motivo] na tela "Sem localização" (m13);
+  /// `null` quando o motivo não precisa de explicação (recusou, negada,
+  /// negada permanente: a ajuda sobre Configurações já cobre).
+  static String? mensagem(MapMotivoSemLocalizacao motivo) => switch (motivo) {
+    MapMotivoSemLocalizacao.servicoDesligado =>
       'A localização do aparelho está desligada. Ative-a para ver o mapa onde '
-          'você está',
-    MapMotivoDemonstracao.indisponivel =>
-      'Não foi possível obter sua localização agora',
-    MapMotivoDemonstracao.usuarioRecusou => null,
+          'você está.',
+    MapMotivoSemLocalizacao.indisponivel =>
+      'Não foi possível obter sua localização agora.',
+    MapMotivoSemLocalizacao.permissaoNegada ||
+    MapMotivoSemLocalizacao.permissaoNegadaPermanente ||
+    MapMotivoSemLocalizacao.usuarioRecusou => null,
   };
 
-  /// Texto da ação principal do cartão para [motivo].
-  static String acao(MapMotivoDemonstracao motivo) => switch (motivo) {
-    MapMotivoDemonstracao.permissaoNegada => permitir,
-    MapMotivoDemonstracao.usuarioRecusou => usarMinhaLocalizacao,
-    MapMotivoDemonstracao.permissaoNegadaPermanente => abrirConfiguracoes,
-    MapMotivoDemonstracao.servicoDesligado => ativarLocalizacao,
-    MapMotivoDemonstracao.indisponivel => tentarDeNovo,
-  };
-
-  static const String regiaoDemonstracao =
-      'Região de demonstração · Porto Alegre';
+  /// Título do estado "Sem localização" (m13).
+  static const String semLocalizacaoTitulo = 'Onde você quer ver os problemas?';
+  static const String semLocalizacaoTexto =
+      'Digite um endereço ou bairro para abrir o mapa nesse lugar.';
+  static const String campoEndereco = 'Endereço ou bairro';
+  static const String ajudaConfiguracoes =
+      'Se você bloqueou antes, ative em Configurações › Apps › Repara › '
+      'Localização.';
   static const String usarMinhaLocalizacao = 'Usar minha localização';
-  static const String permitir = 'Permitir localização';
-  static const String agoraNao = 'Agora não';
-  static const String abrirConfiguracoes = 'Abrir configurações';
-  static const String ativarLocalizacao = 'Ativar localização';
-  static const String tentarDeNovo = 'Tentar de novo';
   static const String tentando = 'Tentando…';
   static const String aguardando = 'Obtendo sua localização…';
 
@@ -95,26 +83,14 @@ class _AcaoDoCartao extends StatelessWidget {
     super.key,
     required this.rotulo,
     required this.onPressed,
-    this.principal = true,
   });
 
   final String rotulo;
   final VoidCallback? onPressed;
-  final bool principal;
 
   @override
   Widget build(BuildContext context) {
     const minimo = Size(ReparaSizes.minTouchTarget, ReparaSizes.minTouchTarget);
-    if (!principal) {
-      return TextButton(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          minimumSize: minimo,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Text(rotulo),
-      );
-    }
     return FilledButton(
       onPressed: onPressed,
       style: FilledButton.styleFrom(
@@ -176,90 +152,6 @@ class MapMessageCard extends StatelessWidget {
             const SizedBox(height: ReparaSpacing.xs),
             _AcaoDoCartao(key: acaoKey, rotulo: rotuloAcao, onPressed: onAcao),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Cartão sobre o mapa de demonstração com o motivo e as ações do estado
-/// (AC-8, AC-9): "Permitir localização" + "Agora não" (permissão negada),
-/// "Abrir configurações", "Ativar localização" ou "Tentar de novo". Quem disse
-/// "Agora não" vê só o aviso da região e "Usar minha localização".
-///
-/// Todo botão tem pelo menos 48 dp. Quem o posiciona o põe numa área rolável
-/// (tela curta, texto grande).
-class MapLocationCard extends StatelessWidget {
-  const MapLocationCard({
-    super.key,
-    required this.motivo,
-    required this.tentando,
-    required this.onAcaoPrincipal,
-    required this.onAgoraNao,
-  });
-
-  static const permitirKey = ValueKey('map-location-card-action');
-  static const agoraNaoKey = ValueKey('map-location-card-dismiss');
-
-  final MapMotivoDemonstracao motivo;
-
-  /// "Tentar de novo" em andamento (feedback local): botão desabilitado.
-  final bool tentando;
-
-  /// Ação principal do [motivo].
-  final VoidCallback onAcaoPrincipal;
-
-  /// "Agora não" (só com permissão negada, ainda não permanente).
-  final VoidCallback onAgoraNao;
-
-  @override
-  Widget build(BuildContext context) {
-    final mensagem = MapLocationTexts.mensagem(motivo);
-    final mostraAgoraNao = motivo == MapMotivoDemonstracao.permissaoNegada;
-    final emTentativa =
-        tentando && motivo == MapMotivoDemonstracao.indisponivel;
-
-    return MapFloatingCard(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            MapLocationTexts.regiaoDemonstracao,
-            style: ReparaTypography.labelLarge.copyWith(
-              color: ReparaColors.ink,
-            ),
-          ),
-          if (mensagem != null) ...[
-            const SizedBox(height: ReparaSpacing.xxs),
-            Text(
-              mensagem,
-              style: ReparaTypography.bodySmall.copyWith(
-                color: ReparaColors.inkMuted,
-              ),
-            ),
-          ],
-          const SizedBox(height: ReparaSpacing.xs),
-          Wrap(
-            spacing: ReparaSpacing.xs,
-            runSpacing: ReparaSpacing.xxs,
-            children: [
-              _AcaoDoCartao(
-                key: permitirKey,
-                onPressed: emTentativa ? null : onAcaoPrincipal,
-                rotulo: emTentativa
-                    ? MapLocationTexts.tentando
-                    : MapLocationTexts.acao(motivo),
-              ),
-              if (mostraAgoraNao)
-                _AcaoDoCartao(
-                  key: agoraNaoKey,
-                  onPressed: onAgoraNao,
-                  rotulo: MapLocationTexts.agoraNao,
-                  principal: false,
-                ),
-            ],
-          ),
         ],
       ),
     );

@@ -21,7 +21,6 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/core/formatting/data_hora.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
-import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
@@ -43,7 +42,9 @@ import 'package:repara/features/map/presentation/widgets/category_filter_chips.d
 import 'package:repara/features/map/presentation/widgets/cluster_marker.dart';
 import 'package:repara/features/map/presentation/widgets/demand_marker.dart';
 import 'package:repara/features/map/presentation/widgets/demand_sheet.dart';
+import 'package:repara/features/map/presentation/widgets/fan_overlay.dart';
 import 'package:repara/features/map/presentation/widgets/map_location_states.dart';
+import 'package:repara/features/map/presentation/widgets/map_no_location_view.dart';
 import 'package:repara/features/map/presentation/widgets/repara_map_view.dart';
 import 'package:repara/features/report/application/report_draft_state.dart';
 import 'package:repara/features/report/application/report_providers.dart';
@@ -272,8 +273,6 @@ void main() {
     final estados = <String, LocationState?>{
       'aguardando': null,
       'usuário': kLeituraDeTeste,
-      'permissão negada': const LocationPermissaoNegada(),
-      'indisponível': const LocationIndisponivel(),
     };
     for (final estado in estados.entries) {
       testWidgets('chips visíveis: ${estado.key}', (tester) async {
@@ -499,7 +498,7 @@ void main() {
       expect(env.tilesPedidos(), 0);
       expect(find.byType(DemandMarker), findsNothing);
       expect(repository.centros, isEmpty);
-      expect(find.text(MapLocationTexts.regiaoDemonstracao), findsNothing);
+      expect(find.text(MapLocationTexts.semLocalizacaoTitulo), findsNothing);
       expect(find.byKey(MapPage.registerCtaKey), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -509,7 +508,7 @@ void main() {
       final env = await _pumpMap(tester);
 
       expect(find.text(MapLocationTexts.aguardando), findsNothing);
-      expect(find.text(MapLocationTexts.regiaoDemonstracao), findsNothing);
+      expect(find.text(MapLocationTexts.semLocalizacaoTitulo), findsNothing);
       expect(env.tilesPedidos(), greaterThan(0));
       expect(_camera(tester).zoom, ReparaMapView.zoomInicial);
 
@@ -529,33 +528,38 @@ void main() {
       expect(env.location.temOuvinte, isFalse);
     });
 
-    testWidgets('permissão negada: região de demonstração, motivo, ações de '
-        '48 dp e permissão só pelo toque (AC-8, AC-10)', (tester) async {
+    testWidgets('permissão negada: m13 no lugar do mapa, sem tiles, chips nem '
+        'CTA; "Usar minha localização" de 48 dp pede a permissão só no toque '
+        '(AC-6)', (tester) async {
       final env = await _pumpMap(
         tester,
         leitura: const LocationPermissaoNegada(),
       );
 
-      expect(find.byType(ReparaMapView), findsOneWidget);
-      expect(find.text(MapLocationTexts.regiaoDemonstracao), findsOneWidget);
-      expect(
-        find.text(
-          MapLocationTexts.mensagem(MapMotivoDemonstracao.permissaoNegada)!,
-        ),
-        findsOneWidget,
+      expect(find.byType(MapNoLocationView), findsOneWidget);
+      expect(find.byType(ReparaMapView), findsNothing);
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(env.tilesPedidos(), 0);
+      expect(find.byType(CategoryFilterChips), findsNothing);
+      expect(find.byKey(MapPage.registerCtaKey), findsNothing);
+      expect(find.textContaining('demonstração'), findsNothing);
+      expect(find.text(MapLocationTexts.semLocalizacaoTitulo), findsOneWidget);
+      expect(find.text(MapLocationTexts.semLocalizacaoTexto), findsOneWidget);
+      expect(find.text(MapLocationTexts.ajudaConfiguracoes), findsOneWidget);
+      _expectAlvoMinimo(
+        tester,
+        find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey),
       );
-      _expectAlvoMinimo(tester, find.byKey(MapLocationCard.permitirKey));
-      _expectAlvoMinimo(tester, find.byKey(MapLocationCard.agoraNaoKey));
       expect(env.location.pedidosDePermissaoRecebidos, [false]);
 
-      await tester.tap(find.byKey(MapLocationCard.permitirKey));
+      await tester.tap(find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey));
       await tester.pumpAndSettle();
 
       expect(env.location.pedidosDePermissaoRecebidos, [false, true]);
     });
 
-    testWidgets('permissão negada: as demandas vêm da região de demonstração '
-        '(AC-10)', (tester) async {
+    testWidgets('permissão negada: sem pedido de demandas nem cartão delas '
+        '(AC-6)', (tester) async {
       final repository = _SwitchableRepository();
       await _pumpMap(
         tester,
@@ -563,71 +567,120 @@ void main() {
         leitura: const LocationPermissaoNegada(),
       );
 
-      expect(repository.centros, [regiaoDemonstracao.centro]);
+      expect(repository.centros, isEmpty);
+      expect(find.byType(DemandMarker), findsNothing);
+      expect(find.text(MapLocationTexts.carregandoDemandas), findsNothing);
     });
 
-    testWidgets('"Agora não" para a leitura e o cartão passa a oferecer '
-        '"Usar minha localização"', (tester) async {
+    testWidgets('lugar escolhido: mapa no lugar, sem ponto do usuário, '
+        'demandas ao redor dele e "Usar minha localização" segue o motivo '
+        '(AC-8)', (tester) async {
+      final repository = _SwitchableRepository();
+      final env = await _pumpMap(
+        tester,
+        repository: repository,
+        leitura: const LocationPermissaoNegada(),
+      );
+
+      env.container
+          .read(mapOriginControllerProvider.notifier)
+          .escolherLugar(kFixturesCentro);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReparaMapView), findsOneWidget);
+      expect(find.byType(MapNoLocationView), findsNothing);
+      expect(env.tilesPedidos(), greaterThan(0));
+      expect(repository.centros, [kFixturesCentro]);
+      expect(find.text(MapLocationTexts.semLocalizacaoTitulo), findsNothing);
+      expect(
+        tester.widget<ReparaMapView>(find.byType(ReparaMapView)).ultimaLeitura,
+        isNull,
+      );
+      expect(find.byTooltip('Centralizar na minha localização'), findsNothing);
+
+      await tester.tap(find.byTooltip(MapLocationTexts.usarMinhaLocalizacao));
+      await tester.pumpAndSettle();
+
+      // Permissão negada: a ação do motivo pede a permissão (diálogo do SO).
+      expect(env.location.pedidosDePermissaoRecebidos, [false, true]);
+    });
+
+    testWidgets('recusou ("Agora não" na m12): m13 sem leitura nem linha de '
+        'motivo; "Usar minha localização" pede a permissão', (tester) async {
       final env = await _pumpMap(
         tester,
         leitura: const LocationPermissaoNegada(),
       );
-
-      await tester.tap(find.byKey(MapLocationCard.agoraNaoKey));
+      env.container.read(mapOriginControllerProvider.notifier).recusar();
       await tester.pumpAndSettle();
 
-      expect(find.byKey(MapLocationCard.agoraNaoKey), findsNothing);
-      expect(find.text(MapLocationTexts.regiaoDemonstracao), findsOneWidget);
+      expect(find.byType(MapNoLocationView), findsOneWidget);
       expect(env.location.temOuvinte, isFalse);
       expect(env.location.pedidosDePermissaoRecebidos, [false]);
+      for (final m in MapMotivoSemLocalizacao.values) {
+        final texto = MapLocationTexts.mensagem(m);
+        if (texto != null) expect(find.text(texto), findsNothing);
+      }
 
       await tester.tap(find.text(MapLocationTexts.usarMinhaLocalizacao));
       await tester.pumpAndSettle();
       expect(env.location.pedidosDePermissaoRecebidos, [false, true]);
     });
 
-    testWidgets('permissão negada permanente: "Abrir configurações"', (
-      tester,
-    ) async {
+    testWidgets('permissão negada permanente: "Usar minha localização" abre as '
+        'configurações sem diálogo', (tester) async {
       final env = await _pumpMap(
         tester,
         leitura: const LocationPermissaoNegadaPermanente(),
       );
 
-      expect(find.byKey(MapLocationCard.agoraNaoKey), findsNothing);
-      await tester.tap(find.text(MapLocationTexts.abrirConfiguracoes));
+      expect(find.byType(MapNoLocationView), findsOneWidget);
+      await tester.tap(find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey));
       await tester.pumpAndSettle();
 
       expect(env.location.aberturasDeConfiguracoes, 1);
       expect(env.location.pedidosDePermissaoRecebidos, [false]);
     });
 
-    testWidgets('serviço desligado: "Ativar localização"', (tester) async {
+    testWidgets('serviço desligado: linha do motivo e "Usar minha '
+        'localização" abre as configurações', (tester) async {
       final env = await _pumpMap(
         tester,
         leitura: const LocationServicoDesligado(),
       );
 
-      await tester.tap(find.text(MapLocationTexts.ativarLocalizacao));
+      expect(
+        find.text(
+          MapLocationTexts.mensagem(MapMotivoSemLocalizacao.servicoDesligado)!,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey));
       await tester.pumpAndSettle();
 
       expect(env.location.aberturasDeConfiguracoes, 1);
     });
 
-    testWidgets('indisponível: "Tentar de novo" assina de novo e mostra '
-        '"Tentando…" localmente', (tester) async {
+    testWidgets('indisponível: linha do motivo; "Usar minha localização" '
+        'assina de novo e mostra "Tentando…" localmente', (tester) async {
       final env = await _pumpMap(tester, leitura: const LocationIndisponivel());
       expect(env.location.pedidosDePermissaoRecebidos, [false]);
+      expect(
+        find.text(
+          MapLocationTexts.mensagem(MapMotivoSemLocalizacao.indisponivel)!,
+        ),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.byKey(MapLocationCard.permitirKey));
+      await tester.tap(find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey));
       await tester.pump();
 
       expect(env.location.pedidosDePermissaoRecebidos, [false, false]);
       expect(find.text(MapLocationTexts.tentando), findsOneWidget);
       expect(
         tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, MapLocationTexts.tentando),
+            .widget<OutlinedButton>(
+              find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey),
             )
             .onPressed,
         isNull,
@@ -635,28 +688,90 @@ void main() {
 
       await tester.pump(MapPage.feedbackTentarDeNovo);
       await tester.pumpAndSettle();
-      expect(find.text(MapLocationTexts.tentarDeNovo), findsOneWidget);
+      expect(find.text(MapLocationTexts.usarMinhaLocalizacao), findsOneWidget);
       expect(find.text(MapLocationTexts.tentando), findsNothing);
     });
 
-    testWidgets('a posição que chega depois troca a demonstração pelo usuário '
-        'e recarrega as demandas uma vez (AC-9)', (tester) async {
+    testWidgets('"Ver no mapa" sem localização abre o mapa no lugar da demanda '
+        'e a ficha dela (AC-10)', (tester) async {
       final repository = _SwitchableRepository();
       final env = await _pumpMap(
         tester,
         repository: repository,
         leitura: const LocationPermissaoNegada(),
       );
-      expect(repository.centros, [regiaoDemonstracao.centro]);
+      final alvo = kFixturesDemandas.firstWhere(
+        (d) => d.status == StatusDemanda.aberta,
+      );
+
+      await env.container
+          .read(nearbyDemandsControllerProvider.notifier)
+          .mostrarDemanda(alvo.id);
+      await tester.pumpAndSettle();
+
+      final origem = env.container.read(mapOriginControllerProvider);
+      expect(origem, isA<MapNoLugar>());
+      expect((origem as MapNoLugar).centro, alvo.posicaoMapa);
+      expect(repository.centros, [alvo.posicaoMapa]);
+      expect(find.byType(MapNoLocationView), findsNothing);
+      expect(find.byType(DemandSheet), findsOneWidget);
+      final estado =
+          env.container.read(nearbyDemandsControllerProvider).value!
+              as NearbyDemandsSuccess;
+      expect(estado.selectedId, alvo.id);
+    });
+
+    testWidgets('"Ver no mapa" de demanda inexistente sem localização mantém '
+        'a m13', (tester) async {
+      final env = await _pumpMap(
+        tester,
+        repository: _SwitchableRepository(),
+        leitura: const LocationPermissaoNegada(),
+      );
+
+      await env.container
+          .read(nearbyDemandsControllerProvider.notifier)
+          .mostrarDemanda('nao-existe');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MapNoLocationView), findsOneWidget);
+      expect(
+        env.container.read(mapOriginControllerProvider),
+        isA<MapSemLocalizacao>(),
+      );
+    });
+
+    for (final escala in [1.0, 2.0]) {
+      testWidgets('m13 em 360x640 com texto $escala x: sem overflow', (
+        tester,
+      ) async {
+        await _pumpMap(
+          tester,
+          leitura: const LocationServicoDesligado(),
+          screen: kSmallPhoneScreen,
+          textScale: escala,
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MapNoLocationView), findsOneWidget);
+      });
+    }
+
+    testWidgets('a posição que chega depois troca "Sem localização" pelo '
+        'usuário e carrega as demandas uma vez (AC-9)', (tester) async {
+      final repository = _SwitchableRepository();
+      final env = await _pumpMap(
+        tester,
+        repository: repository,
+        leitura: const LocationPermissaoNegada(),
+      );
+      expect(repository.centros, isEmpty);
 
       env.location.emitir(_longe);
       await tester.pumpAndSettle();
 
-      expect(find.text(MapLocationTexts.regiaoDemonstracao), findsNothing);
-      expect(repository.centros, [
-        regiaoDemonstracao.centro,
-        _longe.coordenada,
-      ]);
+      expect(find.text(MapLocationTexts.semLocalizacaoTitulo), findsNothing);
+      expect(repository.centros, [_longe.coordenada]);
       expect(
         tester
             .getRect(find.byType(FlutterMap))
@@ -713,7 +828,7 @@ void main() {
       tester,
     ) async {
       final env = await _pumpMap(tester, leitura: const LocationIndisponivel());
-      await tester.tap(find.byKey(MapLocationCard.permitirKey));
+      await tester.tap(find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey));
       await tester.pump();
       expect(find.text(MapLocationTexts.tentando), findsOneWidget);
 
@@ -786,11 +901,18 @@ void main() {
         tester,
         leitura: const LocationPermissaoNegada(),
       );
-      await tester.tap(find.byKey(MapLocationCard.agoraNaoKey));
+      env.container.read(mapOriginControllerProvider.notifier).recusar();
       await tester.pumpAndSettle();
       expect(env.location.ouvintesAtivos, 0);
 
-      await abrirEVoltar(tester);
+      // A m13 não tem o CTA: o registro é aberto pela rota.
+      GoRouter.of(tester.element(find.byType(MapNoLocationView)))
+          .go(AppRoutes.reportCapture);
+      await tester.pumpAndSettle();
+      expect(find.text('Nova ocorrência'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nova ocorrência'), findsNothing);
 
       expect(env.location.ouvintesAtivos, 0);
       expect(env.location.pedidosDePermissaoRecebidos, [false]);
@@ -1194,8 +1316,8 @@ void main() {
   });
 
   group('modo lista do cluster (AC-7)', () {
-    testWidgets('cluster que não se separa no zoom máximo abre a lista com os '
-        'membros', (tester) async {
+    testWidgets('cluster que não se separa no zoom máximo, com mais de 8 '
+        'membros, abre a lista com os membros (AC-14)', (tester) async {
       await _pumpCluster(tester);
       expect(find.byType(ClusterMarker), findsOneWidget);
       expect(find.byType(DemandListSheet), findsNothing);
@@ -1205,8 +1327,9 @@ void main() {
 
       expect(find.byType(DemandListSheet), findsOneWidget);
       expect(find.byType(DemandSheet), findsNothing);
-      expect(find.text('3 demandas nesta região'), findsOneWidget);
-      for (final id in _idsDoCluster) {
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(find.text('$_naLista demandas nesta região'), findsOneWidget);
+      for (final id in _idsDoCluster().take(2)) {
         expect(find.byKey(DemandListSheet.itemKey(id)), findsOneWidget);
       }
       expect(find.byKey(MapPage.scrimKey), findsOneWidget);
@@ -1313,6 +1436,277 @@ void main() {
     });
   });
 
+  group('leque (AC-14, AC-15, AC-17)', () {
+    Future<_Env> abrirLeque(
+      WidgetTester tester, {
+      Size screen = kPhoneScreen,
+      double textScale = 1.0,
+    }) async {
+      final env = await _pumpCluster(
+        tester,
+        quantidade: _noLeque,
+        screen: screen,
+        textScale: textScale,
+      );
+      expect(find.byType(ClusterMarker), findsOneWidget);
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+      expect(find.byType(FanOverlay), findsOneWidget);
+      return env;
+    }
+
+    void expectLequeFechado(WidgetTester tester) {
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(find.byKey(ReparaMapView.lequeVeuKey), findsNothing);
+      expect(find.text(MapPage.lequeAjuda), findsNothing);
+      expect(find.byKey(MapPage.registerCtaKey), findsOneWidget);
+      expect(find.byTooltip(ReparaMapView.rotuloAproximar), findsOneWidget);
+    }
+
+    /// Ponto do véu longe do leque: logo abaixo dos chips, na esquerda.
+    Offset pontoDoVeu(WidgetTester tester) => Offset(
+      12,
+      tester.getRect(find.byType(CategoryFilterChips)).bottom + 24,
+    );
+
+    testWidgets('cluster inseparável com até 8 membros: rótulo "no mesmo '
+        'ponto ... Abrir" e o toque abre o leque (AC-13, AC-14)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pumpCluster(tester, quantidade: _noLeque);
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^3 demandas no mesmo ponto: .+\. Abrir$'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FanOverlay), findsOneWidget);
+      expect(find.byType(DemandListSheet), findsNothing);
+      expect(find.byType(DemandSheet), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('leque aberto: véu, pílulas, botão central, cartão no lugar '
+        'do CTA, demais marcadores apagados e atribuição visível (AC-15)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await abrirLeque(tester);
+
+      expect(find.byKey(ReparaMapView.lequeVeuKey), findsOneWidget);
+      for (final id in _idsDoCluster(_noLeque)) {
+        expect(find.byKey(FanOverlay.pilulaKey(id)), findsOneWidget);
+      }
+      // Pílula: "<Categoria>, N relato(s)" (c-2 tem 2 relatos).
+      expect(
+        find.bySemanticsLabel('${kFixturesCategorias[0].nome}, 1 relato'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('${kFixturesCategorias[1].nome}, 2 relatos'),
+        findsOneWidget,
+      );
+      // Botão central: 40 dp desenhados, alvo de 48 dp.
+      expect(find.bySemanticsLabel(FanOverlay.rotuloFechar), findsOneWidget);
+      final alvo = tester.getSize(find.byKey(FanOverlay.fecharKey));
+      expect(alvo.width, greaterThanOrEqualTo(48));
+      expect(alvo.height, greaterThanOrEqualTo(48));
+      // Cartão no lugar do CTA.
+      expect(find.text(MapPage.lequeTitulo(_noLeque)), findsOneWidget);
+      expect(find.text(MapPage.lequeAjuda), findsOneWidget);
+      expect(find.byKey(MapPage.lequeFecharKey), findsOneWidget);
+      expect(find.byKey(MapPage.registerCtaKey), findsNothing);
+      // Controles do mapa ocultos; marcadores apagados e sem toque.
+      expect(find.byTooltip(ReparaMapView.rotuloAproximar), findsNothing);
+      final apagado = tester.widget<Opacity>(
+        find
+            .ancestor(
+              of: find.byType(ClusterMarker),
+              matching: find.byType(Opacity),
+            )
+            .first,
+      );
+      expect(apagado.opacity, ReparaMapView.opacidadeSobLeque);
+      expect(
+        tester
+            .widgetList<IgnorePointer>(
+              find.ancestor(
+                of: find.byType(ClusterMarker),
+                matching: find.byType(IgnorePointer),
+              ),
+            )
+            .any((w) => w.ignoring),
+        isTrue,
+      );
+      // Atribuição inteira acima do cartão.
+      final atribuicao = tester.getRect(find.text(_atribuicao));
+      final cartao = tester.getRect(
+        find
+            .ancestor(
+              of: find.text(MapPage.lequeAjuda),
+              matching: find.byType(MapFloatingCard),
+            )
+            .first,
+      );
+      expect(atribuicao.bottom, lessThanOrEqualTo(cartao.top));
+      expect(atribuicao.top, greaterThanOrEqualTo(0));
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+    });
+
+    testWidgets('tocar uma pílula fecha o leque e abre a ficha dela (AC-17)', (
+      tester,
+    ) async {
+      final env = await abrirLeque(tester);
+
+      await tester.tap(find.byKey(FanOverlay.pilulaKey('c-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(find.byType(DemandSheet), findsOneWidget);
+      expect(_selecionadaNoControle(env), 'c-2');
+      expect(find.text(MapPage.lequeAjuda), findsNothing);
+    });
+
+    final jeitos = <String, Future<void> Function(WidgetTester, _Env)>{
+      'botão central': (t, _) => t.tap(find.byKey(FanOverlay.fecharKey)),
+      '"Fechar" do cartão': (t, _) => t.tap(find.byKey(MapPage.lequeFecharKey)),
+      'toque no véu': (t, _) => t.tapAt(pontoDoVeu(t)),
+      'voltar do sistema': (t, _) => t.binding.handlePopRoute(),
+      'gesto que move a câmera': (t, _) =>
+          t.dragFrom(pontoDoVeu(t), const Offset(40, 60)),
+      'troca de filtro': (t, env) async => env.container
+          .read(nearbyDemandsControllerProvider.notifier)
+          .selecionarCategoria(kFixturesCategorias[0].id),
+      'troca de aba': (t, _) async {
+        await t.tap(find.text('Meus protocolos'));
+        await t.pumpAndSettle();
+        await t.tap(find.widgetWithText(NavigationDestination, 'Mapa'));
+      },
+    };
+    for (final jeito in jeitos.entries) {
+      testWidgets('fecha por ${jeito.key} (AC-17)', (tester) async {
+        final env = await abrirLeque(tester);
+
+        await jeito.value(tester, env);
+        // O toque que passa ao mapa deixa o timer do duplo toque (250 ms).
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+
+        expectLequeFechado(tester);
+        expect(find.byType(DemandListSheet), findsNothing);
+        expect(find.byType(DemandSheet), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('recarga em que um membro some fecha o leque; recarga com os '
+        'mesmos membros não (AC-17)', (tester) async {
+      final repo = _DemandasEmCluster(_noLeque);
+      final env = await _pumpMap(
+        tester,
+        repository: repo,
+        overridesExtras: [
+          mapClockProvider.overrideWithValue(() => kFixturesReferencia),
+        ],
+      );
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pumpAndSettle();
+      expect(find.byType(FanOverlay), findsOneWidget);
+      final controller = env.container.read(
+        nearbyDemandsControllerProvider.notifier,
+      );
+
+      unawaited(controller.reload());
+      await tester.pumpAndSettle();
+      expect(find.byType(FanOverlay), findsOneWidget);
+
+      repo.quantidade = _noLeque - 1;
+      unawaited(controller.reload());
+      await tester.pumpAndSettle();
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(find.text(MapPage.lequeAjuda), findsNothing);
+      expect(find.byKey(MapPage.registerCtaKey), findsOneWidget);
+    });
+
+    testWidgets('uma seleção vinda de fora ("Ver no mapa") fecha o leque', (
+      tester,
+    ) async {
+      final env = await abrirLeque(tester);
+
+      _selecionar(env, 'c-3');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FanOverlay), findsNothing);
+      expect(find.byType(DemandSheet), findsOneWidget);
+      expect(find.text(MapPage.lequeAjuda), findsNothing);
+    });
+
+    testWidgets('voltar do sistema com o leque aberto não sai da tela', (
+      tester,
+    ) async {
+      await abrirLeque(tester);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MapPage), findsOneWidget);
+      expectLequeFechado(tester);
+    });
+
+    testWidgets('sem disableAnimations as pílulas saem do centro em 200 ms', (
+      tester,
+    ) async {
+      await _pumpCluster(tester, quantidade: _noLeque);
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pump();
+      final centro = tester.getCenter(find.byKey(FanOverlay.fecharKey));
+      final inicio = tester.getCenter(find.byKey(FanOverlay.pilulaKey('c-1')));
+      expect((inicio - centro).distance, lessThan(1));
+
+      await tester.pump(FanOverlay.duracao);
+      final fim = tester.getCenter(find.byKey(FanOverlay.pilulaKey('c-1')));
+      expect((fim - centro).distance, greaterThanOrEqualTo(94));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.byKey(FanOverlay.pilulaKey('c-1'))), fim);
+    });
+
+    testWidgets('com disableAnimations abre já aberto', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await _pumpCluster(tester, quantidade: _noLeque);
+      await tester.tap(find.byType(ClusterMarker));
+      await tester.pump();
+
+      final centro = tester.getCenter(find.byKey(FanOverlay.fecharKey));
+      final pilula = tester.getCenter(find.byKey(FanOverlay.pilulaKey('c-1')));
+      expect((pilula - centro).distance, greaterThanOrEqualTo(94));
+    });
+
+    testWidgets('360x640 com texto x2.0: sem overflow, pílulas na tela e '
+        'atribuição visível', (tester) async {
+      await abrirLeque(tester, screen: kSmallPhoneScreen, textScale: 2.0);
+
+      expect(tester.takeException(), isNull);
+      for (final id in _idsDoCluster(_noLeque)) {
+        final r = tester.getRect(find.byKey(FanOverlay.pilulaKey(id)));
+        expect(r.left, greaterThanOrEqualTo(0));
+        expect(r.right, lessThanOrEqualTo(kSmallPhoneScreen.width));
+      }
+      final atribuicao = tester.getRect(find.text(_atribuicao));
+      expect(atribuicao.top, greaterThanOrEqualTo(0));
+      expect(atribuicao.bottom, lessThanOrEqualTo(kSmallPhoneScreen.height));
+    });
+  });
+
   group('ficha em 360x640: sem overflow, pino e atribuição à vista', () {
     for (final escala in [1.3, 2.0]) {
       testWidgets('ficha com texto x$escala', (tester) async {
@@ -1381,6 +1775,20 @@ void main() {
           expect(tester.takeException(), isNull);
           _expectBotoesDe48(tester);
           final tela = Offset.zero & kSmallPhoneScreen;
+          if (find.byType(MapNoLocationView).evaluate().isNotEmpty) {
+            // M13: sem CTA; "Usar minha localização" alcançável pela rolagem.
+            expect(find.byKey(MapPage.registerCtaKey), findsNothing);
+            await tester.ensureVisible(
+              find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey),
+            );
+            await tester.pumpAndSettle();
+            final acao = tester.getRect(
+              find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey),
+            );
+            expect(tela.contains(acao.topLeft), isTrue);
+            expect(tela.contains(acao.bottomRight), isTrue);
+            return;
+          }
           final cta = tester.getRect(find.byKey(MapPage.registerCtaKey));
           expect(tela.contains(cta.topLeft), isTrue);
           expect(tela.contains(cta.bottomRight), isTrue);
@@ -1390,16 +1798,27 @@ void main() {
 
     for (final estado in estados.entries) {
       if (estado.key == 'aguardando') continue;
-      testWidgets('${estado.key} com textScale 1.3: a atribuição fica inteira '
+      // Sem localização o mapa (e a atribuição) não existe: a atribuição é
+      // conferida com o mapa aberto num lugar escolhido, com cada motivo.
+      final semLocalizacao = estado.key != 'usuário';
+      testWidgets('${estado.key}${semLocalizacao ? ' (lugar escolhido)' : ''} '
+          'com textScale 1.3: a atribuição fica inteira '
           'e não é coberta por CTA, chips, cartões nem controles', (
         tester,
       ) async {
-        await _pumpMap(
+        final env = await _pumpMap(
           tester,
           screen: kSmallPhoneScreen,
           textScale: 1.3,
           leitura: estado.value,
         );
+        if (semLocalizacao) {
+          env.container
+              .read(mapOriginControllerProvider.notifier)
+              .escolherLugar(kFixturesCentro);
+          await tester.pumpAndSettle();
+          expect(find.byType(ReparaMapView), findsOneWidget);
+        }
 
         _expectAtribuicaoLivre(tester);
       });
@@ -1527,21 +1946,34 @@ void _expectPinoAcimaDaFicha(WidgetTester tester, String id, Size tela) {
   expect(pino.right, lessThanOrEqualTo(tela.width));
 }
 
-/// Ids das demandas empilhadas no mesmo ponto por [_pumpCluster].
-const _idsDoCluster = ['c-1', 'c-2', 'c-3'];
+/// Ids das [quantidade] demandas empilhadas no mesmo ponto por [_pumpCluster].
+List<String> _idsDoCluster([int quantidade = _naLista]) => [
+  for (var i = 1; i <= quantidade; i++) 'c-$i',
+];
 
-/// Repositório com três demandas no MESMO ponto (centro do mapa): formam um
-/// cluster que nenhum zoom separa.
+/// Membros de um cluster inseparável que abre a lista (acima do leque).
+const _naLista = ReparaMapView.maximoNoLeque + 1;
+
+/// Membros de um cluster inseparável que abre o leque.
+const _noLeque = 3;
+
+/// Repositório com [quantidade] demandas no MESMO ponto (centro do mapa):
+/// formam um cluster que nenhum zoom separa.
 class _DemandasEmCluster extends _SwitchableRepository {
+  _DemandasEmCluster(this.quantidade);
+
+  /// Quantas demandas a próxima busca devolve (a recarga pode tirar membros).
+  int quantidade;
+
   @override
   Future<List<DemandaProxima>> demandasProximas({
     required Coordenada centro,
     double raioMetros = 2000,
   }) async => [
-    for (var i = 0; i < _idsDoCluster.length; i++)
+    for (var i = 0; i < quantidade; i++)
       DemandaProxima(
-        id: _idsDoCluster[i],
-        categoria: kFixturesCategorias[i],
+        id: _idsDoCluster(quantidade)[i],
+        categoria: kFixturesCategorias[i % kFixturesCategorias.length],
         tituloExibicao: 'Demanda ${i + 1}',
         enderecoFormatado: 'Local de demonstração',
         relatos: i + 1,
@@ -1561,9 +1993,10 @@ Future<_Env> _pumpCluster(
   WidgetTester tester, {
   Size screen = kPhoneScreen,
   double textScale = 1.0,
+  int quantidade = _naLista,
 }) => _pumpMap(
   tester,
-  repository: _DemandasEmCluster(),
+  repository: _DemandasEmCluster(quantidade),
   screen: screen,
   textScale: textScale,
   overridesExtras: [
@@ -1673,8 +2106,11 @@ void _expectAtribuicaoLivre(WidgetTester tester) {
       'Aproximar',
       'Afastar',
       'Centralizar na minha localização',
+      // Num lugar escolhido o botão de centralizar tem este rótulo (AC-8).
+      MapLocationTexts.usarMinhaLocalizacao,
     ])
-      dica: tester.getRect(find.byTooltip(dica)),
+      if (find.byTooltip(dica).evaluate().isNotEmpty)
+        dica: tester.getRect(find.byTooltip(dica)),
   };
   for (final c in coberturas.entries) {
     expect(

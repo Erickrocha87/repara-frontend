@@ -1,7 +1,7 @@
 ---
 title: Rotas de dados do painel do gestor no backend (T15): fila, detalhe, fotos, situação, revisão, separar/categoria, unir
-status: draft
-approved-by:
+status: in-progress
+approved-by: owner (2026-11-24: H1 a H5 aprovados; D1 Testcontainers adiado)
 level: L
 created: 2026-11-24
 areas: [backend (repo C:\repara\backend\repara-backend), web-painel (repo C:\repara\frontend\repara-web)]
@@ -50,7 +50,7 @@ D1 transições: o servidor abre e fecha (`EM_ANDAMENTO`, `RESOLVIDA`, `REJEITAD
 - **AC-7**: `GET /gestor/categorias` → `200 [{id, codigo, nome}]`, ordenado como `GET /categorias`. A rota do cidadão não muda.
 - **AC-8**: `GET /gestor/demandas?aba=abertas|encerradas&status=&categoriaId=&q=&pagina=&tamanho=` → `200 {itens: [DemandaResumo], total, totaisPorAba: {abertas, encerradas}}`.
   - `aba` obrigatória. `status` precisa pertencer à aba. `pagina` ≥ 1, `tamanho` de 1 a 100 (padrão 50), deslocamento ≤ 10 000. `q` tem até 100 pontos de código e nenhum caractere de controle. Violação: `400 VALIDACAO_FALHOU` com o `campo`.
-  - `q` é parâmetro vinculado: dígitos casam com o `id` exato; os demais casam com `numero_protocolo` por `ILIKE` com `%`, `_` e `\` escapados (`ESCAPE '\'`).
+  - `q` é parâmetro vinculado: dígitos (até 18) casam com o `id` exato **ou** com `numero_protocolo`; os demais casam só com `numero_protocolo`. O casamento com o protocolo é por `ILIKE` com `%`, `_` e `\` escapados (escape padrão do PostgreSQL). Decisão do dono em 2026-11-25.
   - Ordem nas abertas: `relatos DESC, criado_em ASC, id ASC`. Nas encerradas: `encerrado_em DESC, id DESC`. `relatos` = `COUNT(*)` das ocorrências (B10 aberto).
   - `totaisPorAba` aplica `categoriaId` e `q`, mas não `status`. Demandas unidas nunca aparecem.
   - `DemandaResumo` = `{id, categoria{id,codigo,nome}, status, relatos, criadoEm, atualizadoEm, encerradoEm?, numeroProtocolo?}`, com campos nulos omitidos, sem coordenadas, endereço ou bairro.
@@ -69,7 +69,8 @@ D1 transições: o servidor abre e fecha (`EM_ANDAMENTO`, `RESOLVIDA`, `REJEITAD
 **Fotos (etapa 4)**
 - **AC-13**: `GET /gestor/imagens/{id}` (`id` `[1-9][0-9]{0,18}`) responde só os bytes de `ArmazenamentoImagem#ler`, com `Content-Type` igual a `imagem.tipo_conteudo` **somente** se for `image/jpeg` ou `image/png`, mais `Content-Length`, `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` e `Content-Disposition: inline`. Nunca há redirect nem URL pré-assinada.
   - Autorização por recurso: a imagem precisa pertencer a uma ocorrência visível no painel (`ASSOCIADA|NOVA_DEMANDA` em demanda não unida, ou `EM_REVISAO`). Desconhecida ou não visível = o mesmo 404, sem corpo de bytes.
-  - `tamanho_bytes` acima de 16 MiB = `500 ERRO_INTERNO`, com log só do id. Tipo fora da lista também é `500`.
+  - `tamanho_bytes` acima de 16 MiB = `500 ERRO_INTERNO`, com log só do id. Tipo fora da lista também é `500`, assim como tamanho declarado menor que 1, objeto maior que o declarado e falha do armazenamento.
+  - Desvio (2026-11-26, achado de segurança da RD6): no máximo 8 pedidos de foto ao mesmo tempo no servidor todo, com espera de 2 s; sem vaga = `503 SERVICO_INDISPONIVEL` com `Retry-After: 5` e `no-store`, sem consumir o limite da sessão. O adaptador do painel (WD2) precisa tratar esse 503.
 
 **Situação e auditoria (etapa 5)**
 - **AC-14** (transições, D1): `ABERTA` → `EM_ANDAMENTO|RESOLVIDA|REJEITADA`; `EM_ANDAMENTO` → `RESOLVIDA|REJEITADA`; `RESOLVIDA|REJEITADA` → `ABERTA|EM_ANDAMENTO` (reabertura). Qualquer outra (incluindo mesma situação, `EM_ANDAMENTO→ABERTA` e `RESOLVIDA↔REJEITADA`) = `422 TRANSICAO_INVALIDA`. `transicoesPermitidas` usa a mesma tabela (uma classe só, `RegrasTransicao`).
@@ -264,4 +265,97 @@ Ordem: RD1 → (RD2 ∥ RD3) → RD4 → RD5 → RD6 → RD7 → RD8 → RD9 →
 | Q5 | Testcontainers (D1) para provar locks e consultas nativas no CI? | Não (manual) | dono |
 | Q6 | Ordem de entrega de B9 (etapa 9) e o provedor de geocodificação | Não | dono |
 
-**Aprovações necessárias antes de implementar:** H1 (V11), H2 (V12), H3 (V13, aprovada em princípio em 2026-11-24, DDL pendente), H4 (V14), H5 (contrato público e BC), D1 (Testcontainers, opcional).
+**Respostas do dono (2026-11-24):**
+- H1 (V11), H2 (V12), H3 (V13), H4 (V14) e H5 (contrato público e BC): **aprovados**. Os números das migrations continuam provisórios: usar a próxima versão livre no momento de implementar.
+- Q1: retenção padrão de 5 anos, configurável; o dono ajusta depois com o jurídico.
+- Q2: **sim**, o protocolo é único entre demandas.
+- Q3: se a demanda absorvida já estava finalizada, o cidadão a vê como resolvida (não mais ativa). Leitura adotada, a confirmar no uso: o cidadão que acompanhava a absorvida vê a situação da sobrevivente, e a absorvida aparece como encerrada/resolvida, sem o protocolo dela como ativo.
+- Q4: **não** registrar quem viu fotos.
+- Q5/D1: Testcontainers **adiado** ("agora não").
+- Q6: geocodificação fica para o final.
+
+## Progress
+- 2026-11-25, estado lido do working tree do backend (nada commitado ainda):
+  - RD1 (fundação), RD2 (contadores e categorias) e RD3 (fila e por-código): implementadas na noite de 24/11.
+  - Correção do teste `TextoPainelTest.aLongRunOfCombiningMarksIsRefused`: o NFC compõe `a` + acento agudo, então a base passou a ser `x` (que não compõe). A regra de `TextoPainel` não mudou.
+  - RD4 (V11, `Demanda.versao` fora do `@Version`, `Ocorrencia.origemVinculo`, matching grava `AUTOMATICA` e não altera `versao`): implementada, com `MigracaoV11Test` e 3 testes novos em `MatchingServiceTest`. `MigracaoV8Test` passou a esperar também `origem_vinculo`.
+  - `./mvnw -B test`: 1365 testes, 0 falhas, 1 ignorado (BUILD SUCCESS). Nada rodou em PostgreSQL (`RT`).
+- 2026-11-25, commits autorizados pelo dono: `42eaaa7` (RD1 a RD3, um commit só porque os arquivos se sobrepõem) e `09769b0` (RD4).
+- 2026-11-25, RD5 escrita **fora do `/feature`** (desvio: pela sessão principal, não pelo `implementer`), ainda sem commit: `RegrasTransicao`, `GET /gestor/demandas/{id}` e `/{id}/ocorrencias`. Testes focados passaram; a suíte completa ainda não rodou depois da RD5.
+  - Deixado para depois, de propósito: `unioes` sempre vazio (V14, RD14), histórico sem `motivo` (V12, RD7), `revisadaPor` ausente (V13, RD9), demandas unidas ainda não excluídas (RD14; a rota de ocorrências usa `existsById` e precisa mudar junto).
+- 2026-11-25, fechamento das etapas 1 a 3 (agentes `general-purpose` com as definições de `.claude/agents`, porque os agentes do harness não estavam registrados na sessão):
+  - `reviewer` (sonnet): 0 Critical/High/Medium, 6 Low. `security-reviewer` (opus), cobrindo a pendência da RD1: 0 Critical/High, 1 Medium (M1, `TravaPainel` podia devolver entidade desatualizada após o lock), 5 Low.
+  - `implementer` (sonnet): M1 corrigido (`EntityManager#refresh` em cada linha travada); falha de lock depois de `travar` vira 503 só em mutação do painel (`MutacaoPainel`, `FalhaDeTrava`); `HistoricoPainelView#toString` sem o nome; teste de eco de id corrigido. Revisão do diff (opus): os três resolvidos, 2 Low novos.
+  - `qa` (haiku): gates completos com build PASS; 1416 testes, 0 falhas, 1 ignorado (`PdsReparaApplicationTests`). Nada em PostgreSQL (`RT`).
+  - RD16 etapas 1 a 3 (`contract-auditor`, sonnet): `docs/API_CONTRACT.md` do backend atualizado.
+- Achados adiados:
+  - **Para a RD8:** o chamador de `travar` não pode alterar entidades antes dele (só está no Javadoc; sugestão: falhar se a sessão estiver suja); o 503 de lock não registra a classe da exceção no log; leitura prévia das categorias de preferência por projeção.
+  - **Para a RD6:** a visibilidade da foto precisa ser checada na mesma consulta que busca a imagem (ids sequenciais já expostos pela RD5).
+  - **Para a RD14:** `GET /{id}/ocorrencias` usa `existsById` e precisa excluir unidas junto com o detalhe.
+  - **Aceitos por ora:** `pagina`/`tamanho` não numéricos dão `PARAMETRO_INVALIDO` antes do limite (documentado no BC, difere do AC-8); página de ocorrências sem teto de deslocamento; `q` vai na URL (cuidar de access log); limites por sessão multiplicam por até 5 sessões.
+- Decisão do dono (2026-11-25): a busca só com dígitos continua casando `id` **ou** protocolo (AC-8 ajustada). O BC ainda a descreve como pendente: corrigir no RD16 da etapa 4.
+- 2026-11-25, commits autorizados: correção da RD1, RD5 e RD16 (etapas 1 a 3).
+- 2026-11-26, RD6 concluída, ainda sem commit:
+  - `implementer` (sonnet) escreveu a rota. `reviewer` (sonnet): 0 Critical/High/Medium, 5 Low. `security-reviewer` (opus): 0 Critical/High, 1 Medium (downloads sem limite de concorrência), 6 Low.
+  - Correção (`implementer`): limite de 8 pedidos simultâneos (ver desvio na AC-13), aritmética da leitura limitada, teste direto dos cabeçalhos, loggers do SDK S3 e do cliente HTTP em `WARN`. Revisão do diff (opus): Medium resolvido, 2 Low novos.
+  - `qa` (haiku): gates completos com build PASS; 1458 testes, 0 falhas, 1 ignorado. Nada em PostgreSQL nem em S3 real (`RT`).
+  - RD16 da etapa 4 (`contract-auditor`): BC atualizado, incluindo a decisão sobre `q`.
+- Adiados da RD6:
+  - **Decisão do dono:** a saída do sanitizador de imagem não tem teto no envio; uma foto recodificada acima de 16 MiB sempre dá 500 no painel (limitar no envio muda a rota do cidadão).
+  - Cliente lento ou uma só sessão pode ocupar as 8 vagas; a vaga é tomada antes do limite por sessão. O BFF do painel deve bufferizar a foto inteira.
+  - Log da falha de armazenamento sem a causa; objeto menor que o declarado é servido com 200; download abortado pelo cliente pode cair no log genérico com stack; timeout da leitura do S3 com virtual threads não verificado.
+  - **Para a RD14:** `ImagemPainelConsulta` precisa excluir demandas unidas.
+- 2026-11-26, commits da RD6 autorizados: `d29691e` (código) e `5717f02` (BC).
+- RD7 iniciada (`implementer`, sonnet).
+- Decisão do dono (2026-11-26, "pode deixar 16"): o teto de 16 MiB do painel fica como está, e o envio do cidadão não muda. Limitação aceita: uma foto recodificada acima disso dá 500 no painel. Nenhuma tarefa aberta.
+- 2026-11-26, RD7 concluída: `implementer` (sonnet); `reviewer` (sonnet) e `security-reviewer` (opus): 0 Critical/High, o mesmo Medium nos dois (retenção sem unidade lida como dias); corrigido com mais 3 Low; revisão do diff (opus): resolvidos; `qa` (haiku): gates com build PASS, 1504 testes, 0 falhas, 1 ignorado; BC atualizado. Nada em PostgreSQL (`RT`).
+  - Adiados: sem piso de retenção (`5d` é aceito); imutabilidade da auditoria só no JPA; FKs da auditoria bloqueariam exclusão futura (LGPD); `motivo` fora de log depende de `logServerErrorDetail=false` no deploy (BK10).
+
+- 2026-11-26, RD8 concluída e commitada: `reviewer` e `security-reviewer` (opus): 0 Critical/High, 1 Medium cada (protocolo repetido indistinguível; unicidade contornável); corrigidos (A-3, A-4) e conferidos; `qa`: gates com build PASS, 1589 testes, 0 falhas, 1 ignorado; BC atualizado. Nada em PostgreSQL (`RT`).
+  - Adiados: índice único no protocolo (migration, precisa de aprovação); linhas antigas fora da forma canônica; `q` da fila normaliza só NFC; `motivo` aceita espaços não quebráveis e invisíveis (um motivo que parece vazio passa); `status`/`numeroProtocolo`/`motivo` aceitam número por coerção; validação roda dentro da transação e não há teto de mutações simultâneas (pool de conexões); WD3 precisa de campo de motivo de uma linha.
+- 2026-11-26, RD9 concluída e commitada: `reviewer`: 1 Low; `security-reviewer` (opus): 0 Critical/High, 1 Medium adiado (A-6), 3 Low; `qa`: gates com build PASS, 1607 testes, 0 falhas, 1 ignorado; BC atualizado. V13 nunca aplicada (`RT`); testar num dump antes.
+  - Para RD10/RD11: gravar `revisadaPor` (nada escreve `decisao_revisao` até a RD11); tirar a rodada da ocorrência travada; chamar `ControleTentativas#limpar` depois do commit ao abrir rodada nova; mudar rodada/categoria só dentro de `TravaPainel`, atualizando `atualizado_em`.
+- 2026-11-26, RD10 concluída e commitada: `reviewer` (6 Low) e `security-reviewer` (opus, 3 Low): 0 Critical/High/Medium; `qa`: gates com build PASS; BC atualizado.
+  - Para a WD4: porta de revisão paginada com item próprio (`candidatas` é número); renderizar pelo detalhe; remover `distanciaMetros`/`origem` do tipo da ocorrência em revisão; `rodada` no item e na decisão; "Mais N fotos" sem número (o detalhe traz até 6).
+  - Para a RD11: `origem_vinculo='REVISAO'` e `decisao_revisao` com o mesmo `demanda_id`; decidir se `ASSOCIAR` reconfere a categoria sob lock. Para a RD14: filtrar unidas no fragmento compartilhado `PARES_AVALIADOS` (lista, detalhe e fotos).
+- 2026-11-26, RD11 concluída e commitada: `reviewer` (3 Low) e `security-reviewer` (opus): 0 Critical/High, 1 Medium (matching sem limite no reprocessamento), corrigido e conferido; `qa`: gates com build PASS, 1695 testes, 0 falhas, 1 ignorado; BC atualizado.
+  - Adiados: fila de espera sem teto; pool do banco sem tamanho definido; 404 x 409 revela se a ocorrência existe (AC-21 como escrita). Para a RD13: candidata cuja categoria mudou sempre dá 409 (filtrar por categoria). Para a RD14: conferir `unida_a_id IS NULL` na linha travada em `associar`, além do fragmento de consulta.
+- 2026-11-26, RD12 concluída e commitada: `reviewer` e `security-reviewer` (opus): 0 Critical/High, o mesmo Medium nos dois (pedido sem a demanda), corrigido (A-9) e conferido; `qa`: gates com build PASS, 1739 testes, 0 falhas, 1 ignorado; BC atualizado.
+  - Adiados: separar a ocorrência fundadora deixa duas demandas no mesmo ponto (como a spec manda); não há rota que leve do id da ocorrência à demanda nova (após resposta perdida, só pelo código de rastreio). Para RD14/RD15: recusar demanda unida e tomar as travas de categoria de toda demanda cuja composição mude. Para a RD13: auditoria com o mesmo instante (`categoriaCorrigida`).
+- 2026-11-26, RD13 concluída e commitada: `reviewer` (4 Low) e `security-reviewer` (opus, 4 Low): 0 Critical/High/Medium; `qa`: gates com build PASS, 1783 testes, 0 falhas, 1 ignorado; BC atualizado.
+  - No pacote da RD14: descartar a entidade desatualizada depois do UPDATE nativo; fixar a ordem dos parâmetros em teste; corrigir o Javadoc do `atualizado_em`.
+  - Adiados: auditoria não diz qual ramo rodou; correções repetidas gastam o contador de rodada (teto 32767); ocorrência em revisão não permite corrigir categoria (sem demanda = 404, como a spec manda).
+- 2026-11-26, RD14 concluída e commitada: `reviewer` achou **1 Critical** (SQL inválido nas quatro consultas da fila por causa de bloco de texto; os testes passavam), `security-reviewer` (opus): 0 Critical/High, 2 Medium (V14 bloqueia a tabela `demanda` no deploy; consulta do cidadão depende de a RD15 mover todas as ocorrências), 4 Low. Critical corrigido com guarda sobre todas as consultas concatenadas e conferido pelo `reviewer`; A-11 aplicada. `qa`: gates com build PASS, 1811 testes, 0 falhas, 1 ignorado; BC atualizado. O limite de uso interrompeu a correção uma vez (retomada às 15h).
+  - Adiado: V14 sem `CONCURRENTLY` (testar num dump e aplicar em horário de pouco uso).
+  - Para a RD15: preencher `unioes` (AC-11); mover todas as ocorrências num só comando sob as travas de categoria e de linha; recusar destino ou origem já unidos; teste por `POST /ocorrencia/consulta`.
+- 2026-11-26, RD15 concluída e commitada: `reviewer` (4 Low) e `security-reviewer` (opus): 0 Critical/High, 2 Medium que pedem decisão do dono (união sem volta; efeito no cidadão), 5 Low; `qa`: gates com build PASS; BC atualizado com conferência final. **Backend (RD1 a RD16) concluído**; nada rodou em PostgreSQL (`RT`).
+  - Constatado pelo `contract-auditor`: são 15 pares método+caminho de dados no painel (a spec diz 13); `docs/PROJECT_CONTEXT.md` do backend está desatualizado.
+- 2026-11-26, WD0 concluída (`e319fcd` no painel) e WD1 concluída e commitada: `reviewer` (4 Low); `security-reviewer` (opus): 1 **High** anterior à tarefa (a busca levava código de rastreio real à URL e aos logs), corrigido em duas rodadas (A-14, A-15) e conferido; `qa`: lint, typecheck, 2088 testes e build PASS. Nada rodou contra o backend real.
+  - Adiados: código sem prefixo partido em dois grupos dentro de uma frase não é detectado; o diálogo de união não explica a recusa de um código; a primeira requisição com código ainda chega ao log do servidor.
+- 2026-11-26, WD2 concluída e commitada: `reviewer` achou 1 High (miniaturas fora da tela travavam a fila) e 2 Medium; `security-reviewer` (opus): 0 Critical/High, 1 Medium (A-16, pendente do dono), 3 Low; corrigido em duas rodadas e conferido; `qa`: lint, typecheck, 2181 testes e build PASS. Nada verificado em navegador nem contra o backend.
+- Planos de pendências gerados pelo `planner` (geral e um por repositório).
+- WD3 iniciada.
+
+## Modo autônomo (2026-11-26)
+O dono se ausentou e autorizou: seguir pelas tarefas restantes, commitar automaticamente (sem push), decidir pela opção recomendada após pesquisar, e entregar um relatório das decisões. Continua proibido o que exige permissão: dependência nova, push, deploy.
+
+### Decisões tomadas em modo autônomo
+- **A-1 (RD7):** retenção sem unidade vale anos; teto de 1000 anos; sem piso mínimo (regra de produto não decidida).
+- **A-2 (RD8):** mudança de situação que também define o protocolo grava **duas** linhas de auditoria na mesma transação e com o mesmo instante (a da situação e `PROTOCOLO_DEFINIDO`). Motivo: a ação `PROTOCOLO_DEFINIDO` está no CHECK da V12 e o protocolo só é definido junto de uma transição; uma linha só perderia esse fato. Ajusta a leitura de "uma linha" da AC-18.
+- **A-3 (RD8):** protocolo repetido em outra demanda responde `409 CONFLITO` com `response: [{campo: "numeroProtocolo", ...}]`, sem ecoar o valor. Sem `internalCode` novo (seria mudança de contrato maior); o campo deixa o painel distinguir de versão desatualizada.
+- **A-4 (RD8):** forma canônica do protocolo: NFKC, qualquer espaço Unicode vira espaço comum, sequências colapsadas, aparado; caracteres invisíveis de preenchimento são recusados. A unicidade ignora maiúsculas e minúsculas. O valor é gravado na forma normalizada, sem restringir o alfabeto (o formato do órgão é desconhecido). Letras parecidas de outros alfabetos continuam distintas.
+- **A-6 (RD9):** o Medium de segurança da RD9 (o matching segura as travas sem limite de tempo enquanto carrega todas as ocorrências das demandas candidatas; categoria movimentada faz o painel responder 503) **não** foi corrigido: é anterior à tarefa e a correção muda o comportamento do matching (conjunto de referência, tempos limite, novas tentativas). Recomendação para tarefa própria: limitar o conjunto de referência e definir `statement_timeout`. A RD9 acrescentou trava e releitura da linha da ocorrência no matching, para ele nunca decidir sobre estado vencido.
+- **A-7 (RD10):** na lista de revisões, `candidatas` é a **contagem** (inteiro); os objetos vêm só no detalhe (confirmado pelo `reviewer` contra a AC-20). A lista tem teto de deslocamento de 10 000, como a fila de demandas. O `codigoRastreio` é devolvido ao servidor como a AC-20 pede, aceito como exceção ao "sem código" (o BC registra; o BFF não deve logar nem guardar). A lista de candidatas do detalhe não tem teto (a spec não define).
+- **A-8 (RD11):** o reprocessamento que vai direto ao matching (ocorrência já com embedding de texto) roda no máximo 2 ao mesmo tempo (os demais esperam sem segurar conexão), para não esgotar o pool do banco; sem embedding, vale o limite já existente de 4. Candidata de categoria diferente da ocorrência = `409 CONFLITO` (AC-28, passo 5). Ocorrência desconhecida = 404; existente fora de `EM_REVISAO` = 409 (AC-21 como escrita). `demandaId` em `NOVA_DEMANDA`/`REPROCESSAR` = 400. Recomendação para o deploy (BK10): definir o tamanho do pool do banco acima de 7.
+- **A-9 (RD12, muda AC-23 e AC-24):** `separar` e `categoria` passam a **exigir** `demandaId` (a demanda que o servidor estava vendo) junto de `versao`; se a ocorrência não estiver mais nela, `409 CONFLITO` sem escrita. Motivo: só com `versao`, um pedido repetido ou uma tela velha podia mover a ocorrência de outra demanda com o mesmo número de versão. Obrigatório porque a rota é nova e sem consumidor, e o relatório de decisões do painel (item 22) já pedia o campo.
+- **A-10 (RD13):** a revisão só lista (e só aceita em `ASSOCIAR`) candidatas da categoria atual da ocorrência. Substitui parte da A-8: associar a uma demanda que **já** mudou de categoria passa a `400 VALIDACAO_FALHOU` no `demandaId` (não é mais candidata); mudança durante a espera pelas travas continua `409`. O painel deve tratar esse 400 como "recarregue". Revisões pendentes podem ficar com 0 candidatas; `NOVA_DEMANDA` e `REPROCESSAR` continuam disponíveis.
+- **A-11 (RD14):** `separar` e `categoria` respondem `409 CONFLITO` (não 404) quando a demanda enviada aparece unida durante a espera pelas travas: a ocorrência saiu dela, como na A-9. `ASSOCIAR` em demanda unida continua `400` (não é candidata). A consulta do cidadão não filtra unidas (a união move as ocorrências para a sobrevivente).
+- **A-12 (RD14, confirmar com o dono):** o protocolo de uma demanda absorvida continua ocupado (a unicidade conta as unidas), então a sobrevivente não pode receber o mesmo número por `situacao`.
+- **A-13 (RD15):** `unioes` lista só as absorções diretas (como o Design). Unir exige as duas abertas, então o caso "absorvida já finalizada" da Q3 não ocorre; a absorvida responde 404 nas rotas públicas (AC-25), não aparece como resolvida.
+- **Pendentes do dono (RD15, não decididos por exigirem migration ou regra de negócio):** (1) união não tem volta e não registra quais ocorrências se moveram nem a origem anterior do vínculo (guardar isso pede migration); (2) o cidadão da absorvida pode ver a situação regredir ou perder o protocolo (recusar uniões assim, ou deixar a sobrevivente herdar o protocolo, revendo a A-12); (3) após uniões em cadeia, a primeira absorvida e o protocolo dela somem do painel.
+- **A-14 (WD1, substitui a decisão 13 do painel):** quando a busca por código não acha demanda, o painel mostra o erro e **não** usa o texto como busca livre; o parâmetro `literal` é removido. Motivo: o fallback levava um código de rastreio real para a URL, o histórico e os logs. Efeito colateral: um texto de 8 caracteres com formato de código (inclusive um protocolo só de dígitos desse tamanho) não pode ser buscado por inteiro; um trecho funciona.
+- **A-15 (WD1, confirmar com o dono):** na troca entre privacidade e busca, o painel privilegia a privacidade: também trata como código de rastreio as formas com `.`, `/`, `:` ou `·`, o prefixo `RPR` seguido de pontuação e uma palavra solta de 8 caracteres do alfabeto do código que misture letras e dígitos. Um protocolo escrito exatamente assim precisa ser buscado por um trecho.
+- **A-16 (WD2):** cada foto no painel gasta uma conferência de sessão (`GET /gestor/me`, 120/min) antes da foto (300/min). A correção segura (rota de foto sem essa chamada em modo `api`) **muda o fluxo de autenticação** e fica **pendente de aprovação do dono** (precisa de ADR; antes da WD7). Paliativo aplicado: o painel passa a espaçar o carregamento das miniaturas abaixo desse limite.
+- **A-5 (RD8):** unicidade garantida por lock consultivo mais consulta, **sem** migration nova (índice único precisaria de aprovação do dono).
+
+**Aprovações necessárias antes de implementar:** nenhuma pendente. Ações humanas que continuam: provisionar variáveis e o cliente OAuth (BK10/Q18) e qualquer push ou deploy, fora de escopo por decisão do dono.

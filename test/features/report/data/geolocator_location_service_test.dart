@@ -551,6 +551,58 @@ void main() {
     expect(gateway.aberturasDeLocalizacao, 0);
   });
 
+  test('permissao consulta sem abrir o diálogo do sistema', () async {
+    gateway.permissao = PermissaoLocalizacao.negada;
+
+    expect(await servico.permissao(), PermissaoLocalizacao.negada);
+    expect(gateway.verificacoesDePermissao, 1);
+    expect(gateway.pedidosDePermissao, 0);
+  });
+
+  test('permissao devolve concedida e negada permanente', () async {
+    gateway.permissao = PermissaoLocalizacao.concedida;
+    expect(await servico.permissao(), PermissaoLocalizacao.concedida);
+
+    gateway.permissao = PermissaoLocalizacao.negadaPermanente;
+    expect(await servico.permissao(), PermissaoLocalizacao.negadaPermanente);
+    expect(gateway.pedidosDePermissao, 0);
+  });
+
+  test(
+    'pedirPermissao abre o diálogo e devolve a resposta concedida',
+    () async {
+      gateway.permissao = PermissaoLocalizacao.negada;
+      gateway.permissaoAposPedido = PermissaoLocalizacao.concedida;
+
+      expect(await servico.pedirPermissao(), PermissaoLocalizacao.concedida);
+      expect(gateway.pedidosDePermissao, 1);
+    },
+  );
+
+  test(
+    'pedirPermissao devolve negada permanente quando o usuário nega',
+    () async {
+      gateway.permissao = PermissaoLocalizacao.negada;
+      gateway.permissaoAposPedido = PermissaoLocalizacao.negadaPermanente;
+
+      expect(
+        await servico.pedirPermissao(),
+        PermissaoLocalizacao.negadaPermanente,
+      );
+      expect(gateway.pedidosDePermissao, 1);
+    },
+  );
+
+  test(
+    'pedirPermissao devolve negada quando o usuário recusa de novo',
+    () async {
+      gateway.permissao = PermissaoLocalizacao.negada;
+
+      expect(await servico.pedirPermissao(), PermissaoLocalizacao.negada);
+      expect(gateway.pedidosDePermissao, 1);
+    },
+  );
+
   test('toString dos estados não expõe coordenada nem precisão', () {
     const pronto = LocationPronto(
       coordenada: Coordenada(latitude: -30.031234, longitude: -51.229876),

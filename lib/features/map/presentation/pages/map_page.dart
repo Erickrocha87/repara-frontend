@@ -10,7 +10,6 @@ import 'package:repara/app/theme/tokens.dart';
 import 'package:repara/app/theme/typography.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
-import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
@@ -24,6 +23,7 @@ import 'package:repara/features/map/domain/geocoding_source.dart';
 import 'package:repara/features/map/presentation/widgets/category_filter_chips.dart';
 import 'package:repara/features/map/presentation/widgets/demand_sheet.dart';
 import 'package:repara/features/map/presentation/widgets/map_location_states.dart';
+import 'package:repara/features/map/presentation/widgets/map_no_location_view.dart';
 import 'package:repara/features/map/presentation/widgets/map_search_field.dart';
 import 'package:repara/features/map/presentation/widgets/map_search_results.dart';
 import 'package:repara/features/map/presentation/widgets/repara_map_view.dart';
@@ -37,7 +37,7 @@ import 'package:repara/features/report/application/report_providers.dart';
 ///   categoria ([CategoryFilterChips]);
 /// - na base, o CTA "Registrar problema" (pill com ícone de câmera);
 /// - cartões flutuantes ([MapFloatingCard]) logo abaixo do topo para os
-///   estados: permissão/região de demonstração, "Obtendo sua localização…",
+///   estados: sem localização, "Obtendo sua localização…",
 ///   carregamento, vazio, erro das demandas e filtro sem resultado.
 ///
 /// Consome `mapOriginControllerProvider` (origem e leitura da localização) e
@@ -46,8 +46,11 @@ import 'package:repara/features/report/application/report_providers.dart';
 /// lista de demandas na tela (Q4); os pinos e clusters do mapa são os botões.
 ///
 /// Localização (AC-7 a AC-12): ao abrir, a leitura começa sem abrir o diálogo
-/// do SO. Sem permissão, o mapa mostra a região de demonstração com um cartão
-/// ([MapLocationCard]); só "Permitir localização" abre o diálogo. A leitura é
+/// do SO. Sem localização ([MapSemLocalizacao]) o mapa não é montado (sem
+/// tiles nem demandas): a aba mostra a tela m13 ([MapNoLocationView]), com a
+/// busca de endereço e "Usar minha localização" (a ação segue o motivo). Num
+/// lugar escolhido pela busca ([MapNoLugar]) o mapa abre nele, sem ponto do
+/// usuário, e o "centralizar" vira "Usar minha localização". A leitura é
 /// única por ação e é encerrada ao abrir o registro (e retomada na volta), ao
 /// sair da aba do mapa (ver `AppShell`) e no dispose.
 ///
@@ -59,7 +62,9 @@ import 'package:repara/features/report/application/report_providers.dart';
 /// Ficha (AC-14, AC-15, AC-7): com uma demanda selecionada (toque no pino ou
 /// "Ver no mapa" do acompanhamento, ambos via `selectDemanda`) a página abre a
 /// [DemandSheet] sobre um véu; o toque num cluster que no zoom máximo ainda se
-/// sobrepõe abre a [DemandListSheet] com os membros. Fechar (botão, véu,
+/// sobrepõe abre o leque no mapa (até 8 membros; a página troca o CTA pelo
+/// cartão "N demandas no mesmo ponto" e o voltar do sistema o fecha) ou, com
+/// mais, a [DemandListSheet] com os membros. Fechar (botão, véu,
 /// arrastar para baixo ou voltar do sistema) limpa a seleção. Com a ficha
 /// aberta o CTA some (a ficha tem o seu) e o mapa reserva a base dela
 /// (`ocupado`), então a câmera deixa o pino acima da ficha.
@@ -91,6 +96,19 @@ class MapPage extends ConsumerStatefulWidget {
   /// Texto do CTA.
   static const String ctaLabel = 'Registrar problema';
 
+  /// Título do cartão do leque aberto.
+  static String lequeTitulo(int quantidade) =>
+      '$quantidade demandas no mesmo ponto';
+
+  /// Ajuda do cartão do leque aberto.
+  static const String lequeAjuda = 'Toque em uma para ver os detalhes.';
+
+  /// Rótulo do "Fechar" do cartão do leque.
+  static const String lequeFechar = 'Fechar';
+
+  /// Chave do "Fechar" do cartão do leque.
+  static const lequeFecharKey = ValueKey('map-leque-fechar');
+
   /// Quanto tempo "Tentar de novo" mostra "Tentando…" se o estado do mapa não
   /// mudar (falhar de novo não muda o estado).
   static const Duration feedbackTentarDeNovo = Duration(seconds: 3);
@@ -115,6 +133,9 @@ class _MapPageState extends ConsumerState<MapPage> {
   /// Largura reservada, à direita, à coluna de controles do mapa.
   static const double _reservaControles = ReparaMapView.reservaControles;
 
+  /// Altura do cartão do leque antes da primeira medição.
+  static const double _alturaEstimadaCartaoLeque = 72;
+
   /// Altura mínima útil da pilha de cartões; abaixo disso ela é omitida (as
   /// ações principais continuam no CTA e nos controles do mapa).
   static const double _cartoesAlturaMinima = ReparaSizes.minTouchTarget;
@@ -138,6 +159,11 @@ class _MapPageState extends ConsumerState<MapPage> {
   final GlobalKey _campoKey = GlobalKey();
   double? _campoBase;
 
+  /// Lugar escolhido na m13, antes de o mapa existir: a câmera o enquadra
+  /// quando o mapa fica pronto ([_aoMapaPronto]). Nunca vai para log nem
+  /// semântica.
+  LugarEncontrado? _lugarPendente;
+
   /// Notifier da origem, guardado no `initState` para o `dispose` poder parar a
   /// leitura sem usar `ref`.
   late final MapOriginController _origem;
@@ -157,6 +183,14 @@ class _MapPageState extends ConsumerState<MapPage> {
   /// Filtro de categoria vigente quando [_listaIds] foi aberta. A lista fecha
   /// se o filtro muda ou se as demandas deixam de estar em `Success`.
   int? _listaFiltro;
+
+  /// Ids dos membros do leque aberto no mapa (AC-15); `null` com ele fechado.
+  /// Quem abre e fecha é o [ReparaMapView] (ver `onLequeMudou`).
+  List<String>? _lequeIds;
+
+  /// Cartão do leque, medido para a atribuição ficar acima dele.
+  final GlobalKey _cartaoLequeKey = GlobalKey();
+  double? _alturaCartaoLeque;
 
   /// "Tentar de novo" em andamento (feedback local, ver
   /// [MapPage.feedbackTentarDeNovo]).
@@ -188,11 +222,12 @@ class _MapPageState extends ConsumerState<MapPage> {
       if (!mounted) return;
       final estado = ref.read(mapOriginControllerProvider);
       // Quem disse "Agora não" não vê o cartão de permissão de novo ao reabrir
-      // o mapa; o cartão da região continua oferecendo "Usar minha
-      // localização".
-      final recusou =
-          estado is MapEmDemonstracao &&
-          estado.motivo == MapMotivoDemonstracao.usuarioRecusou;
+      // o mapa; "Usar minha localização" continua disponível.
+      final recusou = switch (estado) {
+        MapSemLocalizacao(:final motivo) || MapNoLugar(:final motivo) =>
+          motivo == MapMotivoSemLocalizacao.usuarioRecusou,
+        MapAguardandoLocalizacao() || MapNoUsuario() => false,
+      };
       if (_caminhoAtual().startsWith(_prefixoRegistro)) {
         // O mapa nasceu com o fluxo de registro já aberto (deep link ou cold
         // start em `/report/*`, ou o ramo do mapa construído só agora, por
@@ -291,7 +326,27 @@ class _MapPageState extends ConsumerState<MapPage> {
     ref.read(mapSearchControllerProvider.notifier).fechar();
     _buscaTexto.text = lugar.nome;
     _buscaFoco.unfocus();
-    _mapa.mostrarLugar(lugar.coordenada, limites: lugar.limites);
+    // Sem localização ou num lugar escolhido, o lugar passa a ser a origem
+    // das demandas (AC-8); com o usuário posicionado só a câmera move.
+    _origem.escolherLugar(lugar.coordenada);
+    if (_mapa.centroVisivel == null) {
+      // M13: o mapa ainda não existe (nasce centrado no lugar); o enquadramento
+      // dos limites espera ele ficar pronto.
+      _lugarPendente = lugar;
+    } else {
+      _mapa.mostrarLugar(lugar.coordenada, limites: lugar.limites);
+    }
+  }
+
+  /// O mapa ficou pronto: enquadra o lugar escolhido na m13, se houver, e
+  /// depois leva a câmera até a demanda selecionada.
+  void _aoMapaPronto() {
+    final lugar = _lugarPendente;
+    _lugarPendente = null;
+    if (lugar != null) {
+      _mapa.mostrarLugar(lugar.coordenada, limites: lugar.limites);
+    }
+    _focarSelecionada(animado: false);
   }
 
   /// Altura do topo antes da primeira medição: barra de status, campo de busca
@@ -317,6 +372,7 @@ class _MapPageState extends ConsumerState<MapPage> {
       final base = _baseDoCampo();
       // Sem ficha na tela a medição é nula (e a altura antiga é esquecida).
       final ficha = _fichaKey.currentContext?.size?.height;
+      final cartaoLeque = _cartaoLequeKey.currentContext?.size?.height;
       bool mudou(double? medido, double? atual) =>
           medido != null && (atual == null || (medido - atual).abs() >= 0.01);
       final fichaMudou = ficha == null
@@ -325,6 +381,7 @@ class _MapPageState extends ConsumerState<MapPage> {
       if (!mudou(topo, _alturaTopo) &&
           !mudou(cta, _alturaCta) &&
           !fichaMudou &&
+          !mudou(cartaoLeque, _alturaCartaoLeque) &&
           !(base == null ? _campoBase != null : mudou(base, _campoBase))) {
         return;
       }
@@ -333,6 +390,7 @@ class _MapPageState extends ConsumerState<MapPage> {
         _alturaTopo = topo ?? _alturaTopo;
         _alturaCta = cta ?? _alturaCta;
         _alturaFicha = ficha;
+        _alturaCartaoLeque = cartaoLeque ?? _alturaCartaoLeque;
       });
     });
   }
@@ -407,6 +465,14 @@ class _MapPageState extends ConsumerState<MapPage> {
     });
   }
 
+  /// O mapa abriu (ids) ou fechou (`null`) o leque: troca o CTA pelo cartão
+  /// "N demandas no mesmo ponto" e o voltar do sistema passa a fechá-lo.
+  void _aoMudarLeque(List<String>? ids) {
+    if (!mounted) return;
+    if (ids != null) _fecharBusca();
+    setState(() => _lequeIds = ids);
+  }
+
   /// Item do modo lista: troca a lista pela ficha da demanda [id].
   void _abrirDaLista(String id) {
     setState(() {
@@ -451,21 +517,21 @@ class _MapPageState extends ConsumerState<MapPage> {
     }
   }
 
-  /// Ação principal do estado de demonstração [motivo] (cartão e "Centralizar"
-  /// sem posição do usuário). Só `permitir` abre o diálogo do SO, e só por um
-  /// toque do usuário.
-  VoidCallback _acaoPrincipal(MapMotivoDemonstracao motivo) {
+  /// "Usar minha localização" do estado sem localização [motivo] (m13 e
+  /// "Centralizar" sem posição do usuário, AC-6, AC-8). Só `permitir` abre o
+  /// diálogo do SO, e só por um toque do usuário.
+  VoidCallback _acaoPrincipal(MapMotivoSemLocalizacao motivo) {
     return switch (motivo) {
-      MapMotivoDemonstracao.permissaoNegada ||
-      MapMotivoDemonstracao.usuarioRecusou => () {
+      MapMotivoSemLocalizacao.permissaoNegada ||
+      MapMotivoSemLocalizacao.usuarioRecusou => () {
         _liberarRegistroPreso();
         _origem.permitir();
       },
-      MapMotivoDemonstracao.permissaoNegadaPermanente ||
-      MapMotivoDemonstracao.servicoDesligado => () {
+      MapMotivoSemLocalizacao.permissaoNegadaPermanente ||
+      MapMotivoSemLocalizacao.servicoDesligado => () {
         unawaited(_origem.abrirConfiguracoes());
       },
-      MapMotivoDemonstracao.indisponivel => _tentarDeNovo,
+      MapMotivoSemLocalizacao.indisponivel => _tentarDeNovo,
     };
   }
 
@@ -481,11 +547,9 @@ class _MapPageState extends ConsumerState<MapPage> {
     });
   }
 
-  void _agoraNao() => _origem.recusar();
-
   /// "Centralizar no meu local" (AC-3). Com a posição do usuário: nova leitura
   /// e a câmera vai até a última posição conhecida e depois até a nova. Sem
-  /// posição (demonstração): é a ação principal do estado, inclusive com a
+  /// posição (sem localização ou num lugar): é a ação principal do motivo, inclusive com a
   /// permissão negada (toque explícito; desvio registrado em A-5 da spec).
   void _centralizar() {
     final estado = ref.read(mapOriginControllerProvider);
@@ -499,7 +563,7 @@ class _MapPageState extends ConsumerState<MapPage> {
         });
         _mapa.centralizarEm(ultimaLeitura);
         _origem.centralizar();
-      case MapEmDemonstracao(:final motivo):
+      case MapSemLocalizacao(:final motivo) || MapNoLugar(:final motivo):
         _acaoPrincipal(motivo)();
       case MapAguardandoLocalizacao():
         break;
@@ -513,6 +577,8 @@ class _MapPageState extends ConsumerState<MapPage> {
   }
 
   void _aoMudarOrigem(MapOriginState? anterior, MapOriginState atual) {
+    // O lugar pendente só vale para o mapa que nasce em [MapNoLugar].
+    if (atual is! MapNoLugar) _lugarPendente = null;
     if (_tentandoDeNovo) {
       _timerTentando?.cancel();
       setState(() => _tentandoDeNovo = false);
@@ -558,6 +624,19 @@ class _MapPageState extends ConsumerState<MapPage> {
     // `Success` com `selectedId` só nasce de `selectDemanda`.
     ref.listen(nearbyDemandsControllerProvider, (previous, next) {
       final estado = next.isLoading ? null : next.value;
+      // Troca de filtro fecha o leque (AC-17). A recarga que tira um membro
+      // e a seleção já o fecham dentro do mapa.
+      final filtroAntes = switch (previous?.value) {
+        NearbyDemandsSuccess(:final categoriaFiltroId) => categoriaFiltroId,
+        _ => null,
+      };
+      final filtroAgora = switch (next.value) {
+        NearbyDemandsSuccess(:final categoriaFiltroId) => categoriaFiltroId,
+        _ => null,
+      };
+      if (_lequeIds != null && filtroAntes != filtroAgora) {
+        _mapa.fecharLeque();
+      }
       // A lista de um cluster não sobrevive a um recarregamento, a um erro nem
       // a uma troca de filtro: os ids seriam de outro conjunto de pinos. Ouvir
       // a transição (e não olhar no `build`) pega também o carregamento que
@@ -587,10 +666,16 @@ class _MapPageState extends ConsumerState<MapPage> {
     final busca = ref.watch(mapSearchControllerProvider);
 
     return PopScope(
-      // Voltar do sistema fecha a ficha antes de sair da tela (AC-15).
-      canPop: ficha == null,
+      // Voltar do sistema fecha a ficha ou o leque antes de sair da tela
+      // (AC-15, AC-17).
+      canPop: ficha == null && _lequeIds == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && ficha != null) _fecharFicha();
+        if (didPop) return;
+        if (ficha != null) {
+          _fecharFicha();
+        } else if (_lequeIds != null) {
+          _mapa.fecharLeque();
+        }
       },
       child: _buildScaffold(
         context,
@@ -804,32 +889,28 @@ class _MapPageState extends ConsumerState<MapPage> {
     if (origem is MapAguardandoLocalizacao) {
       return const [MapAwaitingCard()];
     }
+    if (origem is MapSemLocalizacao) {
+      // Sem localização a m13 ocupa a aba (ver [_buildTela]).
+      return const [];
+    }
     final demandas = _cartaoDeDemandas(dados, categorias);
-    return [
-      if (origem is MapEmDemonstracao)
-        MapLocationCard(
-          motivo: origem.motivo,
-          tentando: _tentandoDeNovo,
-          onAcaoPrincipal: _acaoPrincipal(origem.motivo),
-          onAgoraNao: _agoraNao,
-        ),
-      ?demandas,
-    ];
+    return [?demandas];
   }
 
   /// Centro do mapa e dados do ponto do usuário para [origem]; `null` enquanto
-  /// a primeira leitura não chega.
+  /// a primeira leitura não chega e sem localização (o mapa não é montado).
   ({Coordenada centro, Coordenada? leitura, double? precisao})? _alvoDoMapa(
     MapOriginState origem,
   ) => switch (origem) {
     MapAguardandoLocalizacao() => null,
     MapNoUsuario(origem: final centro, :final ultimaLeitura, :final precisao) =>
       (centro: centro, leitura: ultimaLeitura, precisao: precisao),
-    MapEmDemonstracao() => (
-      centro: regiaoDemonstracao.centro,
+    MapNoLugar(:final centro) => (
+      centro: centro,
       leitura: null,
       precisao: null,
     ),
+    MapSemLocalizacao() => null,
   };
 
   /// Cartão dos resultados da busca; `null` enquanto o campo não foi medido ou
@@ -892,19 +973,48 @@ class _MapPageState extends ConsumerState<MapPage> {
     required bool temBusca,
     required MapSearchState busca,
   }) {
+    if (origem is MapSemLocalizacao) {
+      // M13 no lugar do mapa (AC-6): sem tiles, chips, CTA nem demandas.
+      return MapNoLocationView(
+        motivo: origem.motivo,
+        tentando: _tentandoDeNovo,
+        onUsarMinhaLocalizacao: _acaoPrincipal(origem.motivo),
+        temBusca: temBusca,
+        busca: busca,
+        textoBusca: _buscaTexto,
+        focoBusca: _buscaFoco,
+        // Sem proximidade: não há mapa à vista (AC-7).
+        onMudarTexto: (texto) =>
+            ref.read(mapSearchControllerProvider.notifier).alterarTexto(texto),
+        onEnviarBusca: _enviarBusca,
+        onLimparBusca: _limparBusca,
+        onEscolherLugar: _escolherLugar,
+        onTentarBuscaDeNovo: () =>
+            ref.read(mapSearchControllerProvider.notifier).tentarDeNovo(),
+      );
+    }
     final topo =
         _alturaTopo ??
         _estimativaTopo(context) +
             (temBusca ? ReparaSizes.floatingControlSize + ReparaSpacing.xs : 0);
     final ctaAltura = _alturaCta ?? ReparaSizes.mapCtaHeight;
     final fichaAberta = ficha != null;
+    final leque = fichaAberta ? null : _lequeIds;
     // Busca em foco (teclado aberto): sem CTA nem chips, para os resultados
     // terem espaço.
     final buscando = temBusca && _buscaFoco.hasFocus && !fichaAberta;
     // Faixa da base coberta pelo CTA (com a folga sob ele).
     final ctaBanda = buscando ? _margemCta : _margemCta + ctaAltura;
     // Faixa da base coberta agora: a ficha medida (que esconde o CTA) ou o CTA.
+    // O cartão do leque fica no lugar do CTA sem mudar `ocupado` (mover a
+    // câmera fecharia o leque); só a atribuição sobe acima dele.
     final baseOcupada = fichaAberta ? (_alturaFicha ?? ctaBanda) : ctaBanda;
+    final baseCoberta = leque == null
+        ? baseOcupada
+        : math.max(
+            baseOcupada,
+            _margemCta + (_alturaCartaoLeque ?? _alturaEstimadaCartaoLeque),
+          );
     // A ficha deixa pelo menos esta faixa do mapa visível, abaixo do topo.
     final alturaMaximaFicha = math.max(
       ReparaSizes.minTouchTarget * 4,
@@ -940,7 +1050,8 @@ class _MapPageState extends ConsumerState<MapPage> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // Mapa (ou o fundo do aguardo da primeira leitura, sem pedir tiles).
+        // Mapa (ou, aguardando a primeira leitura, um fundo neutro, sem pedir
+        // tiles).
         //
         // Com a ficha aberta tudo o que está sob ela (mapa, busca, chips,
         // controles e cartões) sai da árvore de semântica: um leitor de tela
@@ -958,13 +1069,19 @@ class _MapPageState extends ConsumerState<MapPage> {
                     ultimaLeitura: alvo.leitura,
                     precisaoMetros: alvo.precisao,
                     ocupado: EdgeInsets.only(top: topo, bottom: baseOcupada),
-                    // A atribuição fica logo acima do CTA ou da ficha (AC-13).
-                    baseCoberta: baseOcupada + _folgaSobreCta,
+                    // A atribuição fica logo acima do CTA, da ficha ou do
+                    // cartão do leque (AC-13).
+                    baseCoberta: baseCoberta + _folgaSobreCta,
                     controller: _mapa,
-                    onPronto: () => _focarSelecionada(animado: false),
+                    onPronto: _aoMapaPronto,
                     onDemandTap: _selectDemand,
                     onClusterTap: _aoTocarCluster,
+                    onLequeMudou: _aoMudarLeque,
                     onCentralizar: _centralizar,
+                    // Num lugar escolhido o botão faz a ação do motivo (AC-8).
+                    rotuloDoCentralizar: origem is MapNoLugar
+                        ? MapLocationTexts.usarMinhaLocalizacao
+                        : null,
                   ),
           ),
         ),
@@ -1022,14 +1139,38 @@ class _MapPageState extends ConsumerState<MapPage> {
             ),
           ),
 
-        // CTA "Registrar problema", centralizado na base (a ficha tem o seu).
-        if (!fichaAberta && !buscando)
+        // CTA "Registrar problema", centralizado na base (a ficha tem o seu;
+        // com o leque aberto o cartão dele fica no lugar).
+        if (!fichaAberta && !buscando && leque == null)
           Positioned(
             left: ReparaSpacing.md,
             right: ReparaSpacing.md,
             bottom: _margemCta,
             child: Center(
               child: _RegistrarCta(key: _ctaKey, onPressed: _iniciarRegistro),
+            ),
+          ),
+
+        // Cartão do leque aberto (AC-15), no lugar do CTA.
+        if (leque != null)
+          Positioned(
+            left: ReparaSpacing.md,
+            right: ReparaSpacing.md,
+            bottom: _margemCta,
+            child: NotificationListener<SizeChangedLayoutNotification>(
+              onNotification: (_) {
+                _agendarMedicao();
+                return false;
+              },
+              child: SizeChangedLayoutNotifier(
+                child: KeyedSubtree(
+                  key: _cartaoLequeKey,
+                  child: _CartaoDoLeque(
+                    quantidade: leque.length,
+                    onFechar: _mapa.fecharLeque,
+                  ),
+                ),
+              ),
             ),
           ),
 
@@ -1081,6 +1222,64 @@ class _ConteudoDaFicha {
 
   final DemandaProxima? demanda;
   final List<DemandaProxima> membros;
+}
+
+/// Cartão do leque aberto (AC-15): "N demandas no mesmo ponto", a ajuda e
+/// "Fechar" no lugar do CTA.
+class _CartaoDoLeque extends StatelessWidget {
+  const _CartaoDoLeque({required this.quantidade, required this.onFechar});
+
+  final int quantidade;
+  final VoidCallback onFechar;
+
+  @override
+  Widget build(BuildContext context) {
+    return MapFloatingCard(
+      child: Row(
+        children: [
+          const SizedBox(width: ReparaSpacing.xxs),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  MapPage.lequeTitulo(quantidade),
+                  style: ReparaTypography.title.copyWith(
+                    color: ReparaColors.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  MapPage.lequeAjuda,
+                  style: ReparaTypography.bodySmall.copyWith(
+                    color: ReparaColors.inkFaint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: ReparaSpacing.xs),
+          Tooltip(
+            message: MapPage.lequeFechar,
+            excludeFromSemantics: true,
+            child: Semantics(
+              label: MapPage.lequeFechar,
+              child: IconButton(
+                key: MapPage.lequeFecharKey,
+                onPressed: onFechar,
+                icon: const Icon(Icons.close, color: ReparaColors.ink),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(ReparaSizes.minTouchTarget),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// CTA "Registrar problema": pill verde com ícone de câmera e a sombra da

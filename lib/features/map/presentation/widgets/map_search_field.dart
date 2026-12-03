@@ -7,6 +7,9 @@ import 'package:repara/app/theme/typography.dart';
 /// Campo flutuante "Buscar endereço ou bairro" do mapa (design m02): 52 dp,
 /// raio 16, sombra `floating`, ícone de lupa e botão de limpar.
 ///
+/// Com [contornado] (tela "Sem localização", m13) o campo fica sobre o fundo
+/// da página: 54 dp, contorno `borderStrong` de 1,5 e sem sombra.
+///
 /// Só desenha e avisa: quem busca é o `MapSearchController`. O texto e o foco
 /// pertencem à página ([controller], [focusNode]). Nada do que se digita é
 /// registrado em log.
@@ -18,6 +21,8 @@ class MapSearchField extends StatelessWidget {
     required this.onChanged,
     required this.onSubmitted,
     required this.onLimpar,
+    this.rotuloDoCampo = rotulo,
+    this.contornado = false,
   });
 
   /// Texto de ajuda e rótulo semântico do campo.
@@ -35,18 +40,39 @@ class MapSearchField extends StatelessWidget {
   final VoidCallback onSubmitted;
   final VoidCallback onLimpar;
 
+  /// Texto de ajuda e rótulo semântico; padrão [rotulo].
+  final String rotuloDoCampo;
+
+  /// Estilo da m13 (contorno, sem sombra, 54 dp).
+  final bool contornado;
+
+  /// Altura mínima do campo [contornado] (design m13).
+  static const double alturaContornado = 54;
+
   @override
   Widget build(BuildContext context) {
     const raio = BorderRadius.all(Radius.circular(ReparaRadii.floating));
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: ReparaColors.surface,
-        borderRadius: raio,
-        boxShadow: ReparaShadows.floating,
-      ),
+      decoration: contornado
+          ? BoxDecoration(
+              color: ReparaColors.surface,
+              borderRadius: raio,
+              border: Border.all(
+                color: ReparaColors.borderStrong,
+                width: 1.5,
+                strokeAlign: BorderSide.strokeAlignInside,
+              ),
+            )
+          : const BoxDecoration(
+              color: ReparaColors.surface,
+              borderRadius: raio,
+              boxShadow: ReparaShadows.floating,
+            ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: ReparaSizes.floatingControlSize,
+        constraints: BoxConstraints(
+          minHeight: contornado
+              ? alturaContornado
+              : ReparaSizes.floatingControlSize,
         ),
         child: Row(
           children: [
@@ -59,7 +85,7 @@ class MapSearchField extends StatelessWidget {
               // O hint do `InputDecoration` não chega ao leitor de tela como
               // rótulo: o rótulo é explícito.
               child: Semantics(
-                label: rotulo,
+                label: rotuloDoCampo,
                 child: TextField(
                   key: fieldKey,
                   controller: controller,
@@ -84,7 +110,7 @@ class MapSearchField extends StatelessWidget {
                     // do `Semantics` acima, sem ser lido duas vezes.
                     hint: ExcludeSemantics(
                       child: Text(
-                        rotulo,
+                        rotuloDoCampo,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: ReparaTypography.body.copyWith(

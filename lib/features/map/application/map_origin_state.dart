@@ -1,7 +1,7 @@
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 
-/// Por que o mapa está na região de demonstração.
-enum MapMotivoDemonstracao {
+/// Por que o mapa está sem a localização do usuário.
+enum MapMotivoSemLocalizacao {
   /// Permissão ainda não concedida (pode ser pedida).
   permissaoNegada,
 
@@ -74,20 +74,49 @@ final class MapNoUsuario extends MapOriginState {
   String toString() => 'MapNoUsuario(<omitido>)';
 }
 
-/// Mapa na região de demonstração.
-final class MapEmDemonstracao extends MapOriginState {
-  const MapEmDemonstracao({required this.motivo});
+/// Sem a localização do usuário e sem lugar escolhido: a aba Mapa não monta
+/// o mapa nem pede demandas (AC-6).
+final class MapSemLocalizacao extends MapOriginState {
+  const MapSemLocalizacao({required this.motivo});
 
-  final MapMotivoDemonstracao motivo;
+  final MapMotivoSemLocalizacao motivo;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is MapEmDemonstracao && motivo == other.motivo;
+      other is MapSemLocalizacao && motivo == other.motivo;
 
   @override
   int get hashCode => motivo.hashCode;
 
   @override
-  String toString() => 'MapEmDemonstracao(motivo: ${motivo.name})';
+  String toString() => 'MapSemLocalizacao(motivo: ${motivo.name})';
+}
+
+/// Mapa num lugar escolhido pela busca, sem a localização do usuário (AC-7,
+/// AC-8).
+///
+/// [centro] é a origem das demandas; [motivo] é o de antes da escolha (por
+/// que não há localização), usado pela ação "Usar minha localização" e por
+/// `retomar`.
+final class MapNoLugar extends MapOriginState {
+  const MapNoLugar({required this.centro, required this.motivo});
+
+  /// Coordenada do lugar escolhido: dado pessoal (revela onde a pessoa quer
+  /// olhar).
+  final Coordenada centro;
+
+  final MapMotivoSemLocalizacao motivo;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MapNoLugar && centro == other.centro && motivo == other.motivo;
+
+  @override
+  int get hashCode => Object.hash(centro, motivo);
+
+  /// Não expõe a coordenada do lugar (dado pessoal).
+  @override
+  String toString() => 'MapNoLugar(<omitido>, motivo: ${motivo.name})';
 }

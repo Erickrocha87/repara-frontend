@@ -1,8 +1,10 @@
 # Claude Code instructions
 
 @AGENTS.md
-@docs/PROJECT_CONTEXT.md
-@docs/API_CONTRACT.md
+
+Read on demand, not up front:
+- `docs/PROJECT_CONTEXT.md`: stack, architecture, commands, risks. Read the relevant section before touching unfamiliar code.
+- `docs/API_CONTRACT.md`: backend contract. Read it (or delegate to `contract-auditor`) only when a task touches the API.
 
 ## Harness
 - If `docs/PROJECT_CONTEXT.md` has `status: NOT_INITIALIZED`, do not guess the stack: ask the user to run `/harness-init` first. Exception: the user explicitly asks for a quick, isolated change.

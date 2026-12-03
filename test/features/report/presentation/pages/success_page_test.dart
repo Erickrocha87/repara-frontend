@@ -16,6 +16,8 @@ import 'package:repara/app/router/app_router.dart';
 import 'package:repara/app/theme/app_theme.dart';
 import 'package:repara/core/formatting/codigo_protocolo.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
+import 'package:repara/features/demands/application/nearby_demands_controller.dart';
+import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/domain/entities/categoria.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
@@ -83,6 +85,17 @@ class _FakeRepository implements ReparaRepository {
   @override
   Future<DemandaDetalhe> demandaDetalhe(String id) =>
       throw UnimplementedError();
+}
+
+/// Conta as recargas pedidas ao controller do mapa, sem chamar o repositório.
+class _MapaEspiao extends NearbyDemandsController {
+  int recargas = 0;
+
+  @override
+  Future<NearbyDemandsState> build() async => const NearbyDemandsEmpty();
+
+  @override
+  Future<void> reload() async => recargas++;
 }
 
 class _PreloadedDraft extends ReportDraftController {
@@ -435,6 +448,25 @@ void main() {
       expect(h.draft.coordenada, isNull);
       expect(h.envio, isA<EnvioOcioso>());
       expect(h.container.read(resultadoEnvioProvider), isNull);
+    });
+
+    testWidgets('sair da tela recarrega as demandas do mapa (matching '
+        'assíncrono: a demanda nova só existe depois do envio)', (
+      tester,
+    ) async {
+      final mapa = _MapaEspiao();
+      await _open(
+        tester,
+        resultado: _resultado(),
+        overrides: [nearbyDemandsControllerProvider.overrideWith(() => mapa)],
+      );
+      expect(mapa.recargas, 0);
+
+      await tester.ensureVisible(_voltarAoMapa);
+      await tester.tap(_voltarAoMapa);
+      await tester.pumpAndSettle();
+
+      expect(mapa.recargas, 1);
     });
 
     testWidgets('o voltar do sistema não fecha: leva ao mapa e limpa', (

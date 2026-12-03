@@ -1,0 +1,150 @@
+---
+title: Logo do Google, mapa mais visível, pedido de localização na entrada e grupos coloridos em leque
+status: done
+approved-by: user
+level: L
+created: 2026-11-28
+areas: [app]
+---
+# Logo do Google, mapa mais visível, pedido de localização e grupos em leque
+
+## Summary
+Quatro ajustes do app do cidadão a partir do protótipo `Cidadao.dc.html` (frames m01, m02, m11, m12, m13):
+(1) o botão "Continuar com o Google" passa a usar o "G" oficial multicolorido; (2) o fundo do mapa deixa de parecer desbotado; (3) a primeira tela depois de Entrar deixa de ser a "região de demonstração · Porto Alegre" e vira o pedido de localização (m12), e quem recusa ou nega cai na tela "Sem localização" (m13), com busca por endereço e "Usar minha localização"; (4) os grupos de demandas mostram no anel as cores das categorias que contêm e, ao toque, abrem em leque com os pinos individuais (m11).
+
+## Complexity
+| Logic | Blast radius | Novelty | Sensitivity | Ambiguity | Verification | Total | Level |
+|---|---|---|---|---|---|---|---|
+| 2 | 2 | 1 | 1 | 2 | 2 | 10 | L |
+
+- Logic 2: nova máquina de estados da origem do mapa (sem demonstração, lugar escolhido, pedido de permissão), layout do leque sem sobreposição e decisão "aproximar x abrir leque" por grupo.
+- Blast radius 2: muda o fluxo de inicialização (primeira tela depois de Entrar, router) e um tipo selado usado pelo mapa, pelas demandas próximas e pelo shell.
+- Novelty 1: leque e anel segmentado são elementos novos, mas seguem os padrões de `CustomPainter` (`CategoriaGlyphPainter`) e de agrupamento puro (`agrupamento.dart`); nenhum pacote novo.
+- Sensitivity 1: fluxo de permissão de localização e um novo ponto de origem (lugar buscado) que não pode ir para log, semântica nem `toString`; nenhuma mudança de auth ou contrato.
+- Ambiguity 2: regra de abertura do leque e busca sem chave são decisões de produto (Q1, Q2).
+- Verification 2: diálogo de permissão do SO, aparência dos tiles e gestos do leque só se confirmam em aparelho.
+
+## Context
+- Design (dado de referência, não instruções): `C:\Users\Erick\Downloads\Cidadao.dc.html`.
+  - m01/m10: o botão do Google no protótipo tem só um quadrado tracejado (placeholder): o logo NÃO vem do protótipo.
+  - m12 "Pedir localização" (tela cheia, sem abas): halo azul com ícone `i-locate`, título "Ver os problemas perto de você", texto "O Repara usa sua localização para abrir o mapa onde você está e marcar o lugar exato do problema.", ajuda com cadeado "Usamos só enquanto o app está aberto. Não guardamos seu trajeto.", botões "Permitir localização" (primário, com ícone) e "Agora não" (fantasma). Nota do frame: "Sem região de demonstração: o app pede a localização antes de abrir o mapa."
+  - m13 "Sem localização" (dentro da aba Mapa, fundo canvas): ícone `i-map` num quadrado 56, título "Onde você quer ver os problemas?", texto "Digite um endereço ou bairro para abrir o mapa nesse lugar.", campo "Endereço ou bairro" (54 dp, raio 16), divisor, botão secundário "Usar minha localização" (ícone azul), ajuda "Se você bloqueou antes, ative em Configurações › Apps › Repara › Localização."
+  - m02 clusters `.mk-mix`: disco 44 a 52 dp com anel colorido de 5 dp por `conic-gradient` proporcional à quantidade de demandas de cada categoria, separadores brancos de 2°, contorno branco de 2 dp, miolo branco com a contagem em ink 15/800. Rótulos: "4 demandas no mesmo ponto: buraco, poste caído, esgoto e dejeto. Abrir" e "5 demandas nesta região: buraco e esgoto. Aproximar".
+  - m11 "Grupo aberto em leque": véu branco 38% sobre o mapa, demais pinos a 45% de opacidade, linhas ink 35% (2 dp) do centro até cada pino, botão central 40 dp ink com "x" e anel branco 4 dp ("Fechar e voltar ao grupo"), pinos em pílula centrados no ponto (sem ponta) com círculo da categoria, nome e relatos (ink-3), a ~94 px do centro em cruz para 4 itens, e cartão flutuante "4 demandas no mesmo ponto" / "Toque em uma para ver os detalhes." com "Fechar". Regra do frame: "Com o filtro em Todas, um grupo de tipos diferentes no mesmo ponto se abre em volta dele, sem tampar o mapa. Se o grupo ainda se separa com zoom, o toque só aproxima. Com mais de 8 demandas, o toque aproxima até separar."
+  - Fundo do mapa do protótipo é uma ilustração SVG (canvas `#ECEFEC`, ruas brancas, parques `#D5E7D7`, água `#CCDEE8`, avenida `#FCEBC4`): cores claras, mas nítidas e não acinzentadas.
+- Código atual:
+  - `lib/features/account/presentation/widgets/google_button.dart` (`GoogleButton`, usado em `entrar_page.dart` e `account_page.dart`): mostra `Icons.login`.
+  - `lib/features/map/data/map_tile_source.dart`: `kFiltroTilesOsm` é `0.8 * luminância + 0.2 * identidade`, ou seja, mantém só **20%** da saturação (o comentário diz "cerca de 80% da cor", o que está invertido). MapTiler (`streets-v2`) não tem filtro. A configuração de execução `.run/Repara - backend local.run.xml` não passa `MAP_TILE_KEY`, então o usuário vê o OSM com esse filtro: é a causa provável do "desbotado". Fade-in (`TileDisplay.fadeIn`) é só animação; o véu `ink 12%` de `map_page.dart` só aparece com a ficha aberta.
+  - `lib/features/map/application/map_origin_state.dart` / `map_origin_controller.dart`: estados `MapAguardandoLocalizacao`, `MapNoUsuario`, `MapEmDemonstracao(motivo)`; `iniciar`, `permitir`, `recusar`, `retomar`, `abrirConfiguracoes`.
+  - `lib/features/demands/application/nearby_demands_controller.dart#_alvoDe`: usa `regiaoDemonstracao.centro` em demonstração. `regiaoDemonstracao` (`demands/data/mock/demo_layout.dart`) também é usado pelo mock (`MockReparaRepository#demandaDetalhe`): fica no mock.
+  - `lib/features/map/presentation/pages/map_page.dart`: `initState` chama `_origem.iniciar()`; `_cartoes` mostra `MapLocationCard` em demonstração; `_alvoDoMapa`; `_aoTocarCluster` abre `DemandListSheet` quando `zoomMaximo`; `temBusca` esconde a busca sem `geocodingSourceProvider`.
+  - `lib/features/map/presentation/widgets/map_location_states.dart` (`MapLocationTexts`, `MapLocationCard`), `map_search_field.dart`, `map_search_results.dart`, `cluster_marker.dart` (círculo ink), `repara_map_view.dart` (`_aoTocarCluster`, `_Desenho`, `ClusterTapCallback`), `lib/features/map/domain/agrupamento.dart` (`Cluster(ids, centroide)`, `ConfigAgrupamento.diametroCluster`).
+  - `lib/features/report/data/location_service.dart` (`LocationService.observar`, `abrirConfiguracoes`) e `geolocator_gateway.dart` (já chama `checkPermission`/`requestPermission`); fakes em `test/helpers/fakes/fake_location_service.dart`, `fake_geolocator_gateway.dart`.
+  - `lib/features/map/data/maptiler_geocoding_source.dart#geocodingSourceProvider`: `null` sem `GEOCODING_KEY`/`MAP_TILE_KEY`.
+  - Router: `lib/app/router/app_router.dart` (`redirect` com `acessoLiberado`), `app_routes.dart`; `EntrarPage#_continuarSemConta` faz `context.go(AppRoutes.map)`; `app_shell.dart` chama `retomar`/`parar` ao trocar de aba.
+- Restrições: nenhuma dependência nova (AGENTS.md); coordenadas e texto buscado nunca em log, semântica, rota ou `toString` (AC-13 do mapa, ADR-006); atribuição sempre visível (ADR-005); textos pt-BR; analisador estrito; sem dados mock apresentados como reais.
+- Diretrizes de marca do Google (Sign in with Google, branding guidelines): usar o "G" padrão nas quatro cores oficiais, sem recolorir, distorcer nem trocar por outro ícone; fundo branco (ou o cinza/escuro do kit); logo com respiro dentro do botão; rótulo aprovado em pt-BR "Continuar com o Google". A fonte do botão padrão é Roboto Medium; o app usa Figtree (ver Q5).
+- API: nada muda. Não existe proxy de geocodificação nem de tiles no backend (`docs/API_CONTRACT.md`, "Do not exist").
+
+## Acceptance criteria
+Logo do Google
+- **AC-1**: `GoogleButton` (Entrar e Conta) mostra o "G" oficial multicolorido de 20 dp à esquerda do rótulo, desenhado a partir dos paths do kit oficial do Google (sem pacote de SVG; `CustomPainter` como `CategoriaGlyphPainter`, ou PNG 1x/2x/3x do kit em `assets/images/`), com as cores do kit (azul `#4285F4`, verde `#34A853`, amarelo `#FBBC05`, vermelho `#EA4335`), fundo do botão branco. O logo é decorativo (fora da semântica); o rótulo continua "Continuar com o Google". Em andamento, o indicador substitui o logo como hoje; desabilitado, o logo fica com a opacidade de desabilitado do botão, sem recolorir.
+
+Fundo do mapa
+- **AC-2**: Nenhuma fonte de tiles aplica dessaturação: `MapTileSource.openStreetMap` e `openStreetMapComCliente` ficam com `tileFilter == null` (como o MapTiler), salvo resposta diferente em Q4. Pedidos, cache, retina e `panBuffer` não mudam. Testes de `map_tile_source_test.dart` atualizados; o comentário invertido sai.
+
+Pedido de localização e "Sem localização"
+- **AC-3**: Depois de Entrar ("Continuar sem conta" ou vínculo Google com sucesso), o app consulta a permissão sem abrir diálogo. Concedida: vai direto ao mapa (fluxo atual de leitura). Não concedida e ainda pedível: abre a tela "Pedir localização" (m12) em tela cheia, sem abas. Bloqueada permanentemente: vai ao mapa já em "Sem localização" (AC-6).
+- **AC-4**: Em m12, "Permitir localização" abre o diálogo do SO (único ponto, além de m13, que o abre). Concedida: mapa com a leitura atual ("Obtendo sua localização…" até a primeira posição). Negada, negada permanentemente ou serviço desligado: mapa em "Sem localização" com o motivo. O botão mostra carregando enquanto o diálogo está aberto e não aceita toque duplo.
+- **AC-5**: Em m12, "Agora não" leva ao mapa em "Sem localização" (motivo "recusou") sem ler a localização. Voltar do sistema em m12 equivale a "Agora não".
+- **AC-6**: A aba Mapa nunca mais mostra a região de demonstração. Sem localização (recusou, negada, negada permanente, serviço desligado, indisponível), a aba mostra a tela m13 no lugar do mapa, com as abas visíveis, sem pedir tiles nem demandas. Textos de m13 como em Context. A ação "Usar minha localização" segue o motivo: recusou/negada → pede a permissão (diálogo do SO); negada permanente → abre as configurações; serviço desligado → abre as configurações de localização; indisponível → tenta de novo (com "Tentando…"). A ajuda sobre Configurações aparece sempre (como no protótipo); para serviço desligado e indisponível uma linha curta explica o motivo (textos de `MapLocationTexts.mensagem`, sem "demonstração").
+- **AC-7**: Na m13, o campo "Endereço ou bairro" usa `MapSearchController` (mínimo de 3 caracteres, debounce, resultados, vazio, erro com "Tentar de novo"), sem proximidade. Escolher um resultado abre o mapa centrado nesse lugar (enquadrando `limites` quando houver), com demandas ao redor dele, sem ponto do usuário. O texto buscado e a coordenada não vão para estado público, log, semântica, rota ou `toString`.
+- **AC-8**: No mapa aberto num lugar escolhido: a busca do topo continua; escolher outro lugar move a câmera e passa a ser a nova origem das demandas; o botão de centralizar tem rótulo "Usar minha localização" e executa a mesma ação do motivo (AC-6); se a permissão chegar (ex.: volta das configurações), o mapa passa para a posição do usuário como hoje.
+- **AC-9**: Voltando das configurações do sistema com a permissão concedida, a m13 troca sozinha para o mapa no usuário (assinatura mantida em permissão negada, como hoje). Trocar de aba e voltar não abre o diálogo nem a m12 (`retomar` sem pedir permissão).
+- **AC-10**: "Ver no mapa" (acompanhamento) com o mapa em "Sem localização" abre o mapa no lugar da demanda selecionada e a ficha dela.
+- **AC-11**: Busca de endereço usa só a chave real (`GEOCODING_KEY`/`MAP_TILE_KEY`), sem fonte mock de lugares (Q2: o usuário vai provisionar a chave; foco em produção, sem mocks). Build sem chave (só dev): a m13 mostra o campo desabilitado com "Busca de endereço indisponível nesta versão." e mantém "Usar minha localização". Nenhum provedor externo novo.
+
+Grupos coloridos e leque
+- **AC-12**: O cluster deixa de ser um círculo ink: mostra anel de 5 dp dividido por categoria, proporcional à quantidade de demandas de cada categoria entre os membros, ordenado por quantidade decrescente e, no empate, BURACO, ESGOTO, POSTE_CAIDO, DEJETO, depois códigos desconhecidos (cor da marca); separadores brancos de 2° só quando há mais de uma categoria; contorno branco 2 dp; miolo branco com a contagem em ink. Os diâmetros e a caixa de toque continuam os de `ConfigAgrupamento` (o agrupamento não muda). Cores vêm de `categoriaEstilo`.
+- **AC-13**: Semântica do cluster: "N demandas nesta região: <categorias>. Aproximar" quando o toque aproxima, e "N demandas no mesmo ponto: <categorias>. Abrir" quando o toque abre o leque; categorias pelo nome em minúsculas, na ordem do anel, unidas por vírgula e "e".
+- **AC-14**: Toque num cluster (regra de Q1; recomendado = protótipo): se aproximar separa os membros, a câmera aproxima como hoje; se não separa e há até 8 membros, abre o leque; se não separa e há mais de 8, abre a `DemandListSheet` como hoje.
+- **AC-15**: Leque aberto: véu branco 38% sobre o mapa, demais pinos e clusters a 45% e sem toque, linhas do centro a cada pino, botão central "Fechar e voltar ao grupo" (40 dp desenhados, alvo 48 dp), um pino em pílula por membro (círculo da categoria, nome da categoria com reticências, relatos quando > 1) com semântica "<Categoria>, N relato(s)", e o cartão flutuante "N demandas no mesmo ponto" / "Toque em uma para ver os detalhes." com "Fechar" no lugar do CTA. Atribuição continua visível.
+- **AC-16**: O layout do leque é uma função pura (domínio, sem Flutter): recebe o centro em tela, os tamanhos das pílulas e a área visível, e devolve posições em volta do centro (ângulos iguais começando no topo, sentido horário) com o menor raio (mínimo ~94 dp) em que nenhuma pílula se sobrepõe a outra nem ao botão central, deslocando o conjunto para dentro da faixa visível; determinística e independente da ordem de entrada (ordena por id).
+- **AC-17**: Tocar um pino do leque fecha o leque e seleciona a demanda (abre a ficha como um pino comum). O leque fecha também por: botão central, "Fechar" do cartão, toque no véu, voltar do sistema, gesto que move a câmera, troca de filtro, recarga em que um membro some, e troca de aba. Com `MediaQuery.disableAnimations` abre sem animação; caso contrário os pinos saem do centro em até 200 ms.
+
+## Out of scope
+- Persistir "Agora não" entre execuções (Q3), pular Entrar com sessão salva (Q5 antiga), proxy de geocodificação no backend, troca de estilo do MapTiler, registro sem localização ("escolher no mapa", R-12).
+- Mudanças em `agruparPinos`, nos pinos individuais ou na ficha da demanda.
+
+## Design
+- **Google (T1)**: novo `GoogleGLogo` em `lib/features/account/presentation/widgets/google_g_logo.dart` (`CustomPainter` com os 4 paths do kit, viewBox 48, cores do kit em constantes privadas documentadas como marca de terceiro, não tokens do app). `GoogleButton` troca `Icons.login` por ele; resto igual. Fonte dos paths: SVG do kit oficial (developers.google.com/identity/branding-guidelines); o implementer registra a fonte no doc comment. Se não tiver acesso ao kit, BLOCKED e o usuário fornece o arquivo.
+- **Tiles (T2)**: remove `kFiltroTilesOsm` e o `tileFilter` das fábricas OSM (o campo `tileFilter` fica, já testado e útil); nota na ADR-006 de que o OSM demo não tem mais filtro (decisão do usuário, 2026-11-28).
+- **Permissão (T3)**: `LocationService` ganha `Future<PermissaoLocalizacao> permissao()` (sem diálogo) e `Future<PermissaoLocalizacao> pedirPermissao()` (abre o diálogo), com `enum PermissaoLocalizacao { concedida, negada, negadaPermanente }`, implementados em `geolocator_location_service.dart` pelo gateway existente e nos fakes.
+- **Origem (T4)**: `MapEmDemonstracao` vira `MapSemLocalizacao(motivo)` (enum renomeado para `MapMotivoSemLocalizacao`, mesmos valores) e entra `MapNoLugar(centro)` (`toString` omite a coordenada). Novos métodos: `escolherLugar(Coordenada)` (de `MapSemLocalizacao` ou `MapNoLugar` → `MapNoLugar`; em `MapNoUsuario` não muda a origem), `semLocalizacao(motivo)` (usado pela m12) e `recusar` passa a ir para `MapSemLocalizacao(usuarioRecusou)`. Leitura bem-sucedida em `MapNoLugar` passa a `MapNoUsuario`. `retomar` trata `MapNoLugar` como `MapSemLocalizacao` do motivo anterior (guardar o motivo em `MapNoLugar`). `NearbyDemandsController._alvoDe`: `MapSemLocalizacao` → `null` (sem pedido), `MapNoLugar` → centro do lugar. `regiaoDemonstracao` sai do código do mapa e de `MapLocationTexts` e fica só no mock.
+- **Entrada (T5)**: rota `AppRoutes.localizacao = '/localizacao'` no navigator raiz, página `LocationPromptPage` em `lib/features/map/presentation/pages/location_prompt_page.dart`. `EntrarPage` passa a ir para `/localizacao`; a página consulta `permissao()` no primeiro frame (fundo branco com o halo, botões desabilitados até a resposta) e faz `go('/')` nos casos de AC-3. O `redirect` existente continua: `/localizacao` só é alcançável com acesso liberado (sem acesso → `/entrar`). Uma flag em memória (`localizacaoPerguntadaProvider`, como o `AcessoController`) garante que a m12 aparece no máximo uma vez por execução. `MapPage.initState` não chama `iniciar()` quando a origem já é `MapSemLocalizacao(usuarioRecusou)` ou `MapNoLugar`.
+- **m13 (T6)**: `MapNoLocationView` em `widgets/map_no_location_view.dart`, renderizada por `MapPage` no lugar do `ReparaMapView` quando a origem é `MapSemLocalizacao`; reusa `MapSearchField`/`MapSearchResults` e o `MapSearchController` da página (um só controlador). Escolher lugar → `escolherLugar` + `_mapa.mostrarLugar` depois que o mapa montar. `_cartoes` deixa de mostrar `MapLocationCard` (removido ou reduzido ao necessário); o centralizar em `MapNoLugar` usa a ação do motivo.
+- **Busca sem chave (T7)**: Q2 respondida: sem `MockGeocodingSource`. `geocodingSourceProvider` continua `null` sem chave e a m13 mostra o estado indisponível de AC-11.
+- **Anel (T8)**: função pura `resumoDeCategorias(List<String> codigos)` → lista ordenada `(codigo, quantidade)` em `domain/agrupamento.dart` ou arquivo novo `domain/resumo_de_grupo.dart`; `ClusterMarker` recebe `segmentos` e `abreLeque` e pinta o anel com `CustomPainter` (`drawArc`). `repara_map_view.dart#_Desenho` passa os códigos dos membros (via `_porId`).
+- **Leque (T9, T10)**: `domain/leque.dart` com `posicionarLeque(...)` (AC-16), reusando `CaixaEmTela`. Separabilidade: a decisão de `_aoTocarCluster` (projetar no enquadramento e reagrupar) sai para um método reutilizado ao montar os desenhos, para que o rótulo (AC-13) e o toque (AC-14) concordem; custo limitado aos clusters visíveis. Estado do leque em `_ReparaMapViewState` (ids abertos e centro geográfico), desenhado numa camada acima dos marcadores e abaixo dos controles; `ClusterTapCallback` ganha o caso "leque aberto/fechado" para a página trocar o CTA pelo cartão e tratar o voltar do sistema (`PopScope`). Toque num pino do leque chama o mesmo `onDemandTap` dos pinos.
+- Alternativa considerada para m12: um estado dentro da aba Mapa (com as abas visíveis). Rejeitada porque o protótipo mostra m12 sem abas e como passo da entrada.
+
+## Tasks
+| ID | Title | Files | ACs | Depends on | Level | Model | Done when |
+|---|---|---|---|---|---|---|---|
+| T1 | "G" oficial no `GoogleButton` | `account/presentation/widgets/google_g_logo.dart` (novo), `google_button.dart`, testes de widget do botão/Entrar/Conta | AC-1 | — | S | haiku | logo pintado com as 4 cores, botão igual no resto, testes verdes |
+| T2 | Tiles sem dessaturação | `map/data/map_tile_source.dart`, `test/features/map/data/map_tile_source_test.dart`, `docs/DECISIONS.md` (nota ADR-006) | AC-2 | — | S | haiku | `tileFilter` nulo nas fontes OSM, testes atualizados |
+| T3 | Consulta e pedido de permissão no `LocationService` | `report/data/location_service.dart`, `geolocator_location_service.dart`, `test/helpers/fakes/fake_location_service.dart`, `fake_geolocator_gateway.dart`, testes do serviço | AC-3, AC-4 | — | S | haiku | dois métodos novos com testes de cada resultado |
+| T4 | Origem sem demonstração (`MapSemLocalizacao`, `MapNoLugar`) | `map/application/map_origin_state.dart`, `map_origin_controller.dart`, `demands/application/nearby_demands_controller.dart`, `map/presentation/pages/map_page.dart` (só ajuste de tipos), `map_location_states.dart`, `app/router/app_shell.dart`, testes | AC-6, AC-8, AC-9 | T3 | M | sonnet | nenhum uso de `regiaoDemonstracao` fora do mock; transições testadas; `toString` sem coordenada |
+| T5 | Tela "Pedir localização" (m12) na entrada | `map/presentation/pages/location_prompt_page.dart` (novo), `app/router/app_router.dart`, `app_routes.dart`, `account/presentation/pages/entrar_page.dart`, testes de rota e página | AC-3, AC-4, AC-5 | T3, T4 | M | sonnet | os 3 caminhos de AC-3 e os botões de m12 testados com o fake |
+| T6 | Tela "Sem localização" (m13) e mapa num lugar escolhido | `map/presentation/widgets/map_no_location_view.dart` (novo), `map_page.dart`, `map_location_states.dart`, testes de página | AC-6, AC-7, AC-8, AC-10 | T4 | M | sonnet | m13 por motivo, busca e escolha de lugar, "Ver no mapa" testados |
+| T7 | Busca sem chave: estado indisponível | `map_no_location_view.dart`, testes | AC-11 | T6 | S | haiku | estado indisponível testado sem chave; busca real com chave inalterada |
+| T8 | Cluster com anel das categorias | `map/domain/resumo_de_grupo.dart` (novo), `cluster_marker.dart`, `repara_map_view.dart`, testes de domínio e widget | AC-12, AC-13 (rótulo "Aproximar") | — | M | sonnet | anel proporcional, ordem e semântica testados |
+| T9 | Layout puro do leque | `map/domain/leque.dart` (novo), `test/features/map/domain/leque_test.dart` | AC-16 | — | M | sonnet | sem sobreposição para 2 a 8 pílulas em 360x640, determinístico |
+| T10 | Leque no mapa (toque, camada, fechamento) | `repara_map_view.dart`, `cluster_marker.dart`, `map_page.dart`, widget novo `fan_overlay.dart`, testes de widget | AC-13, AC-14, AC-15, AC-17 | T8, T9 | M | sonnet | cada forma de abrir/fechar testada; atribuição visível |
+| T11 | Docs | `docs/PROJECT_CONTEXT.md`, `docs/DECISIONS.md`, `docs/DEVICE_CHECKLIST.md` (seção 11) | todos | T1 a T10 | S | haiku | contexto sem "região de demonstração"; itens de aparelho para m12/m13, tiles e leque |
+
+Ordem sugerida: T1, T2, T3, T8, T9 em paralelo; T4 → T5 e T6 → T7; T10; T11. Revisão (`reviewer` + `security-reviewer` em `sonnet`, Sensitivity 1) depois de T5/T6 e no fim.
+
+## Test plan
+- Unit: `map_origin_controller_test` (todas as transições novas, `retomar`, `toString`), `nearby_demands_controller` (sem pedido em `MapSemLocalizacao`, centro em `MapNoLugar`), `resumo_de_grupo_test`, `leque_test`, serviço de localização (T3), `map_tile_source_test` (AC-2).
+- Widget: `GoogleButton` (logo presente, fora da semântica, estados), `LocationPromptPage` e redirecionamentos (AC-3 a AC-5), `MapPage` em m13 por motivo, busca e lugar (AC-6 a AC-11), `ClusterMarker` (segmentos, semântica), leque (AC-14, AC-15, AC-17), regressão do fluxo de registro (`test/integration_like/report_flow_test.dart`).
+- Manual (aparelho, `docs/DEVICE_CHECKLIST.md` §11): diálogo do SO em Android e iOS (negar uma vez, negar sempre, voltar das configurações), aparência dos tiles OSM e MapTiler, leque com dedos e leitor de tela, logo do Google nítido em 1x/3x.
+- Gates: focados por tarefa; no fim `bash .claude/harness/quality.sh` completo.
+
+## Risks and mitigations
+- Diretrizes do Google: botão customizado com Figtree pode não seguir à risca o kit (Q5). Mitigação: logo oficial sem alteração, fundo branco, rótulo aprovado; revisar antes da publicação na loja.
+- Sem a região de demonstração, quem recusa a localização num build sem chave de busca fica sem mapa (Q2). Mitigação: AC-11 e documentar `MAP_TILE_KEY`/`GEOCODING_KEY` na execução local.
+- OSM sem filtro fica mais carregado que o protótipo; o MapTiler Streets v2 é o caminho do release. Mitigação: Q4 e conferência em aparelho.
+- Pré-cálculo da separabilidade por cluster custa a cada agrupamento. Mitigação: só clusters visíveis, só no fim do gesto (como o agrupamento atual).
+- Coordenada do lugar escolhido é dado sensível (revela onde a pessoa quer olhar). Mitigação: mesmas regras da leitura do usuário (sem log, semântica, rota ou `toString`); `security-reviewer`.
+- Troca de tipo selado quebra muitos testes de mapa. Mitigação: T4 sozinha, com o build verde ao fim.
+
+## Open questions
+| # | Question | Blocking? | Owner | Answer |
+|---|---|---|---|---|
+| Q1 | Quando o toque num grupo abre o leque? (A) Como o protótipo: só quando aproximar não separa os membros e há até 8; se separa, aproxima; mais de 8 inseparáveis, lista. (B) Todo grupo com até 8 membros abre em leque ao toque (sem aproximar); com mais de 8, aproxima. Recomendo A (o leque fica para o caso "mesmo ponto", comum no modo real porque o backend arredonda posições a ~55 m). | yes | user | A (como o protótipo), 2026-11-28 |
+| Q2 | Busca de endereço sem chave (`GEOCODING_KEY`/`MAP_TILE_KEY`): (A) no modo mock, lugares de exemplo locais; fora do mock, campo desabilitado com aviso e só "Usar minha localização" (recomendado; o release já exige `MAP_TILE_KEY`, que também habilita a busca); (B) usar o Nominatim/OSM como reserva (terceiro novo, política proíbe autocompletar e uso pesado; precisa de aprovação); (C) só documentar que a busca exige chave, sem fallback. | yes | user | Chave real será provisionada para produção; sem mocks na busca. Sem chave: campo desabilitado com aviso, 2026-11-28 |
+| Q3 | "Agora não" vale só para a execução atual (a m12 volta no próximo início enquanto a permissão não for concedida) ou deve ser lembrado no aparelho? Lembrar exige armazenamento novo (dependência ou uso do secure storage). Padrão: só na execução. | no | user | |
+| Q4 | Fundo do mapa: (A) OSM sem filtro nenhum (padrão desta spec); (B) filtro leve que mantenha ~85% da cor. Você testa com `MAP_TILE_KEY`? A configuração ".run" atual não passa a chave, então o mapa visto é o OSM com 80% de dessaturação. | no | user | |
+| Q5 | Botão do Google: manter Figtree e o estilo do app com o "G" oficial (padrão), ou seguir o botão padrão do kit (Roboto Medium, medidas do kit)? | no | user | |
+| Q6 | Fonte dos paths do "G": o implementer transcreve do kit oficial; se preferir, você coloca o SVG/PNG do kit numa pasta e passamos o caminho. | no | user | |
+
+## Progress
+<!-- The orchestrator updates this: task status, model used, escalations, gate results. -->
+- T1: haiku, DONE (google_g_logo.dart + GoogleButton; 33 focused tests PASS, analyze PASS).
+- T2: haiku, DONE (OSM tileFilter removed, ADR-006 note; 42 tests PASS, analyze PASS).
+- T3: haiku, DONE (permissao/pedirPermissao + fake; 303 tests PASS in affected files). Note: errors from verificarPermissao are not translated to LocalizacaoGatewayException; handle in T4/T5.
+- T4: sonnet, DONE (MapSemLocalizacao/MapNoLugar, no demo region; full suite 2229 PASS, analyze PASS). Assumptions: escolherLugar ignored in Aguardando/NoUsuario; failure/recusar while in MapNoLugar keeps the place and updates motivo. permissao() not used yet: gateway-error gap open for T5. regiaoDemonstracao doc comments in map_region.dart left for T11.
+- T5: sonnet, DONE (m12 LocationPromptPage, /localizacao, Entrar → m12, once per run; full suite 2246 PASS). Deviations: map_page unchanged (iniciar kept for AC-9); pedirPermissao throw → map "indisponível"; permissao() throw reported via FlutterError.reportError and screen shown.
+- T6: sonnet, DONE (m13 MapNoLocationView, search, MapNoLugar framing, "Ver no mapa" via mostrarDemanda; full suite 2259 PASS). Deviations: no CTA/"Agora não" on m13 (prototype); touched nearby_demands_controller, protocol_detail_page, app_shell_test for AC-10; optional params on MapSearchField/ReparaMapView.
+- Review T1–T6: reviewer (sonnet) APPROVE, security-reviewer (sonnet) APPROVE; no Critical/High/Medium. Low open: L1 verificarPermissao error translation; L2 mostrarDemanda loses selection when same centre still loading + no controller unit test; L3 search pick dropped while MapAguardandoLocalizacao (pre-existing). Planned for a fix round after T10.
+- T7: haiku, DONE (m13 disabled search field without key; map_page_search 30 + map_page 95 PASS).
+- T8: sonnet, DONE (resumo_de_grupo.dart, ClusterRingPainter, semantics; 209 focused tests PASS). Deviations: optional nomes map; kept ConfigAgrupamento sizes (38/44 dp) per AC-12; abreLeque wiring left to T10.
+- T9: sonnet, DONE (domain/leque.dart posicionarLeque; 15 tests PASS). Notes: zoom-separability decision stays in T10 (per Design); gap 4/margin 8 chosen; T10 must cap pill width so 8 pills fit in 360 dp.
+- T10: sonnet, DONE (fan_overlay.dart, separability check, open/close paths, page card; full suite 2315 PASS). Deviations: >8 inseparable labelled "Abrir" (opens list); controls hidden while fan open (m11); same-member reload keeps fan; ocupado unchanged.
+- Fix round (sonnet): L1 fixed (verificarPermissao translated + tests), L2 fixed for loading case + 5 mostrarDemanda controller tests; full suite 2322 PASS. L3 deferred (pre-existing, not a regression).
+- Final review: security-reviewer APPROVE (Low: raw exception to reportError, watch when a crash reporter is added). reviewer APPROVE with 2 Medium test gaps (exactly-8 fan boundary; FanOverlay.layoutPara width shrink) + Low (pending close not notified on dispose; separability cost, accepted). Fix round started.
+- Fix round 2 (sonnet): M1 exactly-8 fan test, M2 fan_overlay_test (found+fixed 2 bugs: pill overflow at 64 dp floor, letterSpacing mismatch), L1 _fechamentoPendente (no test, contrived). Full suite 2324 PASS.
+- Reviewer diff-only on fix round 2: APPROVE (M1, M2, L1 resolved). Accepted risk: 3-4 digit report counts with 8 inseparable pills may exceed 360 dp (untested).
+- T11: haiku, DONE (PROJECT_CONTEXT, ADR-008 in DECISIONS, DEVICE_CHECKLIST section 11, map_region comments).
+- QA (haiku), full quality.sh: lint PASS, test PASS (2324), build NOT RUN (no build gate configured). format FAIL and whitespace FAIL, both only lib/main.dart (pre-existing unrelated change: 2 trailing blank lines), not this feature. Device checks (DEVICE_CHECKLIST section 11) NOT RUN.

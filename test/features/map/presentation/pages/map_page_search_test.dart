@@ -14,6 +14,8 @@ import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
 import 'package:repara/features/demands/data/mock/mock_repara_repository.dart';
 import 'package:repara/features/demands/data/mock/mock_scenario.dart';
+import 'package:repara/features/map/application/map_origin_controller.dart';
+import 'package:repara/features/map/application/map_origin_state.dart';
 import 'package:repara/features/map/application/map_search_controller.dart';
 import 'package:repara/features/map/data/map_tile_source.dart';
 import 'package:repara/features/map/data/maptiler_geocoding_source.dart';
@@ -21,10 +23,13 @@ import 'package:repara/features/map/domain/geocoding_source.dart';
 import 'package:repara/features/map/presentation/latlng.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/map/presentation/widgets/category_filter_chips.dart';
+import 'package:repara/features/map/presentation/widgets/map_location_states.dart';
+import 'package:repara/features/map/presentation/widgets/map_no_location_view.dart';
 import 'package:repara/features/map/presentation/widgets/map_search_field.dart';
 import 'package:repara/features/map/presentation/widgets/map_search_results.dart';
 import 'package:repara/features/map/presentation/widgets/repara_map_view.dart';
 import 'package:repara/features/report/application/report_providers.dart';
+import 'package:repara/features/report/data/location_service.dart';
 
 import '../../../../helpers/fakes/fake_geocoding_source.dart';
 import '../../../../helpers/fakes/fake_location_service.dart';
@@ -37,13 +42,14 @@ Future<ProviderContainer> _pumpMap(
   required GeocodingSource? busca,
   Size screen = kPhoneScreen,
   double textScale = 1.0,
+  LocationState leitura = kLeituraDeTeste,
 }) async {
   useTestScreen(
     tester,
     size: Size(screen.width, screen.height + ReparaSizes.bottomNavHeight),
     textScale: textScale,
   );
-  final location = FakeLocationService(inicial: kLeituraDeTeste);
+  final location = FakeLocationService(inicial: leitura);
   final container = ProviderContainer(
     overrides: [
       reparaRepositoryProvider.overrideWithValue(
@@ -412,6 +418,219 @@ void main() {
 
     expect(container.read(mapSearchControllerProvider.exists), isFalse);
     expect(fonte.chamadas, isEmpty);
+  });
+
+  group('m13 "Sem localização" (AC-7)', () {
+    Future<ProviderContainer> abrirM13(
+      WidgetTester tester, {
+      GeocodingSource? busca,
+    }) => _pumpMap(
+      tester,
+      busca: busca ?? FakeGeocodingSource(),
+      leitura: const LocationPermissaoNegada(),
+    );
+
+    testWidgets('campo "Endereço ou bairro" de 54 dp, sem chips nem campo do '
+        'topo', (tester) async {
+      await abrirM13(tester);
+
+      expect(find.byType(MapNoLocationView), findsOneWidget);
+      expect(find.byType(MapSearchField), findsOneWidget);
+      expect(find.text(MapLocationTexts.campoEndereco), findsOneWidget);
+      expect(find.text(MapSearchField.rotulo), findsNothing);
+      expect(
+        tester.getRect(find.byType(MapSearchField)).height,
+        MapSearchField.alturaContornado,
+      );
+      expect(find.byType(CategoryFilterChips), findsNothing);
+    });
+
+    testWidgets('busca sem proximidade: carregando, resultados', (
+      tester,
+    ) async {
+      final fonte = FakeGeocodingSource();
+      await abrirM13(tester, busca: fonte);
+
+      await tester.enterText(find.byKey(MapSearchField.fieldKey), 'rua da');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(MapSearchTexts.buscando), findsOneWidget);
+      expect(fonte.chamadas, isEmpty);
+
+      await tester.pump(kBuscaDebounce);
+      await tester.pump();
+
+      expect(fonte.chamadas, hasLength(1));
+      expect(fonte.chamadas.single.proximidade, isNull);
+      expect(find.byKey(MapSearchResults.itemKey(0)), findsOneWidget);
+      expect(find.byKey(MapSearchResults.itemKey(1)), findsOneWidget);
+    });
+
+    testWidgets('menos de 3 letras não busca', (tester) async {
+      final fonte = FakeGeocodingSource();
+      await abrirM13(tester, busca: fonte);
+
+      await _buscar(tester, 'ru');
+
+      expect(fonte.chamadas, isEmpty);
+      expect(find.byType(MapSearchResults), findsNothing);
+    });
+
+    testWidgets('vazio: "Nenhum lugar encontrado"', (tester) async {
+      await abrirM13(
+        tester,
+        busca: FakeGeocodingSource(aoBuscar: (_) async => const []),
+      );
+      await _buscar(tester, 'zzzzz');
+
+      expect(find.text(MapSearchTexts.vazio), findsOneWidget);
+      expect(find.byType(MapNoLocationView), findsOneWidget);
+    });
+
+    testWidgets('erro com "Tentar de novo"', (tester) async {
+      var falhar = true;
+      final fonte = FakeGeocodingSource(
+        aoBuscar: (_) async {
+          if (falhar) throw const GeocodingSemRede();
+          return kLugaresDeTeste;
+        },
+      );
+      await abrirM13(tester, busca: fonte);
+      await _buscar(tester, 'rua da praia');
+      expect(find.text(MapSearchTexts.semRede), findsOneWidget);
+
+      falhar = false;
+      await tester.tap(find.byKey(MapSearchResults.retryKey));
+      await tester.pump();
+
+      expect(fonte.chamadas, hasLength(2));
+      expect(find.byKey(MapSearchResults.itemKey(0)), findsOneWidget);
+    });
+
+    testWidgets('escolher um lugar com limites abre o mapa nele, enquadrado, '
+        'sem ponto do usuário, com as demandas ao redor', (tester) async {
+      final container = await abrirM13(tester);
+      await _buscar(tester, 'rua da praia');
+
+      await tester.tap(find.byKey(MapSearchResults.itemKey(0)));
+      await tester.pumpAndSettle();
+
+      final lugar = kLugaresDeTeste.first;
+      expect(find.byType(MapNoLocationView), findsNothing);
+      final mapa = tester.widget<ReparaMapView>(find.byType(ReparaMapView));
+      expect(mapa.ultimaLeitura, isNull);
+      expect(mapa.origem, lugar.coordenada);
+      final origem = container.read(mapOriginControllerProvider);
+      expect(origem, isA<MapNoLugar>());
+      expect((origem as MapNoLugar).centro, lugar.coordenada);
+      // Os limites foram enquadrados (zoom de lugar, não o inicial).
+      final camera = _camera(tester);
+      expect(camera.zoom, lessThanOrEqualTo(ReparaMapView.zoomMaximoLugar));
+      expect(camera.zoom, isNot(ReparaMapView.zoomInicial));
+      final ponto = camera.latLngToScreenOffset(lugar.coordenada.toLatLng());
+      final topo = tester.getRect(find.byType(CategoryFilterChips)).bottom;
+      final cta = tester.getRect(find.byKey(MapPage.registerCtaKey));
+      expect(ponto.dy, greaterThan(topo));
+      expect(ponto.dy, lessThan(cta.top));
+      // A busca do topo continua, com o nome do lugar (AC-8).
+      expect(
+        tester
+            .widget<TextField>(find.byKey(MapSearchField.fieldKey))
+            .controller!
+            .text,
+        lugar.nome,
+      );
+      expect(container.read(mapSearchControllerProvider), isA<BuscaInativa>());
+    });
+
+    testWidgets('no lugar, escolher outro lugar move a câmera e muda a origem '
+        '(AC-8)', (tester) async {
+      final container = await abrirM13(tester);
+      await _buscar(tester, 'rua da praia');
+      await tester.tap(find.byKey(MapSearchResults.itemKey(0)));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(MapSearchField.fieldKey), 'moinhos');
+      await tester.pump(kBuscaDebounce);
+      await tester.pump();
+      await tester.tap(find.byKey(MapSearchResults.itemKey(1)));
+      await tester.pumpAndSettle();
+
+      final outro = kLugaresDeTeste[1];
+      final origem = container.read(mapOriginControllerProvider) as MapNoLugar;
+      expect(origem.centro, outro.coordenada);
+      final camera = _camera(tester);
+      expect(camera.zoom, ReparaMapView.zoomLugar);
+      expect(camera.center.latitude, closeTo(outro.coordenada.latitude, 0.01));
+    });
+
+    testWidgets('a coordenada do lugar não vai para a semântica nem para o '
+        'toString da origem', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await abrirM13(tester);
+      await _buscar(tester, 'rua da praia');
+      await tester.tap(find.byKey(MapSearchResults.itemKey(0)));
+      await tester.pumpAndSettle();
+
+      final lat = kLugaresDeTeste.first.coordenada.latitude.toString();
+      expect(find.bySemanticsLabel(RegExp(RegExp.escape(lat))), findsNothing);
+      expect(
+        container.read(mapOriginControllerProvider).toString(),
+        isNot(contains(lat)),
+      );
+      handle.dispose();
+    });
+
+    for (final escala in [1.3, 2.0]) {
+      testWidgets('360x640, texto $escala x, com resultados: sem overflow', (
+        tester,
+      ) async {
+        await _pumpMap(
+          tester,
+          busca: FakeGeocodingSource(),
+          leitura: const LocationPermissaoNegada(),
+          screen: kSmallPhoneScreen,
+          textScale: escala,
+        );
+        await _buscar(tester, 'rua da praia');
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MapSearchResults), findsOneWidget);
+      });
+    }
+
+    testWidgets('sem chave de busca a m13 mostra o campo desabilitado com a '
+        'explicação e mantém "Usar minha localização"', (tester) async {
+      await _pumpMap(
+        tester,
+        busca: null,
+        leitura: const LocationPermissaoNegada(),
+      );
+
+      final handle = tester.ensureSemantics();
+
+      expect(find.byType(MapNoLocationView), findsOneWidget);
+      expect(find.byType(MapSearchField), findsNothing);
+      expect(find.byKey(MapSearchField.fieldKey), findsNothing);
+      expect(find.text(MapNoLocationView.buscaIndisponivel), findsOneWidget);
+      // Anunciado como desabilitado, com o rótulo do campo.
+      final campo = tester.getSemantics(
+        find.bySemanticsLabel(MapLocationTexts.campoEndereco),
+      );
+      expect(
+        campo,
+        matchesSemantics(
+          label: MapLocationTexts.campoEndereco,
+          hasEnabledState: true,
+          isEnabled: false,
+        ),
+      );
+      expect(
+        find.byKey(MapNoLocationView.usarMinhaLocalizacaoKey),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
   });
 }
 

@@ -12,6 +12,8 @@ import 'package:repara/features/account/application/account_providers.dart';
 import 'package:repara/features/account/application/acesso_controller.dart';
 import 'package:repara/features/account/presentation/pages/account_page.dart';
 import 'package:repara/features/account/presentation/pages/entrar_page.dart';
+import 'package:repara/features/map/application/localizacao_perguntada_controller.dart';
+import 'package:repara/features/map/presentation/pages/location_prompt_page.dart';
 import 'package:repara/features/map/presentation/pages/map_page.dart';
 import 'package:repara/features/report/presentation/pages/adjust_pin_page.dart';
 import 'package:repara/features/report/presentation/pages/capture_page.dart';
@@ -36,6 +38,7 @@ final appRouterProvider = Provider<GoRouter>(
   (ref) => buildAppRouter(
     acessoLiberado: () =>
         ref.read(acessoControllerProvider) != AcessoSessao.naoIniciado,
+    localizacaoPerguntada: () => ref.read(localizacaoPerguntadaProvider),
   ),
 );
 
@@ -97,10 +100,16 @@ void reportMatchedRouteError(Object? error, String? fullPath) {
 /// back from the map does not return to it. A single redirect with those two
 /// rules cannot loop. When null (default, used by most tests) there is no
 /// gate. Nothing is protected: this only orders the first screens.
+///
+/// `/localizacao` ("Pedir localização", m12) is a root route outside the
+/// shell, reached from "Entrar". Under the gate it needs the access like any
+/// other route; once [localizacaoPerguntada] returns true it redirects to the
+/// map, so m12 is shown at most once per run.
 GoRouter buildAppRouter({
   String initialLocation = AppRoutes.map,
   bool includeDesignSystemGallery = kDebugMode,
   bool Function()? acessoLiberado,
+  bool Function()? localizacaoPerguntada,
 }) {
   // Navigator raiz: as rotas do fluxo e o detalhe de protocolo o usam
   // (`parentNavigatorKey`) para cobrir o shell em tela cheia, sem a bottom nav.
@@ -116,6 +125,11 @@ GoRouter buildAppRouter({
             final liberado = acessoLiberado();
             if (!liberado && !naEntrada) return AppRoutes.entrar;
             if (liberado && naEntrada) return AppRoutes.map;
+            final naLocalizacao =
+                state.matchedLocation == AppRoutes.localizacao;
+            if (naLocalizacao && (localizacaoPerguntada?.call() ?? false)) {
+              return AppRoutes.map;
+            }
             return null;
           },
     errorBuilder: (context, state) {
@@ -202,6 +216,11 @@ GoRouter buildAppRouter({
         path: AppRoutes.entrar,
         name: 'entrar',
         builder: (context, state) => const EntrarPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.localizacao,
+        name: 'localizacao',
+        builder: (context, state) => const LocationPromptPage(),
       ),
       if (kDebugMode && includeDesignSystemGallery)
         GoRoute(

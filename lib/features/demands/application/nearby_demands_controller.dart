@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
-import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
@@ -16,8 +15,9 @@ import 'package:repara/features/map/domain/map_region.dart';
 /// [build] e [reload] usam o mesmo `_load`. [build] observa o centro e o raio
 /// da origem do mapa ([mapOriginControllerProvider]), então mudar a origem
 /// recarrega as demandas sem chamada manual de [reload]. Com a origem
-/// aguardando a localização o estado é [NearbyDemandsLoading] e o repositório
-/// não é chamado; em demonstração usa [regiaoDemonstracao].
+/// aguardando a localização ou sem localização ([MapSemLocalizacao]) o estado
+/// é [NearbyDemandsLoading] e o repositório não é chamado; num lugar escolhido
+/// ([MapNoLugar]) usa o centro dele.
 ///
 /// Falhas nunca viram [AsyncError]: o estado final é sempre um
 /// [NearbyDemandsState], inclusive o de erro:
@@ -42,6 +42,10 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
   /// Filtro de categoria ativo (`Categoria.id`; nulo = todas). Sobrevive a
   /// recarregamentos.
   int? _categoriaFiltroId;
+
+  /// Demanda a selecionar quando o próximo carregamento (o da origem nova)
+  /// terminar; ver [mostrarDemanda].
+  String? _selecaoPendente;
 
   @override
   Future<NearbyDemandsState> build() {
@@ -83,6 +87,56 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
         categoriaFiltroId: visivel ? filtro : null,
       ),
     );
+  }
+
+  /// "Ver no mapa" do acompanhamento (AC-10): seleciona a demanda [id].
+  ///
+  /// Carregada: igual a [selectDemanda]. Sem ela e com o mapa sem a posição
+  /// do usuário ([MapSemLocalizacao] ou [MapNoLugar]): busca a posição da
+  /// demanda (`demandaDetalhe`), abre o mapa nesse lugar
+  /// (`MapOriginController.escolherLugar`) e a seleciona quando as demandas
+  /// de lá chegarem. Com a posição do usuário nada muda (o mapa só é aberto).
+  /// Falha ao buscar a demanda: o mapa fica como está (erro inesperado vai
+  /// para [FlutterError.reportError], sem coordenada).
+  Future<void> mostrarDemanda(String id) async {
+    final current = state.value;
+    if (current is NearbyDemandsSuccess &&
+        current.demands.any((d) => d.id == id)) {
+      selectDemanda(id);
+      return;
+    }
+    final origem = ref.read(mapOriginControllerProvider);
+    if (origem is! MapSemLocalizacao && origem is! MapNoLugar) return;
+    final Coordenada posicao;
+    try {
+      posicao = (await ref.read(reparaRepositoryProvider).demandaDetalhe(id))
+          .posicao;
+    } on ReparaFailure {
+      return;
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'repara demands',
+          context: ErrorDescription('while opening a demand on the map'),
+        ),
+      );
+      return;
+    }
+    if (!ref.mounted) return;
+    final antes = _alvoDe(ref.read(mapOriginControllerProvider));
+    _selecaoPendente = id;
+    ref.read(mapOriginControllerProvider.notifier).escolherLugar(posicao);
+    if (_alvoDe(ref.read(mapOriginControllerProvider)) == antes) {
+      // Mesma origem: nada recarrega. Com o carregamento desse lugar ainda
+      // em andamento, a seleção fica pendente e é aplicada quando ele
+      // terminar; senão, seleciona no que já está carregado.
+      final agora = state;
+      if (agora.isLoading || agora.value is NearbyDemandsLoading) return;
+      _selecaoPendente = null;
+      selectDemanda(id);
+    }
   }
 
   /// Limpa a seleção (fechar a ficha da demanda), mantendo dados e filtro.
@@ -134,11 +188,34 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
     Future<NearbyDemandsState> request,
   ) async {
     final result = await request;
-    return generation == _generation ? result : _latest;
+    if (generation != _generation) return _latest;
+    return _aplicarSelecaoPendente(result);
+  }
+
+  /// Seleciona a demanda pendente de [mostrarDemanda] no resultado do
+  /// carregamento mais novo (o filtro volta para "Todas" se a esconderia).
+  NearbyDemandsState _aplicarSelecaoPendente(NearbyDemandsState result) {
+    final id = _selecaoPendente;
+    if (id == null || result is NearbyDemandsLoading) return result;
+    _selecaoPendente = null;
+    if (result is! NearbyDemandsSuccess) return result;
+    DemandaProxima? alvo;
+    for (final d in result.demands) {
+      if (d.id == id) alvo = d;
+    }
+    if (alvo == null) return result;
+    final filtro = result.categoriaFiltroId;
+    final visivel = filtro == null || alvo.categoria.id == filtro;
+    if (!visivel) _categoriaFiltroId = null;
+    return NearbyDemandsSuccess(
+      demands: result.demands,
+      selectedId: id,
+      categoriaFiltroId: visivel ? filtro : null,
+    );
   }
 
   /// Centro e raio das demandas para a origem [origem]; `null` enquanto a
-  /// primeira leitura não chegou.
+  /// primeira leitura não chegou ou sem localização (sem pedido).
   static ({Coordenada centro, double raioMetros})? _alvoDe(
     MapOriginState origem,
   ) => switch (origem) {
@@ -147,17 +224,19 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
       centro: origem,
       raioMetros: kRaioDemandasMetros,
     ),
-    MapEmDemonstracao() => (
-      centro: regiaoDemonstracao.centro,
+    MapNoLugar(:final centro) => (
+      centro: centro,
       raioMetros: kRaioDemandasMetros,
     ),
+    MapSemLocalizacao() => null,
   };
 
   Future<NearbyDemandsState> _fetch() async {
     final repository = ref.read(reparaRepositoryProvider);
     final alvo = _alvoDe(ref.read(mapOriginControllerProvider));
     if (alvo == null) {
-      // Aguardando a localização: sem chamar o repositório.
+      // Aguardando a localização ou sem localização: sem chamar o
+      // repositório.
       return const NearbyDemandsLoading();
     }
 

@@ -16,6 +16,20 @@ class FakeLocationService implements LocationService {
   /// Quantas vezes [abrirConfiguracoes] foi chamado.
   int aberturasDeConfiguracoes = 0;
 
+  /// Permissão devolvida por [permissao] e, sem [permissaoAposPedido], também
+  /// por [pedirPermissao].
+  PermissaoLocalizacao permissaoAtual = PermissaoLocalizacao.concedida;
+
+  /// Permissão devolvida por [pedirPermissao] quando difere de [permissaoAtual]
+  /// (ex.: o usuário aceita o diálogo). `null` mantém [permissaoAtual].
+  PermissaoLocalizacao? permissaoAposPedido;
+
+  /// Quantas vezes [permissao] foi chamado.
+  int consultasDePermissao = 0;
+
+  /// Quantas vezes [pedirPermissao] foi chamado (diálogo do sistema).
+  int pedidosDePermissao = 0;
+
   /// Emite [estado] para quem estiver ouvindo [observar].
   void emitir(LocationState estado) => _controller.add(estado);
 
@@ -57,6 +71,19 @@ class FakeLocationService implements LocationService {
       },
     );
     return saida.stream;
+  }
+
+  @override
+  Future<PermissaoLocalizacao> permissao() async {
+    consultasDePermissao++;
+    return permissaoAtual;
+  }
+
+  @override
+  Future<PermissaoLocalizacao> pedirPermissao() async {
+    pedidosDePermissao++;
+    permissaoAtual = permissaoAposPedido ?? permissaoAtual;
+    return permissaoAtual;
   }
 
   @override
