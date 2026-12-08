@@ -39,10 +39,16 @@ adb reverse tcp:8090 tcp:8090
 flutter run --dart-define=MOCK_MODE=false --dart-define=API_BASE_URL=http://localhost:8090
 ```
 
-Build de release com o backend (só `https`):
+Modo real, backend de produção (Render; também na configuração "Repara - backend producao" da IDE):
 
 ```
-flutter build apk --release --dart-define=API_BASE_URL=https://api.exemplo.com.br
+flutter run --dart-define=MOCK_MODE=false --dart-define=API_BASE_URL=https://repara-me21.onrender.com --dart-define-from-file=dart_defines.local.json
+```
+
+Build de release com o backend de produção (só `https`):
+
+```
+flutter build apk --release --dart-define=API_BASE_URL=https://repara-me21.onrender.com --dart-define-from-file=dart_defines.local.json
 ```
 
 Build de demonstração em release (dados mock, não distribuir como produção):

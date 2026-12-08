@@ -284,7 +284,7 @@ class DesignSystemGalleryPage extends StatelessWidget {
                   children: [
                     DemandMarker(
                       codigoCategoria: 'BURACO',
-                      nomeCategoria: 'Buraco',
+                      nomeCategoria: 'Buraco na via',
                       relatos: 1,
                       onTap: () =>
                           _showDemoMessage(context, 'Pino de buraco tocado'),

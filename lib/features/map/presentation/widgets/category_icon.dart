@@ -42,7 +42,7 @@ typedef CategoriaEstilo = ({Color fg, Color tint});
   };
 }
 
-/// Ícone Material da categoria [codigo] (legado; prefira [CategoriaGlyph]).
+/// Ícone Material da categoria [codigo] (legado: as telas usam [CategoriaGlyph]).
 IconData categoriaIcon(String codigo) => _estiloDaCategoria(codigo).icon;
 
 /// Cor da categoria [codigo] (token `marker*`).
@@ -129,60 +129,95 @@ Path _pathFor(String codigo) {
   };
 }
 
+// Conjunto "A · Na rua" (canvas "Repara — ícones das categorias"), os mesmos
+// traços do `Icon.tsx` do painel web.
+
 Path _buraco() {
   return Path()
-    ..moveTo(3, 18.5)
-    ..lineTo(21, 18.5)
-    ..moveTo(5.6, 13.6)
-    ..cubicTo(6, 11.5, 8.6, 10.1, 11.9, 10.1)
-    ..cubicTo(15.3, 10.1, 18, 11.5, 18.5, 13.4)
-    ..cubicTo(18.9, 15.2, 16.5, 16.4, 12, 16.4)
-    ..cubicTo(7.5, 16.4, 5.2, 15.4, 5.6, 13.6)
-    ..close()
-    ..moveTo(12, 10.1)
-    ..lineTo(11.2, 6.6)
-    ..moveTo(15.9, 10.8)
-    ..lineTo(17.6, 8.4)
-    ..moveTo(8.1, 11)
-    ..lineTo(6.3, 8.9);
+    // Bordas da via em perspectiva e a faixa central.
+    ..moveTo(4.5, 21)
+    ..lineTo(9.2, 3)
+    ..moveTo(19.5, 21)
+    ..lineTo(14.8, 3)
+    ..moveTo(12, 3)
+    ..lineTo(12, 5.2)
+    ..moveTo(12, 18.6)
+    ..lineTo(12, 21)
+    // O buraco e a borda interna.
+    ..addOval(
+      Rect.fromCenter(center: const Offset(12, 12.4), width: 8.8, height: 5),
+    )
+    ..moveTo(9.2, 13.4)
+    ..cubicTo(10.8, 14.3, 13.2, 14.3, 14.8, 13.4);
 }
 
 Path _esgoto() {
   return Path()
-    ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5))
-    ..moveTo(6.2, 9)
-    ..lineTo(17.8, 9)
-    ..moveTo(4.6, 12)
-    ..lineTo(19.4, 12)
-    ..moveTo(6.2, 15)
-    ..lineTo(17.8, 15);
+    // Tampa do bueiro e a grade.
+    ..addOval(
+      Rect.fromCenter(center: const Offset(12, 17), width: 16, height: 6.4),
+    )
+    ..moveTo(8.5, 17)
+    ..lineTo(15.5, 17)
+    ..moveTo(10, 15.4)
+    ..lineTo(14, 15.4)
+    ..moveTo(10, 18.6)
+    ..lineTo(14, 18.6)
+    // Gotas subindo.
+    ..moveTo(12, 4)
+    ..cubicTo(13.7, 6.1, 14.6, 7.5, 14.6, 8.8)
+    ..arcToPoint(const Offset(9.4, 8.8), radius: const Radius.circular(2.6))
+    ..cubicTo(9.4, 7.5, 10.3, 6.1, 12, 4)
+    ..close()
+    ..moveTo(6.4, 9)
+    ..cubicTo(7.3, 10.1, 7.8, 10.9, 7.8, 11.6)
+    ..arcToPoint(const Offset(5, 11.6), radius: const Radius.circular(1.4))
+    ..cubicTo(5, 10.9, 5.5, 10.1, 6.4, 9)
+    ..close()
+    ..moveTo(17.6, 9)
+    ..cubicTo(18.5, 10.1, 19, 10.9, 19, 11.6)
+    ..arcToPoint(const Offset(16.2, 11.6), radius: const Radius.circular(1.4))
+    ..cubicTo(16.2, 10.9, 16.7, 10.1, 17.6, 9)
+    ..close();
 }
 
 Path _poste() {
   return Path()
     ..moveTo(3, 20.5)
-    ..lineTo(11, 20.5)
-    ..moveTo(6.5, 20.5)
-    ..lineTo(15.8, 6)
-    ..lineTo(19.5, 7.7)
-    ..moveTo(18.3, 7.2)
-    ..lineTo(17.3, 9.7)
-    ..lineTo(19.7, 10.7)
-    ..lineTo(20.7, 8.2);
+    ..lineTo(21, 20.5)
+    // Base, haste tombando e o braço da luminária.
+    ..moveTo(6, 20.5)
+    ..lineTo(6, 18.5)
+    ..lineTo(15.6, 7)
+    ..lineTo(18.6, 8.3)
+    ..moveTo(18.2, 8.1)
+    ..lineTo(20.8, 9.2)
+    ..lineTo(19.8, 11.5)
+    ..lineTo(17.4, 10.5)
+    ..close()
+    // Linhas de queda.
+    ..moveTo(10.4, 4.2)
+    ..arcToPoint(const Offset(13.8, 3.8), radius: const Radius.circular(9))
+    ..moveTo(7.4, 6.7)
+    ..arcToPoint(const Offset(9, 5.2), radius: const Radius.circular(9));
 }
 
 Path _dejeto() {
   return Path()
-    ..moveTo(9, 3.8)
-    ..cubicTo(10, 4.7, 11, 5.2, 12, 5.2)
-    ..cubicTo(13, 5.2, 14, 4.7, 15, 3.8)
-    ..moveTo(10, 6.4)
-    ..lineTo(14, 6.4)
-    ..moveTo(10, 6.4)
-    ..cubicTo(6.7, 8.2, 5, 11.4, 5, 14.6)
-    ..cubicTo(5, 18.2, 7.9, 20.4, 12, 20.4)
-    ..cubicTo(16.1, 20.4, 19, 18.2, 19, 14.6)
-    ..cubicTo(19, 11.4, 17.3, 8.2, 14, 6.4);
+    // Nó do saco.
+    ..moveTo(9.6, 3.8)
+    ..lineTo(12, 6.2)
+    ..lineTo(14.4, 3.8)
+    ..moveTo(9.8, 7.2)
+    ..lineTo(14.2, 7.2)
+    // Corpo do saco e a dobra.
+    ..moveTo(9.8, 7.2)
+    ..cubicTo(6.6, 9, 5, 12, 5, 15.1)
+    ..cubicTo(5, 18.7, 7.9, 20.6, 12, 20.6)
+    ..cubicTo(16.1, 20.6, 19, 18.7, 19, 15.1)
+    ..cubicTo(19, 12, 17.4, 9, 14.2, 7.2)
+    ..moveTo(10.4, 12)
+    ..cubicTo(11.1, 13.6, 11, 15.6, 10.1, 17.2);
 }
 
 /// Pino genérico (design: pino de localização, grade 20x20 escalada a 24).

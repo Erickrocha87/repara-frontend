@@ -19,8 +19,9 @@ import 'package:repara/features/report/domain/resultado_envio.dart';
 /// - Sem seta de voltar e sem back automático (M-2): o voltar do sistema leva
 ///   ao mapa, exatamente como "Voltar ao mapa".
 /// - Mostra a frase escolhida pelo status devolvido no envio, o código
-///   (`RPR-XXXX-XXXX`) e o aviso de registro anônimo. Nunca mostra "somado" por
-///   número de relatos. Não há opt-in de e-mail (A-4).
+///   (`RPR-XXXX-XXXX`) e "O que acontece agora" (recebido, verificação de
+///   demanda igual, atendimento). Nunca mostra "somado" por número de relatos.
+///   Não há opt-in de e-mail (A-4).
 /// - O resultado é lido UMA vez ao entrar: limpar o envio ao sair não pode
 ///   trocar o conteúdo da tela durante a transição. Sem resultado (AC-19) a
 ///   tela só leva ao mapa, sem exibir nada.
@@ -51,14 +52,21 @@ class SuccessPage extends ConsumerStatefulWidget {
   static const String sentenceJoined = 'Somado a uma demanda existente.';
   static const String sentenceNew = 'Nova demanda aberta.';
   static const String sentenceReview = 'Em análise pela equipe.';
-  static const String protocolLabel = 'Protocolo de acompanhamento';
+  static const String protocolLabel = 'Seu código de acompanhamento';
   static const String copyLabel = CopyCodeButton.copyLabel;
   static const String copiedLabel = CopyCodeButton.copiedLabel;
   static const String copyFailedMessage = CopyCodeButton.defaultFailureMessage;
-  static const String anonymousNotice =
-      'Como o registro foi anônimo, este código é a única forma de '
-      'acompanhar a demanda. ';
-  static const String anonymousEmphasis = 'Guarde-o.';
+  static const String nextStepsTitle = 'O que acontece agora';
+  static const String stepReceivedTitle = 'Recebido';
+  static const String stepReceivedText =
+      'Fotos e local guardados, sem dados pessoais.';
+  static const String stepCheckingTitle =
+      'Verificando se já existe uma demanda igual';
+  static const String stepCheckingText =
+      'Se existir, seu registro soma à demanda e reforça a prioridade.';
+  static const String stepCityTitle = 'A prefeitura atende';
+  static const String stepCityText =
+      'Você acompanha a situação e o protocolo oficial pelo código.';
   static const String trackLabel = 'Acompanhar demanda';
   static const String backToMapLabel = 'Voltar ao mapa';
 
@@ -129,9 +137,19 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
     // O backend transforma o relato em demanda de forma assíncrona, depois do
     // 201: o mapa, carregado antes do envio, recarrega ao sair desta tela para
     // mostrar a demanda nova (ou o relato somado). Mantém o filtro ativo.
-    unawaited(
-      _container.read(nearbyDemandsControllerProvider.notifier).reload(),
-    );
+    // Se o matching ainda não tinha decidido no 201, o mapa volta a atualizar
+    // quando ele decidir (a demanda pode não existir ainda neste recarregamento).
+    final mapa = _container.read(nearbyDemandsControllerProvider.notifier);
+    unawaited(mapa.reload());
+    final resultado = _resultado;
+    if (resultado != null) {
+      unawaited(
+        mapa.acompanharEnvio(
+          codigo: resultado.codigoRastreio,
+          status: resultado.statusOcorrencia,
+        ),
+      );
+    }
   }
 
   /// Limpeza depois do dispose da tela (microtask).
@@ -175,15 +193,17 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
         }
       },
       child: Scaffold(
-        backgroundColor: ReparaColors.surface,
+        backgroundColor: ReparaColors.canvas,
         body: SafeArea(
           child: Column(
             children: [
               Expanded(
                 child: SingleChildScrollView(
+                  // Espaço maior em cima: o conteúdo fica mais perto dos
+                  // botões.
                   padding: const EdgeInsets.fromLTRB(
                     ReparaSpacing.lg,
-                    ReparaSpacing.xxl,
+                    ReparaSpacing.xxxl + ReparaSpacing.xl,
                     ReparaSpacing.lg,
                     ReparaSpacing.md,
                   ),
@@ -191,12 +211,21 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const _SuccessIcon(),
-                      const SizedBox(height: ReparaSpacing.lg),
-                      _Headline(resultado: resultado),
-                      const SizedBox(height: ReparaSpacing.lg),
-                      _CodeCard(codigo: resultado.codigoRastreio),
                       const SizedBox(height: ReparaSpacing.md),
-                      const _AnonymousNotice(),
+                      _Headline(resultado: resultado),
+                      const SizedBox(height: ReparaSpacing.xl),
+                      _CodeCard(codigo: resultado.codigoRastreio),
+                      const SizedBox(height: ReparaSpacing.xl),
+                      _ProximosPassos(
+                        verificado: switch (resultado.statusOcorrencia) {
+                          StatusOcorrencia.associada ||
+                          StatusOcorrencia.novaDemanda ||
+                          StatusOcorrencia.emRevisao => true,
+                          StatusOcorrencia.recebida ||
+                          StatusOcorrencia.processando ||
+                          StatusOcorrencia.desconhecido => false,
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -218,13 +247,19 @@ class _SuccessPageState extends ConsumerState<SuccessPage> {
                       expand: true,
                       onPressed: () => _acompanhar(resultado.codigoRastreio),
                     ),
-                    const SizedBox(height: ReparaSpacing.sm),
-                    PrimaryButton(
+                    const SizedBox(height: ReparaSpacing.xxs),
+                    // Ação secundária como texto: "Acompanhar demanda" é a
+                    // principal.
+                    TextButton(
                       key: SuccessPage.backToMapKey,
-                      variant: PrimaryButtonVariant.outline,
-                      label: SuccessPage.backToMapLabel,
-                      expand: true,
                       onPressed: _voltarAoMapa,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size.fromHeight(
+                          ReparaSizes.minTouchTarget,
+                        ),
+                        foregroundColor: ReparaColors.brandInk,
+                      ),
+                      child: const Text(SuccessPage.backToMapLabel),
                     ),
                   ],
                 ),
@@ -316,19 +351,22 @@ class _CodeCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(ReparaRadii.lg),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(ReparaSpacing.lg),
+        padding: const EdgeInsets.fromLTRB(
+          ReparaSpacing.md,
+          ReparaSpacing.md,
+          ReparaSpacing.md,
+          ReparaSpacing.md,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              SuccessPage.protocolLabel.toUpperCase(),
-              textAlign: TextAlign.center,
+              SuccessPage.protocolLabel,
               style: textTheme.labelMedium?.copyWith(
                 color: ReparaColors.brandSoft,
-                letterSpacing: ReparaSizes.sectionLabelLetterSpacing,
               ),
             ),
-            const SizedBox(height: ReparaSpacing.sm),
+            const SizedBox(height: ReparaSpacing.xs),
             Semantics(
               container: true,
               label: SuccessPage.codeSemanticLabel(codigo),
@@ -336,19 +374,23 @@ class _CodeCard extends StatelessWidget {
               child: SelectableText(
                 formatarCodigo(codigo),
                 key: SuccessPage.codeKey,
-                textAlign: TextAlign.center,
                 style: ReparaTypography.h1.copyWith(
                   color: ReparaColors.onBrand,
+                  fontSize: 30,
+                  height: 36 / 30,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
-            const SizedBox(height: ReparaSpacing.md),
+            const SizedBox(height: ReparaSpacing.sm),
             CopyCodeButton(
               codigo: codigo,
               buttonKey: SuccessPage.copyKey,
-              foregroundColor: ReparaColors.onBrand,
-              borderColor: ReparaColors.brandSoft,
+              foregroundColor: ReparaColors.brandInk,
+              backgroundColor: ReparaColors.surface,
+              borderColor: ReparaColors.surface,
               failureColor: ReparaColors.brandSoft,
             ),
           ],
@@ -358,41 +400,126 @@ class _CodeCard extends StatelessWidget {
   }
 }
 
-class _AnonymousNotice extends StatelessWidget {
-  const _AnonymousNotice();
+/// "O que acontece agora": três passos, o primeiro já feito. A verificação de
+/// demanda igual aparece feita quando o envio já voltou decidido.
+class _ProximosPassos extends StatelessWidget {
+  const _ProximosPassos({required this.verificado});
+
+  final bool verificado;
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.labelSmall
-        ?.copyWith(color: ReparaColors.statusOpenForeground);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: ReparaColors.statusOpenBackground,
-        borderRadius: BorderRadius.circular(ReparaRadii.md),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(ReparaSpacing.sm),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(top: ReparaSpacing.xxs / 2),
-              child: Icon(
-                Icons.warning_amber_outlined,
-                size: ReparaSizes.iconXs,
-                color: ReparaColors.statusOpenForeground,
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            SuccessPage.nextStepsTitle,
+            style: ReparaTypography.title.copyWith(
+              color: ReparaColors.ink,
+              fontWeight: FontWeight.w700,
             ),
-            const SizedBox(width: ReparaSpacing.xs),
+          ),
+        ),
+        const SizedBox(height: ReparaSpacing.sm),
+        const _Passo(
+          estado: _EstadoPasso.feito,
+          titulo: SuccessPage.stepReceivedTitle,
+          texto: SuccessPage.stepReceivedText,
+          linhaFeita: true,
+        ),
+        _Passo(
+          estado: verificado ? _EstadoPasso.feito : _EstadoPasso.atual,
+          titulo: SuccessPage.stepCheckingTitle,
+          texto: SuccessPage.stepCheckingText,
+          linhaFeita: verificado,
+        ),
+        const _Passo(
+          estado: _EstadoPasso.depois,
+          titulo: SuccessPage.stepCityTitle,
+          texto: SuccessPage.stepCityText,
+        ),
+      ],
+    );
+  }
+}
+
+enum _EstadoPasso { feito, atual, depois }
+
+class _Passo extends StatelessWidget {
+  const _Passo({
+    required this.estado,
+    required this.titulo,
+    required this.texto,
+    this.linhaFeita,
+  });
+
+  final _EstadoPasso estado;
+  final String titulo;
+  final String texto;
+
+  /// Cor da linha até o próximo passo; `null` = último passo, sem linha.
+  final bool? linhaFeita;
+
+  static const double _marca = 22;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final estadoLido = switch (estado) {
+      _EstadoPasso.feito => 'concluído',
+      _EstadoPasso.atual => 'em andamento',
+      _EstadoPasso.depois => 'a seguir',
+    };
+    final linha = linhaFeita;
+    return Semantics(
+      label: '$titulo, $estadoLido. $texto',
+      excludeSemantics: true,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Column(
+              children: [
+                _Marca(estado: estado),
+                if (linha != null)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      color: linha
+                          ? ReparaColors.brandPrimary
+                          : ReparaColors.borderStrong,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: ReparaSpacing.sm),
             Expanded(
-              child: Text.rich(
-                TextSpan(
-                  style: style,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: 1,
+                  bottom: linha == null ? 0 : ReparaSpacing.md,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const TextSpan(text: SuccessPage.anonymousNotice),
-                    TextSpan(
-                      text: SuccessPage.anonymousEmphasis,
-                      style: ReparaTypography.label,
+                    Text(
+                      titulo,
+                      style: ReparaTypography.title.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: estado == _EstadoPasso.depois
+                            ? ReparaColors.inkMuted
+                            : ReparaColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: ReparaSpacing.xxs / 2),
+                    Text(
+                      texto,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: ReparaColors.inkMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -402,5 +529,55 @@ class _AnonymousNotice extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _Marca extends StatelessWidget {
+  const _Marca({required this.estado});
+
+  final _EstadoPasso estado;
+
+  @override
+  Widget build(BuildContext context) {
+    const tamanho = _Passo._marca;
+    return switch (estado) {
+      _EstadoPasso.feito => const DecoratedBox(
+        decoration: BoxDecoration(
+          color: ReparaColors.brandPrimary,
+          shape: BoxShape.circle,
+        ),
+        child: SizedBox.square(
+          dimension: tamanho,
+          child: Icon(Icons.check, size: 14, color: ReparaColors.onBrand),
+        ),
+      ),
+      _EstadoPasso.atual => DecoratedBox(
+        decoration: BoxDecoration(
+          color: ReparaColors.brandSoft,
+          shape: BoxShape.circle,
+          border: Border.all(color: ReparaColors.brandPrimary, width: 2),
+        ),
+        child: const SizedBox.square(
+          dimension: tamanho,
+          child: Center(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: ReparaColors.brandPrimary,
+                shape: BoxShape.circle,
+              ),
+              child: SizedBox.square(dimension: 8),
+            ),
+          ),
+        ),
+      ),
+      _EstadoPasso.depois => DecoratedBox(
+        decoration: BoxDecoration(
+          color: ReparaColors.surface,
+          shape: BoxShape.circle,
+          border: Border.all(color: ReparaColors.borderStrong, width: 2),
+        ),
+        child: const SizedBox.square(dimension: tamanho),
+      ),
+    };
   }
 }

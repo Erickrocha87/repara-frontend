@@ -53,9 +53,8 @@ class ProtocolSummaryCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(ReparaRadii.md),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  categoriaIcon(categoria.codigo),
-                  color: categoriaColor(categoria.codigo),
+                child: CategoriaGlyph(
+                  codigo: categoria.codigo,
                   size: ReparaSizes.iconSm,
                 ),
               ),

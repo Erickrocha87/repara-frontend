@@ -649,7 +649,19 @@ class _MapPageState extends ConsumerState<MapPage> {
           _listaFiltro = null;
         });
       }
-      if (estado is NearbyDemandsSuccess && estado.selectedId != null) {
+      // Uma atualização em segundo plano (lista nova) que mantém a mesma
+      // seleção não move a câmera nem fecha a busca: o usuário pode ter
+      // arrastado o mapa. `selectDemanda` reaproveita a lista, então tocar de
+      // novo no mesmo pino continua focando.
+      final anterior = previous?.value;
+      final atualizacaoMantendoSelecao =
+          anterior is NearbyDemandsSuccess &&
+          estado is NearbyDemandsSuccess &&
+          anterior.selectedId == estado.selectedId &&
+          !identical(anterior.demands, estado.demands);
+      if (estado is NearbyDemandsSuccess &&
+          estado.selectedId != null &&
+          !atualizacaoMantendoSelecao) {
         // Abrir a ficha fecha a busca (lista e teclado).
         _fecharBusca();
         _focarSelecionada(animado: true);

@@ -5,6 +5,7 @@ import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/domain/entities/coordenada.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/map/application/map_origin_controller.dart';
 import 'package:repara/features/map/application/map_origin_state.dart';
@@ -47,6 +48,9 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
   /// terminar; ver [mostrarDemanda].
   String? _selecaoPendente;
 
+  /// Vez do [acompanharEnvio] vigente; um mais antigo para ao ver outra.
+  int _acompanhamento = 0;
+
   @override
   Future<NearbyDemandsState> build() {
     // Observa só centro e raio da origem do mapa: mudar a leitura (precisão,
@@ -61,6 +65,133 @@ class NearbyDemandsController extends AsyncNotifier<NearbyDemandsState> {
     final result = await _load();
     if (!ref.mounted) return;
     state = AsyncData(result);
+  }
+
+  /// Intervalos entre as consultas de [acompanharEnvio]: crescentes, cerca de
+  /// 80 s no total, 6 consultas no primeiro minuto (o limite da consulta é
+  /// 15/min por aparelho).
+  static const List<Duration> intervalosAposEnvio = [
+    Duration(seconds: 2),
+    Duration(seconds: 3),
+    Duration(seconds: 5),
+    Duration(seconds: 8),
+    Duration(seconds: 12),
+    Duration(seconds: 20),
+    Duration(seconds: 30),
+  ];
+
+  /// Depois de um envio aceito (código [codigo], [status] devolvido no `201`),
+  /// mostra no mapa a demanda criada ou somada assim que ela existir.
+  ///
+  /// O backend decide a demanda de forma assíncrona depois do `201`
+  /// (`RECEBIDA` → `PROCESSANDO` → `ASSOCIADA`/`NOVA_DEMANDA`/`EM_REVISAO`):
+  /// recarregar só ao sair do Protocolo pode chegar antes de ela existir. Com
+  /// o [status] ainda pendente, consulta a ocorrência
+  /// (`ReparaRepository.acompanhamento`) depois de cada um dos
+  /// [intervalosAposEnvio] e, quando o status sai de pendente, atualiza as
+  /// demandas sem passar por loading. Com o [status] já decidido não faz
+  /// nada: o recarregamento ao sair do Protocolo basta.
+  ///
+  /// Só um acompanhamento fica ativo: chamar de novo substitui o anterior.
+  /// Desiste ao esgotar os intervalos (sem atualizar: a demanda aparece no
+  /// próximo recarregamento), com o controller descartado, numa
+  /// recusa definitiva da consulta (não encontrado, limite excedido, acesso
+  /// negado, requisição inválida: um 404 conta para o bloqueio do aparelho)
+  /// ou num erro inesperado (reportado, sem o código). Outras falhas (rede,
+  /// servidor) passam para a próxima consulta. Nunca lança.
+  Future<void> acompanharEnvio({
+    required String codigo,
+    required StatusOcorrencia status,
+  }) async {
+    if (!_pendente(status)) return;
+    // Só um acompanhamento por vez (a cota da consulta é por aparelho): um
+    // envio novo substitui o anterior, e a atualização dele traz também a
+    // demanda do anterior, se já existir.
+    final vez = ++_acompanhamento;
+    bool vigente() => ref.mounted && vez == _acompanhamento;
+    final esperar = ref.read(esperarProvider);
+    for (final intervalo in intervalosAposEnvio) {
+      await esperar(intervalo);
+      if (!vigente()) return;
+      final StatusOcorrencia atual;
+      try {
+        atual =
+            (await ref.read(reparaRepositoryProvider).acompanhamento(codigo))
+                .statusOcorrencia;
+      } on ReparaFailure catch (falha) {
+        if (falha.ehNaoEncontrado ||
+            falha.ehLimiteExcedido ||
+            falha.ehAcessoNegado ||
+            falha.ehRequisicaoInvalida) {
+          return;
+        }
+        continue;
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'repara demands',
+            context: ErrorDescription(
+              'while waiting for a submitted report to be processed',
+            ),
+          ),
+        );
+        return;
+      }
+      if (!vigente()) return;
+      if (_pendente(atual)) continue;
+      await _atualizarSemPiscar();
+      return;
+    }
+  }
+
+  /// O matching ainda não decidiu. Um status desconhecido no `201` também
+  /// conta (a tela de Protocolo o trata como "vamos verificar").
+  static bool _pendente(StatusOcorrencia status) => switch (status) {
+    StatusOcorrencia.recebida ||
+    StatusOcorrencia.processando ||
+    StatusOcorrencia.desconhecido => true,
+    StatusOcorrencia.associada ||
+    StatusOcorrencia.novaDemanda ||
+    StatusOcorrencia.emRevisao => false,
+  };
+
+  /// Recarrega sem passar por [NearbyDemandsLoading]: os pinos atuais ficam
+  /// na tela até a resposta chegar. A seleção é mantida se a demanda continua
+  /// visível. Uma falha não troca dados na tela por erro (é uma atualização
+  /// em segundo plano).
+  Future<void> _atualizarSemPiscar() async {
+    final result = await _load();
+    if (!ref.mounted) return;
+    final atual = state.value;
+    if (result is NearbyDemandsError &&
+        (atual is NearbyDemandsSuccess || atual is NearbyDemandsEmpty)) {
+      return;
+    }
+    state = AsyncData(_manterSelecao(atual, result));
+  }
+
+  /// [depois] com a seleção de [antes], se a demanda selecionada continua
+  /// visível e [depois] não trouxe outra (ex.: uma seleção pendente).
+  static NearbyDemandsState _manterSelecao(
+    NearbyDemandsState? antes,
+    NearbyDemandsState depois,
+  ) {
+    if (antes is! NearbyDemandsSuccess || depois is! NearbyDemandsSuccess) {
+      return depois;
+    }
+    final id = antes.selectedId;
+    if (id == null ||
+        depois.selectedId != null ||
+        !depois.visiveis.any((d) => d.id == id)) {
+      return depois;
+    }
+    return NearbyDemandsSuccess(
+      demands: depois.demands,
+      selectedId: id,
+      categoriaFiltroId: depois.categoriaFiltroId,
+    );
   }
 
   /// Seleciona uma demanda pelo [id] sem recarregar os dados.

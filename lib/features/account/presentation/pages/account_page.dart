@@ -492,26 +492,37 @@ class _CartaoAnonimo extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: ReparaSpacing.md),
-        SurfaceCard(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ReparaSpacing.sm,
-            vertical: ReparaSpacing.xs,
+        // Desabilitado também na aparência: sem o fundo branco dos cartões
+        // ativos e com o título apagado, para não parecer que dá para tocar.
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: ReparaColors.surfaceMuted,
+            borderRadius: BorderRadius.circular(ReparaRadii.lg),
+            border: Border.all(color: ReparaColors.border),
           ),
-          child: CheckboxListTile(
-            key: AccountPage.carryKey,
-            value: false,
-            // Desabilitado: levar registros exige uma conta, que não existe.
-            onChanged: null,
-            controlAffinity: ListTileControlAffinity.leading,
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              AccountPage.carryLabel(registros),
-              style: textTheme.titleMedium,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ReparaSpacing.sm,
+              vertical: ReparaSpacing.xs,
             ),
-            subtitle: Text(
-              real ? AccountPage.carryHelpReal : AccountPage.carryHelp,
-              style: ReparaTypography.bodySmall.copyWith(
-                color: ReparaColors.inkFaint,
+            child: CheckboxListTile(
+              key: AccountPage.carryKey,
+              value: false,
+              // Desabilitado: levar registros exige uma conta, que não existe.
+              onChanged: null,
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                AccountPage.carryLabel(registros),
+                style: textTheme.titleMedium?.copyWith(
+                  color: ReparaColors.inkFaint,
+                ),
+              ),
+              subtitle: Text(
+                real ? AccountPage.carryHelpReal : AccountPage.carryHelp,
+                style: ReparaTypography.bodySmall.copyWith(
+                  color: ReparaColors.inkFaint,
+                ),
               ),
             ),
           ),

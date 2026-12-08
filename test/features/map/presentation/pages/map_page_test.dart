@@ -30,6 +30,7 @@ import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/application/map_clock.dart';
@@ -132,6 +133,22 @@ class _SwitchableRepository implements ReparaRepository {
   @override
   Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
       throw UnimplementedError('não usado neste teste');
+}
+
+/// Como [_SwitchableRepository], com a consulta do envio já decidida
+/// (`NOVA_DEMANDA`): o acompanhamento depois do envio atualiza o mapa.
+class _ProcessadoRepository extends _SwitchableRepository {
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) async =>
+      AcompanhamentoDemanda(
+        codigo: codigo,
+        statusOcorrencia: StatusOcorrencia.novaDemanda,
+        categoria: kFixturesCategorias.first,
+        criadoEm: kFixturesReferencia,
+        atualizadoEm: kFixturesReferencia,
+        linhaDoTempo: const [],
+        minha: true,
+      );
 }
 
 /// Posição do usuário a ~110 m ao norte do centro das fixtures (<= 1000 m).
@@ -965,6 +982,42 @@ void main() {
       final rect = tester.getRect(pino);
       expect(rect.top, greaterThanOrEqualTo(0));
       expect(rect.bottom, lessThanOrEqualTo(kPhoneScreen.height));
+    });
+
+    testWidgets('a atualização depois de um envio (mesma seleção) não puxa a '
+        'câmera de volta ao pino', (tester) async {
+      final env = await _pumpMap(
+        tester,
+        repository: _ProcessadoRepository(),
+        overridesExtras: [esperarProvider.overrideWithValue((_) async {})],
+      );
+      final alvo = _visiveis(env.container).first;
+      _selecionar(env, alvo.id);
+      await tester.pumpAndSettle();
+      final focado = _camera(tester).center;
+
+      // O usuário arrasta o mapa para longe do pino.
+      final controle = tester
+          .widget<FlutterMap>(find.byType(FlutterMap))
+          .mapController!;
+      controle.move(
+        controle.camera.screenOffsetToLatLng(const Offset(40, 40)),
+        controle.camera.zoom,
+      );
+      await tester.pumpAndSettle();
+      final arrastado = _camera(tester).center;
+      expect(arrastado, isNot(focado));
+
+      await env.container
+          .read(nearbyDemandsControllerProvider.notifier)
+          .acompanharEnvio(
+            codigo: '0000003V',
+            status: StatusOcorrencia.recebida,
+          );
+      await tester.pumpAndSettle();
+
+      expect(_selecionadaNoControle(env), alvo.id);
+      expect(_camera(tester).center, arrastado);
     });
 
     testWidgets('cada pino é desenhado com a ponta na coordenada (AC-16)', (

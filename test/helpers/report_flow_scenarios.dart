@@ -381,7 +381,7 @@ Future<void> _protocoloCopiarEAcompanhar(
     _codigoNaTela(tester, SuccessPage.codeKey),
     formatarCodigo(_primeiroCodigo),
   );
-  expect(find.textContaining(SuccessPage.anonymousEmphasis), findsOneWidget);
+  expect(find.text(SuccessPage.nextStepsTitle), findsOneWidget);
 
   expect(find.text(SuccessPage.copyLabel), findsOneWidget);
   _alvoMinimo(tester, find.byKey(SuccessPage.copyKey), 'Copiar código');

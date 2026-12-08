@@ -502,10 +502,7 @@ class _RegistroTile extends StatelessWidget {
         onTap: onTap,
         child: Row(
           children: [
-            Icon(
-              categoriaIcon(categoria.codigo),
-              color: categoriaColor(categoria.codigo),
-            ),
+            CategoriaGlyph(codigo: categoria.codigo),
             const SizedBox(width: ReparaSpacing.md),
             Expanded(
               child: Column(

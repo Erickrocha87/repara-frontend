@@ -96,6 +96,14 @@ class _MapaEspiao extends NearbyDemandsController {
 
   @override
   Future<void> reload() async => recargas++;
+
+  final List<(String, StatusOcorrencia)> acompanhamentos = [];
+
+  @override
+  Future<void> acompanharEnvio({
+    required String codigo,
+    required StatusOcorrencia status,
+  }) async => acompanhamentos.add((codigo, status));
 }
 
 class _PreloadedDraft extends ReportDraftController {
@@ -270,19 +278,15 @@ void main() {
       });
     }
 
-    testWidgets('aviso anônimo "Guarde-o" e sem opt-in de e-mail (A-4)', (
+    testWidgets('"O que acontece agora" e sem opt-in de e-mail (A-4)', (
       tester,
     ) async {
       await _open(tester, resultado: _resultado());
 
-      expect(
-        find.textContaining('Guarde-o.', findRichText: true),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('única forma de acompanhar', findRichText: true),
-        findsOneWidget,
-      );
+      expect(find.text(SuccessPage.nextStepsTitle), findsOneWidget);
+      expect(find.text(SuccessPage.stepReceivedTitle), findsOneWidget);
+      expect(find.text(SuccessPage.stepCheckingTitle), findsOneWidget);
+      expect(find.text(SuccessPage.stepCityTitle), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(find.byType(TextFormField), findsNothing);
       // O único campo de texto é o código (SelectableText, somente leitura).
@@ -467,6 +471,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(mapa.recargas, 1);
+      expect(mapa.acompanhamentos, [(_codigo, StatusOcorrencia.novaDemanda)]);
+    });
+
+    testWidgets('envio ainda pendente (RECEBIDA): sair da tela também '
+        'acompanha o processamento, para o mapa atualizar quando a demanda '
+        'existir', (tester) async {
+      final mapa = _MapaEspiao();
+      await _open(
+        tester,
+        resultado: _resultado(status: StatusOcorrencia.recebida),
+        overrides: [nearbyDemandsControllerProvider.overrideWith(() => mapa)],
+      );
+
+      await tester.ensureVisible(_acompanhar);
+      await tester.tap(_acompanhar);
+      await tester.pumpAndSettle();
+
+      expect(mapa.recargas, 1);
+      expect(mapa.acompanhamentos, [(_codigo, StatusOcorrencia.recebida)]);
     });
 
     testWidgets('o voltar do sistema não fecha: leva ao mapa e limpa', (

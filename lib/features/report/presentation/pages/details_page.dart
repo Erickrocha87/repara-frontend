@@ -70,13 +70,10 @@ class DetailsPage extends ConsumerStatefulWidget {
   static const counterKey = Key('details-description-counter');
 
   /// Esclarece de onde vem o local (vale também para fotos da galeria).
-  static const localHint =
-      'Local: sua posição atual, mesmo em fotos da galeria. Se não for aqui, '
-      'use Ajustar pino.';
+  static const localHint = 'Sua posição agora, mesmo para fotos da galeria.';
 
   /// Ajuda da descrição; não promete detecção de duplicidade.
-  static const descriptionHelp =
-      'Descreva o que você vê e onde, em poucas palavras.';
+  static const descriptionHelp = 'Diga o que vê e onde, em poucas palavras.';
 
   /// Por que "Continuar" está desabilitado, conforme o que falta.
   static const reasonBoth =
@@ -239,6 +236,30 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
     return null;
   }
 
+  /// Campo da descrição, sem rótulo flutuante: o rótulo "Descrição" fica acima
+  /// e o contador, na linha da dica.
+  Widget _campoDescricao() {
+    return TextField(
+      key: DetailsPage.descriptionKey,
+      controller: _description,
+      onChanged: ref
+          .read(reportDraftControllerProvider.notifier)
+          .definirDescricao,
+      keyboardType: TextInputType.multiline,
+      textCapitalization: TextCapitalization.sentences,
+      minLines: 3,
+      maxLines: 6,
+      inputFormatters: [_limiteDescricao],
+      decoration: const InputDecoration(
+        hintText:
+            'Ex.: buraco fundo na faixa da direita, perto do ponto de '
+            'ônibus',
+        filled: true,
+        fillColor: ReparaColors.surface,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final watched = ref.watch(reportDraftControllerProvider);
@@ -276,29 +297,38 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      backgroundColor: ReparaColors.surface,
+      // Cartões brancos sobre o fundo `canvas`; o cabeçalho e o rodapé ficam
+      // brancos.
+      backgroundColor: ReparaColors.canvas,
       body: SafeArea(
         child: Column(
           children: [
-            FlowTopBar(
-              onBack: _back,
-              title: 'Nova ocorrência',
-              trailing: const StepBadge(
-                current: 2,
-                total: 3,
-                tone: StepBadgeTone.light,
+            ColoredBox(
+              color: ReparaColors.surface,
+              child: Column(
+                children: [
+                  FlowTopBar(
+                    onBack: _back,
+                    title: 'Nova ocorrência',
+                    trailing: const StepBadge(
+                      current: 2,
+                      total: 3,
+                      tone: StepBadgeTone.light,
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      ReparaSpacing.lg,
+                      ReparaSpacing.xxs,
+                      ReparaSpacing.lg,
+                      ReparaSpacing.sm,
+                    ),
+                    child: StepProgress(current: 2),
+                  ),
+                  const Divider(height: ReparaSizes.hairline),
+                ],
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                ReparaSpacing.lg,
-                ReparaSpacing.xxs,
-                ReparaSpacing.lg,
-                ReparaSpacing.sm,
-              ),
-              child: StepProgress(current: 2),
-            ),
-            const Divider(),
             Expanded(
               child: SingleChildScrollView(
                 keyboardDismissBehavior:
@@ -354,39 +384,50 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                       coordenada: coordenada,
                       origem: draft.origemLocalizacao,
                       precisaoMetros: draft.precisaoMetros,
+                      dica: DetailsPage.localHint,
+                      dicaKey: DetailsPage.localHintKey,
                       onAjustarPino: () =>
                           unawaited(_push(AppRoutes.reportAdjustPin)),
                     ),
-                    const SizedBox(height: ReparaSpacing.xs),
-                    Text(
-                      DetailsPage.localHint,
-                      key: DetailsPage.localHintKey,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: ReparaColors.inkMuted,
+                    const SizedBox(height: ReparaSpacing.lg),
+                    // O rótulo visível entra no nó do campo: o leitor de tela
+                    // anuncia "Descrição" no próprio campo de texto.
+                    MergeSemantics(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Descrição',
+                            style: detailsSectionLabelStyle(context),
+                          ),
+                          const SizedBox(height: ReparaSpacing.xs),
+                          _campoDescricao(),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: ReparaSpacing.lg),
-                    TextField(
-                      key: DetailsPage.descriptionKey,
-                      controller: _description,
-                      onChanged: ref
-                          .read(reportDraftControllerProvider.notifier)
-                          .definirDescricao,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      minLines: 3,
-                      maxLines: 6,
-                      inputFormatters: [_limiteDescricao],
-                      decoration: InputDecoration(
-                        labelText: 'Descrição',
-                        hintText:
-                            'Ex.: buraco fundo na faixa da direita, perto do '
-                            'ponto de ônibus',
-                        floatingLabelBehavior: FloatingLabelBehavior.always,
-                        // Lido como "N de 2000 caracteres"; só anuncia
-                        // sozinho perto do limite, para não falar a cada
-                        // tecla.
-                        counter: Semantics(
+                    const SizedBox(height: ReparaSpacing.xs),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline,
+                          size: ReparaSizes.iconXs,
+                          color: ReparaColors.inkMuted,
+                        ),
+                        const SizedBox(width: ReparaSpacing.xs),
+                        Expanded(
+                          child: Text(
+                            DetailsPage.descriptionHelp,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ReparaColors.inkMuted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: ReparaSpacing.xs),
+                        // Lido como "N de 2000 caracteres"; só anuncia sozinho
+                        // perto do limite, para não falar a cada tecla.
+                        Semantics(
                           key: DetailsPage.counterKey,
                           label:
                               '${draft.descricao.length} de '
@@ -398,29 +439,11 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                           child: Text(
                             '${draft.descricao.length}/'
                             '$limiteDescricaoCaracteres',
-                            style: textTheme.bodySmall,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: ReparaSpacing.xs),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: ReparaSpacing.xxs),
-                          child: Icon(
-                            Icons.info_outline,
-                            size: ReparaSpacing.md,
-                            color: ReparaColors.inkMuted,
-                          ),
-                        ),
-                        const SizedBox(width: ReparaSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            DetailsPage.descriptionHelp,
                             style: textTheme.labelSmall?.copyWith(
                               color: ReparaColors.inkMuted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ),

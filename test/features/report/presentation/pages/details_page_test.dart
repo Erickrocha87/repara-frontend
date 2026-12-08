@@ -529,7 +529,7 @@ void main() {
 
       expect(find.text('Texto salvo'), findsOneWidget);
       expect(
-        find.text('Descreva o que você vê e onde, em poucas palavras.'),
+        find.text(DetailsPage.descriptionHelp),
         findsOneWidget,
       );
       // Sem promessa de detecção de duplicidade.
@@ -557,7 +557,7 @@ void main() {
       await _open(tester, draft: _draft());
 
       expect(find.text('30,03460° S, 51,23000° O'), findsOneWidget);
-      expect(find.text('GPS do aparelho · precisão ±8 m'), findsOneWidget);
+      expect(find.text('GPS do aparelho · ±8 m'), findsOneWidget);
     });
 
     testWidgets('diz que o local é a posição atual, também na galeria', (
@@ -567,7 +567,7 @@ void main() {
 
       expect(find.byKey(DetailsPage.localHintKey), findsOneWidget);
       expect(
-        find.textContaining('sua posição atual, mesmo em fotos da galeria'),
+        find.textContaining('mesmo para fotos da galeria'),
         findsOneWidget,
       );
     });
@@ -594,7 +594,7 @@ void main() {
     testWidgets('posição ajustada manualmente', (tester) async {
       await _open(tester, draft: _draft(origem: OrigemLocalizacao.ajustada));
 
-      expect(find.text('ajustado manualmente'), findsOneWidget);
+      expect(find.text('Ajustado manualmente'), findsOneWidget);
       expect(find.textContaining('GPS do aparelho'), findsNothing);
     });
 

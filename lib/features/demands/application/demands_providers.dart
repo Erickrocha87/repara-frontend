@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:repara/core/config/app_config.dart';
 import 'package:repara/core/config/app_config_providers.dart';
@@ -50,6 +52,34 @@ final demandaDetalheProvider = FutureProvider.autoDispose
     .family<DemandaDetalhe, String>((ref, id) {
       return ref.watch(reparaRepositoryProvider).demandaDetalhe(id);
     }, retry: (_, _) => null);
+
+/// Espera [Duration] e completa. Usada pelas consultas em intervalos do
+/// [NearbyDemandsController.acompanharEnvio].
+typedef Esperar = Future<void> Function(Duration duracao);
+
+/// [Esperar] com `Timer`s cancelados quando o container é descartado (a
+/// espera em curso nunca completa e a consulta para), para nenhuma espera
+/// sobreviver ao app ou a um teste. Não observa nada: nunca é reconstruído, então
+/// só o descarte do container cancela. Testes trocam por uma espera imediata.
+final esperarProvider = Provider<Esperar>((ref) {
+  final timers = <Timer>{};
+  ref.onDispose(() {
+    for (final timer in timers) {
+      timer.cancel();
+    }
+    timers.clear();
+  });
+  return (duracao) {
+    final pronto = Completer<void>();
+    late final Timer timer;
+    timer = Timer(duracao, () {
+      timers.remove(timer);
+      pronto.complete();
+    });
+    timers.add(timer);
+    return pronto.future;
+  };
+});
 
 /// Provider do controller de demandas próximas.
 final nearbyDemandsControllerProvider =

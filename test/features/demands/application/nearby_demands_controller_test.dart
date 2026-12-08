@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara/features/demands/application/demands_providers.dart';
+import 'package:repara/features/demands/application/nearby_demands_controller.dart';
 import 'package:repara/features/demands/application/nearby_demands_state.dart';
 import 'package:repara/features/demands/data/mock/demo_layout.dart';
 import 'package:repara/features/demands/data/mock/fixtures.dart';
@@ -15,6 +16,7 @@ import 'package:repara/features/demands/domain/entities/demanda_detalhe.dart';
 import 'package:repara/features/demands/domain/entities/demanda_proxima.dart';
 import 'package:repara/features/demands/domain/entities/demanda_semelhante.dart';
 import 'package:repara/features/demands/domain/entities/status_demanda.dart';
+import 'package:repara/features/demands/domain/entities/status_ocorrencia.dart';
 import 'package:repara/features/demands/domain/failures/repara_failure.dart';
 import 'package:repara/features/demands/domain/repositories/repara_repository.dart';
 import 'package:repara/features/map/application/map_origin_controller.dart';
@@ -870,7 +872,391 @@ void main() {
         expect(reported.single.exception, same(cause));
       });
     });
+
+    group('acompanharEnvio (matching assíncrono depois do envio)', () {
+      const codigo = '0000003V';
+      // Antes do envio o mapa tem 3 demandas; depois que o matching decide,
+      // a demanda nova faz parte da resposta.
+      final antes = List<DemandaProxima>.unmodifiable(
+        kFixturesDemandas.where(_naoEncerrada).take(3),
+      );
+      final depois = List<DemandaProxima>.unmodifiable(
+        kFixturesDemandas.where(_naoEncerrada).take(4),
+      );
+
+      late _ProcessamentoRepository repository;
+      late int esperas;
+
+      setUp(() {
+        repository = _ProcessamentoRepository(antes);
+        esperas = 0;
+      });
+
+      Future<ProviderContainer> montar({Esperar? esperar}) async {
+        final container = ProviderContainer(
+          overrides: [
+            origemDeTeste(),
+            reparaRepositoryProvider.overrideWithValue(repository),
+            esperarProvider.overrideWithValue(
+              esperar ??
+                  (_) async {
+                    esperas++;
+                  },
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(nearbyDemandsControllerProvider.future);
+        repository.demandas = depois;
+        return container;
+      }
+
+      Future<void> acompanhar(
+        ProviderContainer container,
+        StatusOcorrencia status,
+      ) => container
+          .read(nearbyDemandsControllerProvider.notifier)
+          .acompanharEnvio(codigo: codigo, status: status);
+
+      List<String> ids(ProviderContainer container) =>
+          (container.read(nearbyDemandsControllerProvider).value!
+                  as NearbyDemandsSuccess)
+              .demands
+              .map((d) => d.id)
+              .toList();
+
+      for (final decidido in [
+        StatusOcorrencia.associada,
+        StatusOcorrencia.novaDemanda,
+        StatusOcorrencia.emRevisao,
+      ]) {
+        test('status ${decidido.name} no envio: não consulta nem recarrega '
+            '(o recarregamento ao sair do Protocolo basta)', () async {
+          final container = await montar();
+
+          await acompanhar(container, decidido);
+
+          expect(repository.consultas, isEmpty);
+          expect(repository.cargas, 1);
+          expect(esperas, 0);
+        });
+      }
+
+      test('pendente: consulta até o matching decidir e atualiza o mapa sem '
+          'passar por loading', () async {
+        repository.respostas.addAll([
+          StatusOcorrencia.processando,
+          StatusOcorrencia.processando,
+          StatusOcorrencia.novaDemanda,
+        ]);
+        final container = await montar();
+        final estados = <AsyncValue<NearbyDemandsState>>[];
+        container.listen(
+          nearbyDemandsControllerProvider,
+          (_, next) => estados.add(next),
+        );
+
+        await acompanhar(container, StatusOcorrencia.recebida);
+
+        expect(repository.consultas, [codigo, codigo, codigo]);
+        expect(esperas, 3);
+        expect(repository.cargas, 2);
+        expect(ids(container), depois.map((d) => d.id));
+        expect(
+          estados.where((s) => s.isLoading || s.value is NearbyDemandsLoading),
+          isEmpty,
+        );
+      });
+
+      test('status desconhecido no envio também é acompanhado', () async {
+        repository.respostas.add(StatusOcorrencia.associada);
+        final container = await montar();
+
+        await acompanhar(container, StatusOcorrencia.desconhecido);
+
+        expect(repository.consultas, hasLength(1));
+        expect(repository.cargas, 2);
+      });
+
+      test('mantém a demanda selecionada e o filtro', () async {
+        repository.respostas.add(StatusOcorrencia.novaDemanda);
+        final container = await montar();
+        container.read(nearbyDemandsControllerProvider.notifier)
+          ..selecionarCategoria(antes.first.categoria.id)
+          ..selectDemanda(antes.first.id);
+
+        await acompanhar(container, StatusOcorrencia.recebida);
+
+        final estado =
+            container.read(nearbyDemandsControllerProvider).value!
+                as NearbyDemandsSuccess;
+        expect(estado.demands.map((d) => d.id), depois.map((d) => d.id));
+        expect(estado.selectedId, antes.first.id);
+        expect(estado.categoriaFiltroId, antes.first.categoria.id);
+      });
+
+      test(
+        'a demanda selecionada sumiu na atualização: a seleção cai',
+        () async {
+          repository.respostas.add(StatusOcorrencia.novaDemanda);
+          final container = await montar();
+          container
+              .read(nearbyDemandsControllerProvider.notifier)
+              .selectDemanda(antes.first.id);
+          repository.demandas = depois.skip(1).toList();
+
+          await acompanhar(container, StatusOcorrencia.recebida);
+
+          final estado =
+              container.read(nearbyDemandsControllerProvider).value!
+                  as NearbyDemandsSuccess;
+          expect(estado.selectedId, isNull);
+          expect(
+            estado.demands.map((d) => d.id),
+            depois.skip(1).map((d) => d.id),
+          );
+        },
+      );
+
+      test(
+        'nunca decidido: para ao esgotar os intervalos, sem recarregar',
+        () async {
+          final total = NearbyDemandsController.intervalosAposEnvio.length;
+          repository.respostas.addAll(
+            List.filled(total + 3, StatusOcorrencia.processando),
+          );
+          final container = await montar();
+
+          await acompanhar(container, StatusOcorrencia.recebida);
+
+          expect(repository.consultas, hasLength(total));
+          expect(esperas, total);
+          expect(repository.cargas, 1);
+          expect(ids(container), antes.map((d) => d.id));
+        },
+      );
+
+      for (final (nome, falha) in [
+        ('não encontrado', const ReparaFailure.naoEncontrado(message: 'x')),
+        (
+          'limite excedido',
+          const ReparaFailure.limiteExcedido(
+            message: 'x',
+            retryAfter: Duration(seconds: 30),
+          ),
+        ),
+        ('acesso negado', const ReparaFailure.acessoNegado(message: 'x')),
+        (
+          'requisição inválida',
+          const ReparaFailure.requisicaoInvalida(message: 'x'),
+        ),
+      ]) {
+        test('recusa definitiva da consulta ($nome): para na hora', () async {
+          repository.respostas.addAll([falha, StatusOcorrencia.novaDemanda]);
+          final container = await montar();
+
+          await acompanhar(container, StatusOcorrencia.recebida);
+
+          expect(repository.consultas, hasLength(1));
+          expect(repository.cargas, 1);
+        });
+      }
+
+      test(
+        'falha passageira da consulta (sem conexão): tenta de novo',
+        () async {
+          repository.respostas.addAll([
+            const ReparaFailure.semConexao(message: 'x'),
+            StatusOcorrencia.novaDemanda,
+          ]);
+          final container = await montar();
+
+          await acompanhar(container, StatusOcorrencia.recebida);
+
+          expect(repository.consultas, hasLength(2));
+          expect(repository.cargas, 2);
+          expect(ids(container), depois.map((d) => d.id));
+        },
+      );
+
+      test('erro inesperado da consulta: para e é reportado', () async {
+        final previousOnError = FlutterError.onError;
+        final reported = <FlutterErrorDetails>[];
+        FlutterError.onError = reported.add;
+        addTearDown(() => FlutterError.onError = previousOnError);
+        final cause = StateError('inesperado');
+        repository.respostas.addAll([cause, StatusOcorrencia.novaDemanda]);
+        final container = await montar();
+
+        await acompanhar(container, StatusOcorrencia.recebida);
+
+        expect(repository.consultas, hasLength(1));
+        expect(repository.cargas, 1);
+        expect(reported.single.exception, same(cause));
+        // O código de rastreio é credencial: não vai para o contexto.
+        expect(reported.single.context.toString(), isNot(contains(codigo)));
+      });
+
+      test('um envio novo substitui o acompanhamento anterior (uma só '
+          'sequência de consultas)', () async {
+        final esperasPendentes = <Completer<void>>[];
+        repository.respostas.add(StatusOcorrencia.novaDemanda);
+        final container = await montar(
+          esperar: (_) {
+            final espera = Completer<void>();
+            esperasPendentes.add(espera);
+            return espera.future;
+          },
+        );
+        final notifier = container.read(
+          nearbyDemandsControllerProvider.notifier,
+        );
+
+        final primeiro = notifier.acompanharEnvio(
+          codigo: 'AAAAAAAA',
+          status: StatusOcorrencia.recebida,
+        );
+        final segundo = notifier.acompanharEnvio(
+          codigo: 'BBBBBBBB',
+          status: StatusOcorrencia.recebida,
+        );
+        esperasPendentes[0].complete();
+        await primeiro;
+        esperasPendentes[1].complete();
+        await segundo;
+
+        expect(repository.consultas, ['BBBBBBBB']);
+        expect(repository.cargas, 2);
+        expect(ids(container), depois.map((d) => d.id));
+      });
+
+      test('falha ao atualizar o mapa: mantém as demandas na tela', () async {
+        repository.respostas.add(StatusOcorrencia.novaDemanda);
+        final container = await montar();
+        repository.erroCarga = const ReparaFailure.semConexao(message: 'x');
+
+        await acompanhar(container, StatusOcorrencia.recebida);
+
+        expect(repository.cargas, 2);
+        expect(ids(container), antes.map((d) => d.id));
+      });
+
+      test('controller descartado durante a espera: não consulta', () async {
+        final espera = Completer<void>();
+        final container = ProviderContainer(
+          overrides: [
+            origemDeTeste(),
+            reparaRepositoryProvider.overrideWithValue(repository),
+            esperarProvider.overrideWithValue((_) => espera.future),
+          ],
+        );
+        await container.read(nearbyDemandsControllerProvider.future);
+        final acompanhando = acompanhar(container, StatusOcorrencia.recebida);
+
+        container.dispose();
+        espera.complete();
+        await acompanhando;
+
+        expect(repository.consultas, isEmpty);
+      });
+    });
   });
+
+  group('esperarProvider', () {
+    test('completa depois da duração', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      var pronto = false;
+      unawaited(
+        container
+            .read(esperarProvider)(const Duration(milliseconds: 20))
+            .then((_) => pronto = true),
+      );
+
+      await Future<void>.delayed(Duration.zero);
+      expect(pronto, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(pronto, isTrue);
+    });
+
+    test('o descarte do container cancela a espera', () async {
+      final container = ProviderContainer();
+      var pronto = false;
+      unawaited(
+        container
+            .read(esperarProvider)(const Duration(milliseconds: 20))
+            .then((_) => pronto = true),
+      );
+
+      container.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(pronto, isFalse);
+    });
+  });
+}
+
+/// Repositório do acompanhamento depois do envio: [respostas] são consumidas
+/// em ordem pela consulta (um [StatusOcorrencia] ou um erro a lançar).
+class _ProcessamentoRepository implements ReparaRepository {
+  _ProcessamentoRepository(this.demandas);
+
+  List<DemandaProxima> demandas;
+  Object? erroCarga;
+  int cargas = 0;
+
+  final List<Object> respostas = [];
+  final List<String> consultas = [];
+
+  @override
+  Future<List<DemandaProxima>> demandasProximas({
+    required Coordenada centro,
+    double raioMetros = 2000,
+  }) async {
+    cargas++;
+    final erro = erroCarga;
+    if (erro != null) throw erro;
+    return demandas;
+  }
+
+  @override
+  Future<AcompanhamentoDemanda> acompanhamento(String codigo) async {
+    consultas.add(codigo);
+    final resposta = respostas.removeAt(0);
+    if (resposta is! StatusOcorrencia) throw resposta;
+    return AcompanhamentoDemanda(
+      codigo: codigo,
+      statusOcorrencia: resposta,
+      categoria: kFixturesCategorias.first,
+      criadoEm: _agora,
+      atualizadoEm: _agora,
+      linhaDoTempo: const [],
+      minha: true,
+    );
+  }
+
+  @override
+  Future<List<Categoria>> categorias() async => kFixturesCategorias;
+
+  @override
+  Future<DemandaDetalhe> demandaDetalhe(String id) =>
+      throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<List<DemandaSemelhante>> demandasSemelhantes(
+    NovaOcorrenciaDraft draft,
+  ) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<ResultadoEnvio> registrarOcorrencia(
+    NovaOcorrenciaDraft draft, {
+    required String chaveIdempotencia,
+    String? demandaExistenteId,
+  }) => throw UnimplementedError('não usado neste teste');
+
+  @override
+  Future<PaginaOcorrencias> minhasOcorrencias({String? cursor}) =>
+      throw UnimplementedError('não usado neste teste');
 }
 
 /// Origem de teste em que `escolherLugar` age como no controller real (sem

@@ -474,6 +474,7 @@ class _CapturePageState extends ConsumerState<CapturePage> {
                     fotos: draft.fotos,
                     enabled: !_busy,
                     corTexto: ReparaColors.captureText,
+                    fundoEscuro: true,
                     onRemover: _removePhoto,
                   ),
                 ),

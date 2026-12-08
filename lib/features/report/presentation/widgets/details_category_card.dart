@@ -51,10 +51,12 @@ class DetailsCategoryCard extends StatelessWidget {
               ),
               child: SizedBox.square(
                 dimension: ReparaSizes.iconTile,
-                child: Icon(
-                  categoriaIcon(categoria.codigo),
-                  color: ReparaColors.onBrand,
-                  size: ReparaSizes.iconSm,
+                child: Center(
+                  child: CategoriaGlyph(
+                    codigo: categoria.codigo,
+                    color: ReparaColors.onBrand,
+                    size: ReparaSizes.iconSm,
+                  ),
                 ),
               ),
             ),

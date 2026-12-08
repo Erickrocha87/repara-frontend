@@ -2,9 +2,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:repara/app/theme/tokens.dart';
+import 'package:repara/features/report/presentation/widgets/details_section_label.dart';
 import 'package:repara/features/report/presentation/widgets/foto_miniaturas.dart';
 
-/// Fotos do rascunho em Detalhes: miniaturas com remover e adicionar (AC-18).
+/// Fotos do rascunho em Detalhes: cabeçalho "Fotos" com o contador e a faixa de
+/// miniaturas com remover e adicionar (AC-18).
 ///
 /// As fotos vêm dos bytes em memória do rascunho; nunca são logadas. Remover a
 /// última foto devolve o usuário à captura (decisão da tela). "Adicionar" volta
@@ -23,26 +25,34 @@ class DetailsPhotoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: ReparaColors.surface,
-        border: Border.all(
-          color: ReparaColors.border,
-          width: ReparaSizes.hairline,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            const Expanded(child: DetailsSectionLabel('Fotos')),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                FotoMiniaturas.contador(fotos.length),
+                key: FotoMiniaturas.contadorKey,
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: ReparaColors.inkMuted),
+              ),
+            ),
+          ],
         ),
-        borderRadius: BorderRadius.circular(ReparaRadii.lg),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(ReparaSpacing.sm),
-        child: SizedBox(
-          width: double.infinity,
-          child: FotoMiniaturas(
-            fotos: fotos,
-            onRemover: onRemove,
-            onAdicionar: onAdd,
-          ),
+        // A faixa já reserva em cima o espaço do "x" das miniaturas.
+        FotoMiniaturas(
+          fotos: fotos,
+          onRemover: onRemove,
+          onAdicionar: onAdd,
+          mostrarContador: false,
         ),
-      ),
+      ],
     );
   }
 }

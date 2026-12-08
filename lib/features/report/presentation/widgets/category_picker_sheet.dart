@@ -99,10 +99,7 @@ class _Option extends StatelessWidget {
       selected: selected,
       child: ListTile(
         minTileHeight: ReparaSizes.minTouchTarget,
-        leading: Icon(
-          categoriaIcon(categoria.codigo),
-          color: categoriaColor(categoria.codigo),
-        ),
+        leading: CategoriaGlyph(codigo: categoria.codigo),
         title: Text(categoria.nome),
         trailing: selected
             ? const Icon(Icons.check, color: ReparaColors.brandPrimary)

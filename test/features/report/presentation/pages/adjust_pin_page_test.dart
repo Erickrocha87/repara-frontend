@@ -760,7 +760,7 @@ void main() {
       await tester.tap(_confirm);
       await tester.pumpAndSettle();
 
-      expect(find.text('ajustado manualmente'), findsOneWidget);
+      expect(find.text('Ajustado manualmente'), findsOneWidget);
     });
   });
 

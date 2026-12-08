@@ -25,6 +25,7 @@ class CopyCodeButton extends StatefulWidget {
     required this.foregroundColor,
     required this.borderColor,
     required this.failureColor,
+    this.backgroundColor,
     this.buttonKey,
     this.tooltip,
     this.failureMessage = defaultFailureMessage,
@@ -43,6 +44,9 @@ class CopyCodeButton extends StatefulWidget {
   final Color failureColor;
 
   /// Chave do botão em si (para testes e semântica).
+  /// Fundo do botão; sem ele o botão é só contorno.
+  final Color? backgroundColor;
+
   final Key? buttonKey;
 
   /// Dica do botão (tooltip), opcional.
@@ -117,6 +121,7 @@ class _CopyCodeButtonState extends State<CopyCodeButton> {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, ReparaSizes.minTouchTarget),
         foregroundColor: widget.foregroundColor,
+        backgroundColor: widget.backgroundColor,
         side: BorderSide(color: widget.borderColor),
       ),
       child: Semantics(
